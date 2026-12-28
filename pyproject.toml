@@ -8,7 +8,7 @@ dependencies = [
     # The engine and the scripts rely on the optimizer and scope API of SQLGlot 30.20.
     "sqlglot==30.20.0",
     # What reads a dashboard and translates its formulas. All of Atlan's analytics plugins share it.
-    "atlan-analytics-engine @ https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.1.0/atlan_analytics_engine-1.1.0-py3-none-any.whl",
+    "atlan-analytics-engine @ https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.0.0/atlan_analytics_engine-1.0.0-py3-none-any.whl",
 ]
 
 [project.optional-dependencies]

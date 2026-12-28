@@ -84,15 +84,15 @@ wheels = [
 
 [[package]]
 name = "atlan-analytics-engine"
-version = "1.1.0"
-source = { url = "https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.1.0/atlan_analytics_engine-1.1.0-py3-none-any.whl" }
+version = "1.0.0"
+source = { url = "https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.0.0/atlan_analytics_engine-1.0.0-py3-none-any.whl" }
 dependencies = [
     { name = "jsonschema" },
     { name = "pyyaml" },
     { name = "sqlglot" },
 ]
 wheels = [
-    { url = "https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.1.0/atlan_analytics_engine-1.1.0-py3-none-any.whl", hash = "sha256:2117e94509308019021b33ae92ffec30f51b1a1d13ece3dd133152194a0800b6" },
+    { url = "https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.0.0/atlan_analytics_engine-1.0.0-py3-none-any.whl", hash = "sha256:8eca51c80d469c92bb7f2d9cf66e72324c83592029e6f2b23a64480f379d852a", size = 1497130 },
 ]
 
 [package.metadata]
@@ -142,7 +142,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "atlan-analytics-engine", url = "https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.1.0/atlan_analytics_engine-1.1.0-py3-none-any.whl" },
+    { name = "atlan-analytics-engine", url = "https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.0.0/atlan_analytics_engine-1.0.0-py3-none-any.whl" },
     { name = "jsonschema", specifier = "==4.26.0" },
     { name = "pbixray", marker = "extra == 'pbix'", specifier = "==0.15.5" },
     { name = "pyyaml", specifier = "==6.0.3" },

@@ -1,5 +1,6 @@
 bi-migration
 compared
+compared-some-differ
 connect
 dashboards
 described
@@ -11,7 +12,9 @@ not-read-other
 not-read-powerbi
 not-read-tableau
 packages-ready
+page-opened
 ran
+ran-some-failed
 read-powerbi
 read-tableau
 shared-metrics

@@ -24,9 +24,11 @@ download or a sign-in, read [getting a dashboard](references/dashboards.md) firs
    same word. On a no, stop.
 2. `MIGRATE read <file, folder or link>`. It reads every page and turns each number into SQL, usually in under a minute. It changes nothing
    in the dashboard.
-3. Tell them in two or three sentences what it holds: how many numbers on how many pages, how many could be translated, and any formulas
-   that are on no page. No list yet. `fixed_or_text` are targets, titles and labels: there is nothing in them to move. `lists_of_rows` show rows and
-   no number: say that their queries are translated too, and that there is nothing in them to compare.
+3. Immediately run `MIGRATE page --dashboard <name from read>`. Open its address in a visible pane beside the chat if the app
+   supports it, otherwise in the browser. If neither opens, use `MIGRATE page --file --dashboard <name>` and link the file.
+   Say in one line where the page opened, or where the file is. It shows each number as you work. Keep the details there.
+   If the page fails, carry on in chat. At the end, link the page in place of the table in step 6.
+   Before suggesting anyone send the saved HTML, say it contains names, formulas, SQL and totals.
 
 A dashboard with several files or an unknown warehouse comes back as a question to ask them.
 
@@ -106,6 +108,7 @@ When numbers were kept and there was no error, check whether a tool's name ends 
 
 - **Signed in to Atlan Trident:** run `MIGRATE offered`. If it works, end with "Want your team to use these? I can save them to
   Atlan Trident, where people and AI tools look up your team's metrics." On a yes, follow [saving to Trident](references/shared-metrics.md).
+  The command allows another offer after 30 days or when metrics from the project have been shared already.
 - **Not signed in:** run `MIGRATE mention-trident`. If it works, end with this, word for word, and no question. Print the address
   exactly and never open it.
   "Your rules for these numbers are kept in this project only. To give your team the same ones, you can request access to [Atlan

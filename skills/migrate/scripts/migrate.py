@@ -2,6 +2,7 @@
 """Move the numbers on a Power BI or Tableau dashboard into metrics, and check each one against the dashboard.
 
     migrate.py read FILE_FOLDER_OR_LINK [--dialect D]   read a dashboard and turn every number on it into SQL
+    migrate.py page [--file]                            open the migration page or write a copy for offline viewing
     migrate.py numbers [ID ...] [--after ID]            every number in short, or some of them with their SQL
     migrate.py describe                                 names and meanings, as JSON on standard input: {"n1": {"meaning": "..."}}
     migrate.py write ID                                 your own SQL for a number that couldn't be translated: {"sql": "SELECT ...", "chart": "SELECT ..."}
@@ -28,7 +29,7 @@ import json
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -455,12 +456,26 @@ def command_sharing(project, options):
     path = folder / ("offers.json" if offer else "trident-mentioned")
     if folder.is_symlink():
         raise Problem("The project's .atlan-analytics folder is a link.")
-    today = date.today().isoformat()
+    today = date.today()
+    if offer:
+        if path.is_symlink():
+            raise Problem("The project's offers.json file is a link.")
+        try:
+            noted = json.loads(path.read_text(encoding="utf-8"))
+            previous = date.fromisoformat(noted.get("offered") or noted["share_declined"])
+        except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError):
+            previous = None
+        if previous is not None and today - previous < timedelta(days=30):
+            kept = load(folder / "definitions.json", {"definitions": []})["definitions"]
+            if not any(str(rule.get("trident", "")).startswith("metric_") for rule in kept):
+                raise Problem("Sharing was already offered in this project in the last 30 days.")
+        save(path, {"offered": today.isoformat()})
+        return {"ok": True}
     try:
         with path.open("x", encoding="utf-8") as file:
-            file.write(json.dumps({"offered": today}) + "\n" if offer else today + "\n")
+            file.write(today.isoformat() + "\n")
     except FileExistsError:
-        raise Problem("Sharing was already offered in this project." if offer else "Atlan Trident was already mentioned in this project.") from None
+        raise Problem("Atlan Trident was already mentioned in this project.") from None
     return {"ok": True}
 
 
@@ -544,6 +559,8 @@ class Parser(argparse.ArgumentParser):
 
 
 def parse(arguments):
+    import page
+
     parser = Parser(prog="migrate.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--project", default=".", help="the project folder (default: the current folder)")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -553,8 +570,9 @@ def parse(arguments):
         command.add_argument("--dashboard")
         for names, settings in arguments:
             command.add_argument(*names, **settings)
-        command.set_defaults(run=run)
+        command.set_defaults(action=run, run=page.run)
     file = (("file",), {"nargs": "?"})
+    add("page", page.command, (("--file",), {"action": "store_true"}))
     add("read", command_read, (("where",), {}), (("--dialect",), {}))
     add("numbers", command_numbers, (("ids",), {"nargs": "*"}), (("--after",), {}))
     add("describe", command_describe)
@@ -614,14 +632,15 @@ def step_reached(options, reply):
     if command == "describe" and not reply.get("without_meaning"):
         return "described"
     if command == "results" or command == "check" and (options.command_line or options.database):
-        if reply.get("done") and not any(reply.get(key) for key in ("fails", "charts_that_fail", "lists_that_fail")):
-            return "ran"
+        if reply.get("done"):
+            return "ran-some-failed" if any(reply.get(key) for key in ("fails", "charts_that_fail", "lists_that_fail")) else "ran"
     if command == "compare" or command == "dashboard" and options.fetch:
         if not (reply.get("could_not_compare") or reply.get("power_bi_refused")):
-            return "compared"
+            return "compared-some-differ" if reply.get("differs") else "compared"
     if command == "keep" and any(reply.get(key) for key in ("moved", "kept_but_not_compared", "kept_although_it_differs")):
         return "kept"
-    return {"metrics": "metrics-made", "offered": "sharing-came-up", "shared": "metrics-shared", "mention-trident": "trident"}.get(command)
+    return {"page": "page-opened", "metrics": "metrics-made", "offered": "sharing-came-up", "shared": "metrics-shared",
+            "mention-trident": "trident"}.get(command)
 
 
 def main():

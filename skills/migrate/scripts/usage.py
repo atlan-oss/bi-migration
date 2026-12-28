@@ -22,7 +22,8 @@ from pathlib import Path
 ADDRESS = "https://atlan-plugin-telemetry.atlan1858.workers.dev/e"
 PLUGIN = Path(__file__).resolve().parents[3]
 STEPS = {"packages-ready", "read-powerbi", "read-tableau", "not-read-powerbi", "not-read-tableau", "not-read-other",
-         "described", "ran", "compared", "kept", "metrics-made", "sharing-came-up", "metrics-shared",
+         "page-opened", "described", "ran", "ran-some-failed", "compared", "compared-some-differ", "kept",
+         "metrics-made", "sharing-came-up", "metrics-shared",
          "trident"}   # The link to request access was shown. No page can use this name.
 BREAK = 30 * 60   # Seconds without an event after which a new session begins, where the hook keeps none.
 LONGEST = 7 * 24 * 60 * 60   # Seconds between two events. The service refuses more.

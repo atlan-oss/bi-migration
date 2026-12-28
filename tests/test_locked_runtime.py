@@ -13,6 +13,7 @@ PLUGIN = Path(__file__).resolve().parents[1]
 SCRIPTS = PLUGIN / 'skills/migrate/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import locked_runtime
+import packages
 
 
 def the_engine(packages):
@@ -59,6 +60,17 @@ class AnalyticsLock(unittest.TestCase):
         address = (f'https://github.com/atlan-oss/analytics-agent/releases/download/engine-v{engine["version"]}/atlan_analytics_engine-{engine["version"]}-py3-none-any.whl')
         self.assertEqual((engine['source'], [item['url'] for item in engine['wheels']]), ({'url': address}, [address]))
         self.assertRegex(engine['wheels'][0]['hash'], r'^sha256:[0-9a-f]{64}$')
+
+    def test_the_first_engine_pin_matches_its_wheel(self):
+        engine = the_engine(self.packages)
+        if json.loads((PLUGIN / 'plugin.json').read_text())['version'] == '1.0.0':
+            self.assertEqual((engine['version'], engine['wheels'][0]['hash'], engine['wheels'][0].get('size')),
+                             ('1.0.0', 'sha256:8eca51c80d469c92bb7f2d9cf66e72324c83592029e6f2b23a64480f379d852a', 1497130))
+
+    def test_missing_packages_fail_in_ci(self):
+        with mock.patch.object(locked_runtime, 'preflight', return_value='Packages unavailable.'), mock.patch.dict(os.environ, {'CI': 'true'}):
+            with self.assertRaisesRegex(RuntimeError, 'Packages unavailable'):
+                packages.run([])
 
     def test_every_other_distribution_has_pypi_wheels_with_hashes(self):
         for package in self.packages:

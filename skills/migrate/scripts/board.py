@@ -3,11 +3,13 @@
 import json
 import os
 import re
+from contextvars import ContextVar
 from pathlib import Path
 
 import metric
 
 STATE = ".atlan-analytics"
+CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
 RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts")   # what checking adds to a number
 DECIDED = ("called", "other_names", "unit", "date", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
@@ -123,6 +125,8 @@ class Dashboard:
         self.tool, self.dialect = NAMES[self.known["tool"]], self.known["dialect"]
 
     def save(self):
+        if CURRENT_STEP.get():
+            self.known["step"] = CURRENT_STEP.get()
         save(self.path / "dashboard.json", self.known)
 
     def one(self, name):
@@ -159,14 +163,18 @@ def dashboards(project):
     return {path.parent.name: path.parent for path in sorted((project / STATE).glob("dashboards/*/dashboard.json"))}
 
 
-def current(project, name):
+def current_path(project, name):
     found = dashboards(project)
     if name and metric.short_name(name) in found:
-        return Dashboard(found[metric.short_name(name)])
+        return found[metric.short_name(name)]
     if len(found) == 1 and not name:
-        return Dashboard(next(iter(found.values())))
+        return next(iter(found.values()))
     raise Problem("Say which dashboard, with --dashboard NAME." if found else "No dashboard has been read here yet. Start with: read FILE_OR_LINK",
                   dashboards=list(found))
+
+
+def current(project, name):
+    return Dashboard(current_path(project, name))
 
 
 def with_their_breakdown(known):

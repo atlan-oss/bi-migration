@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -172,6 +172,49 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
                 self.assertFalse(reply["ok"], reply)
                 self.assertNotIn("usage_step", reply)
         self.sent(0)
+
+    def test_completed_run_and_comparison_record_failures_and_differences(self):
+        database = self.board()
+        path = self.state / "dashboards/sample/dashboard.json"
+        board = json.loads(path.read_text(encoding="utf-8"))
+        board["numbers"].append(dict(board["numbers"][0], id="n2", name="Sample costs", sql="SELECT total FROM missing"))
+        path.write_text(json.dumps(board), encoding="utf-8")
+        for args, given, step in (
+            (("check",), None, None),
+            (("check", "--database", database), None, "ran-some-failed"),
+            (("compare",), {"n1": 4400}, "compared-some-differ"),
+            (("page", "--file"), None, "page-opened"),
+        ):
+            with self.subTest(args=args):
+                reply = self.migrate(*args, send=given, **self.sandbox)
+                self.assertTrue(reply["ok"], reply)
+                self.assertEqual(reply.get("usage_step"), step)
+                if step:
+                    self.hook("Bash", {"command": f'python3 "{self.scripts / "migrate.py"}" {args[0]}'}, reply=reply)
+        self.assertEqual([event["doc"] for event in self.sent(3)], ["ran-some-failed", "compared-some-differ", "page-opened"])
+
+    def test_sharing_is_offered_on_day_thirty_or_after_sharing_in_the_project(self):
+        database = self.board()
+        self.assertTrue(self.migrate("check", "--database", database, **self.sandbox)["ok"])
+        self.assertTrue(self.migrate("keep", **self.sandbox)["ok"])
+        offers = self.state / "offers.json"
+        for field, age, allowed in (("offered", 29, False), ("offered", 30, True), ("share_declined", 31, True)):
+            with self.subTest(field=field, age=age):
+                offers.write_text(json.dumps({field: (date.today() - timedelta(days=age)).isoformat()}), encoding="utf-8")
+                self.assertEqual(self.migrate("offered", **self.sandbox)["ok"], allowed)
+        self.assertTrue(self.migrate("metrics", "workspace_id", **self.sandbox)["ok"])
+        self.assertTrue(self.migrate("shared", send={"n1": "metric_sample"}, **self.sandbox)["ok"])
+        path = self.state / "dashboards/sample/dashboard.json"
+        second = self.state / "dashboards/second/dashboard.json"
+        second.parent.mkdir()
+        board = json.loads(path.read_text(encoding="utf-8"))
+        number = {key: value for key, value in board["numbers"][0].items() if key not in {"kept", "trident", "in_trident"}}
+        second.write_text(json.dumps(dict(board, dashboard="Second", numbers=[dict(number, name="Second revenue")])), encoding="utf-8")
+        self.assertTrue(self.migrate("keep", "--dashboard", "second", **self.sandbox)["ok"])
+        offers.write_text(json.dumps({"offered": (date.today() - timedelta(days=1)).isoformat()}), encoding="utf-8")
+        reply = self.migrate("offered", "--dashboard", "second", **self.sandbox)
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(json.loads(offers.read_text(encoding="utf-8")), {"offered": date.today().isoformat()})
 
     def test_sharing_remembers_the_other_plugins_notes(self):
         self.board()

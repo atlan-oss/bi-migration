@@ -121,8 +121,14 @@ class Setup(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
     def test_the_preview_says_about_how_much_this_computer_downloads(self):
+        packages = {groups: setup.locked(groups) for groups in ((), ("pbix",))}
+        for group in packages.values():
+            engine = next(each for each in group if each["name"] == "atlan-analytics-engine")
+            engine["wheels"][0]["size"] = 1497130
+        self.enterContext(mock.patch.object(setup, "locked", side_effect=lambda groups: packages[tuple(groups)]))
         size = lambda name: self.cli("--plan", name)["download_size"]
-        for system, machine, core, pbix in (("darwin", "arm64", 4, 35), ("linux", "x86_64", 5, 45), ("win32", "AMD64", 4, 30)):
+        linux_pbix = 40 if sys.version_info[1] == 13 else 45
+        for system, machine, core, pbix in (("darwin", "arm64", 4, 35), ("linux", "x86_64", 4, linux_pbix), ("win32", "AMD64", 3, 30)):
             with self.subTest(system), mock.patch.object(sys, "platform", system), \
                     mock.patch.object(setup.platform, "machine", return_value=machine):
                 self.assertEqual((size("core"), size("pbix")), (f"about {core} MB", f"about {pbix} MB"))

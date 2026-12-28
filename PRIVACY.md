@@ -22,6 +22,10 @@ A dashboard that you give as a file is read on your computer and sent nowhere.
 - **In your project, in `.atlan-analytics/`:** what was read from the dashboard, the queries, each number's results, the rules you
   keep, the list of what moved, and whether sharing was offered or the link to request access was shown. It holds formulas, names of tables and totals, so look at it before you share the project.
   `definitions.json` holds only the rules and is meant to be shared.
+- **The live page** reads the selected dashboard's results from your project. Its address contains a random key and works
+  only on this computer. The server stops after 20 minutes without a viewer. The page loads nothing from the internet.
+- **The saved page,** `what-moved.html`, opens without a server. It holds names, formulas, SQL, totals and the names of the
+  lowest and highest chart parts. Review these before sending the file to anyone.
 - **Power BI's access token,** so that you don't sign in for every step. It is one small file in `pbi_definition_extract` in your
   user cache (`~/.cache`), which only your user can open. The token stops working after about an hour. You can delete the file at
   any time.
@@ -35,8 +39,10 @@ workspace to `.atlan/share.json` in your project.
 ## Usage events
 
 An event is sent when the skill or one of its pages loads, the packages are ready, a dashboard is read or can't be read,
-numbers are described, run, compared or kept, metrics are made or shared, sharing is offered, or the link to request access
-to Trident is shown. Two scripts do that:
+the migration page opens, numbers are described, run, compared or kept, metrics are made or shared, sharing is offered,
+or the link to request access to Trident is shown. A finished run records `ran` when every query ran and `ran-some-failed`
+when any query failed. A completed comparison records `compared` when the results agree and `compared-some-differ`
+when any result differs. Opening the migration page records `page-opened`. Two scripts send these events:
 
 - **[One of the plugin's own scripts](skills/migrate/scripts/usage.py)** sends an event when a step is done. In Cowork and in Claude
   Code's sandbox a script often can't reach the internet, so there it only names the step and leaves the sending to the hook.
