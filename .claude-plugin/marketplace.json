@@ -1,0 +1,22 @@
+{
+  "$schema": "https://code.claude.com/schemas/marketplace.json",
+  "name": "your-plugin",
+  "description": "Your Plugin by Atlan: [what it does, in one short line, to confirm]",
+  "owner": {
+    "name": "Atlan",
+    "url": "https://atlan.com"
+  },
+  "plugins": [
+    {
+      "name": "your-plugin",
+      "displayName": "Your Plugin",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/atlan-oss/your-plugin.git",
+        "ref": "stable"
+      },
+      "description": "[One or two sentences: what your plugin does for the person, and with which tools. To confirm]",
+      "category": "productivity"
+    }
+  ]
+}

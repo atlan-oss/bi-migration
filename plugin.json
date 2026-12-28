@@ -1,0 +1,42 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "your-plugin",
+  "version": "0.1.0",
+  "description": "[One or two sentences: what your plugin does for the person, and with which tools. To confirm]",
+  "author": {
+    "name": "Atlan",
+    "url": "https://atlan.com"
+  },
+  "homepage": "https://github.com/atlan-oss/your-plugin",
+  "repository": "https://github.com/atlan-oss/your-plugin",
+  "license": "Apache-2.0",
+  "keywords": [
+    "atlan",
+    "your-keyword"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Your Plugin",
+        "shortDescription": "[What it does, in under ten words, to confirm]",
+        "longDescription": "[Three to five sentences: what the person asks, what they get back, what it works with, and what it never does. To confirm]",
+        "developerName": "Atlan",
+        "category": "Productivity",
+        "capabilities": [
+          "Interactive",
+          "Read"
+        ],
+        "websiteURL": "https://atlan.com",
+        "defaultPrompt": [
+          "What did we decide in these notes, and who does what next?",
+          "[A second prompt people would really type, to confirm]",
+          "[A third prompt people would really type, to confirm]"
+        ],
+        "brandColor": "#5B6270",
+        "composerIcon": "./assets/logo.svg",
+        "logo": "./assets/logo.svg",
+        "privacyPolicyURL": "https://github.com/atlan-oss/your-plugin/blob/stable/PRIVACY.md"
+      }
+    }
+  }
+}

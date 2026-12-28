@@ -1,0 +1,20 @@
+# Your Plugin
+
+> [One sentence: what the plugin does and for whom, to confirm] By Atlan, for Claude, Codex and other tools that read Agent Skills.
+
+## Install
+
+- Claude Code: `/plugin install your-plugin --marketplace atlan-oss/your-plugin`
+- Claude app, Cowork and Codex: see the README
+
+## Skills
+
+- [example-skill](https://github.com/atlan-oss/your-plugin/blob/stable/skills/example-skill/SKILL.md): pulls the decisions and next steps out of meeting notes
+- [setup-check](https://github.com/atlan-oss/your-plugin/blob/stable/skills/setup-check/SKILL.md): says whether the data source is connected
+
+## Docs
+
+- [README](https://github.com/atlan-oss/your-plugin/blob/stable/README.md): what it does, reads, changes and sends
+- [Connectors](https://github.com/atlan-oss/your-plugin/blob/stable/CONNECTORS.md): which tools it uses and how to add access
+- [Privacy](https://github.com/atlan-oss/your-plugin/blob/stable/PRIVACY.md): every field a usage event has, and how to turn it off
+- [Changelog](https://github.com/atlan-oss/your-plugin/blob/stable/CHANGELOG.md): what changed in each version

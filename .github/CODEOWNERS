@@ -1,0 +1,8 @@
+# Replace both placeholders with your own. GitHub ignores an owner that has no write access to this repository.
+# A pull request needs an approval from an owner of what it changes. The last matching line wins.
+* @atlan-oss/your-team
+
+# Release owners. Only they can release a major version (AGENTS.md, "Releasing"). Name people here, not a team.
+/.claude-plugin/plugin.json @your-release-owner
+/.github/ @your-release-owner
+/tools/ @your-release-owner

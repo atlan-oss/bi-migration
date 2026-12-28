@@ -1,0 +1,26 @@
+{
+  "name": "your-plugin",
+  "displayName": "Your Plugin",
+  "version": "0.1.0",
+  "description": "[One or two sentences: what your plugin does for the person, and with which tools. To confirm]",
+  "author": {
+    "name": "Atlan",
+    "url": "https://atlan.com"
+  },
+  "homepage": "https://github.com/atlan-oss/your-plugin",
+  "repository": "https://github.com/atlan-oss/your-plugin",
+  "license": "Apache-2.0",
+  "keywords": [
+    "atlan",
+    "your-keyword"
+  ],
+  "icon": "./assets/logo.svg",
+  "privacyPolicyUrl": "https://github.com/atlan-oss/your-plugin/blob/stable/PRIVACY.md",
+  "supportUrl": "https://github.com/atlan-oss/your-plugin/issues",
+  "documentationUrl": "https://github.com/atlan-oss/your-plugin/blob/stable/README.md",
+  "network": {
+    "hosts": [
+      "atlan-plugin-telemetry.atlan1858.workers.dev"
+    ]
+  }
+}
