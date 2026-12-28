@@ -1,0 +1,128 @@
+"""The ways that a metric can be broken down come from the dashboard's own charts and lists. What must never happen is that adding one
+changes the number, or gives other parts than the chart shows."""
+from pathlib import Path
+import sqlite3
+import sys
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / 'skills/migrate/scripts'
+sys.path.insert(0, str(SCRIPTS))
+sys.dont_write_bytecode = True
+import breakdowns  # noqa: E402
+
+DATA = """
+    CREATE TABLE orders (id INTEGER, product_id INTEGER, place_id INTEGER, status TEXT, amount REAL);
+    INSERT INTO orders VALUES (1,1,1,'paid',100),(2,1,2,'open',50),(3,2,1,'paid',80),(4,9,2,'paid',30);
+    CREATE TABLE products (id INTEGER, category TEXT, area TEXT);
+    INSERT INTO products VALUES (1,'Bikes','Italy'),(2,'Gear','Spain');
+    CREATE TABLE places (id INTEGER, area TEXT);
+    INSERT INTO places VALUES (1,'North'),(2,'South');
+    CREATE TABLE twice (id INTEGER, label TEXT);
+    INSERT INTO twice VALUES (1,'a'),(1,'b'),(2,'c');"""
+PRODUCTS, PLACES, TWICE = ('LEFT JOIN products {0} ON {0}.id = t.product_id', 'LEFT JOIN places {0} ON {0}.id = t.place_id', 'LEFT JOIN twice {0} ON {0}.id = t.product_id')
+TABLES = [{'name': 'orders', 'called': 'Orders', 'columns': {'Status': 'string', 'Id': 'int64'}}, {'name': 'products', 'called': 'Products', 'columns': {'Category': 'string', 'Area': 'string'}},
+          {'name': 'places', 'called': 'Places', 'columns': {'Area': 'string'}}, {'name': 'twice', 'called': 'Twice', 'columns': {'Label': 'string'}}]
+
+
+class Board:
+    """As much of a dashboard as the breakdowns need."""
+
+    def __init__(self, formula='SUM(t.amount)', where='', joins=()):
+        self.con = sqlite3.connect(':memory:')
+        self.con.executescript(DATA)
+        self.known, self.tiles = {'tables': TABLES, 'lists': []}, {}
+        tables = '\n'.join(['orders t', *(join.format(f'j{n}') for n, join in enumerate(joins, 1))])
+        self.number = {'id': 'n1', 'name': 'Revenue', 'sql': f'SELECT {formula} AS v\nFROM {tables}' + (f'\nWHERE {where}' if where else '')}
+        self.number['value'] = self.con.execute(self.number['sql']).fetchone()[0]
+        self.numbers = {'n1': self.number, 'n2': {'id': 'n2', 'name': 'Orders', 'sql': 'SELECT COUNT(*) AS v\nFROM orders t', 'value': 4}}
+
+    def chart(self, by, column, joins=(), number='n1', formula='SUM(t.amount)', where='', **more):
+        tables = '\n'.join(['orders t', *(join.format(f'j{n}') for n, join in enumerate(joins, 1))])
+        sql = (f'SELECT MIN(RTRIM({column})) AS part,\n       {formula} AS v\nFROM   {tables}' + (f'\nWHERE {where}' if where else '')
+               + f'\nGROUP BY UPPER(RTRIM({column}))\nHAVING ({formula} IS NOT NULL)')
+        name, called = f't{len(self.tiles) + 1}', [by] if isinstance(by[0], str) else by
+        total = sum(row[1] or 0 for row in self.con.execute(sql))
+        self.tiles[name] = {'id': name, 'title': name, 'by': [each[1] for each in called], 'by_tables': [each[0] for each in called], 'numbers': [number], 'values': {number: 'v'},
+                            'sql': sql, 'checked': {number: {'parts': 2, 'total': str(total)}}, **more}
+        return self
+
+    def ways(self):
+        self.tables, found = breakdowns.ways(self, self.number)
+        return {each['name']: each['sql'] for each in found}
+
+    def by(self, name):
+        """The metric, broken down in this way."""
+        column, parts = self.ways()[name], breakdowns.metric.split(self.number['sql'])
+        return dict(self.con.execute(breakdowns.metric.statement({**parts, 'tables': self.tables, 'group': column, 'selected': [(column, 'part'), *parts['selected']]})).fetchall())
+
+
+class BreakdownsTest(unittest.TestCase):
+    def test_a_column_of_its_own_table_and_one_of_another(self):
+        board = Board().chart(('Orders', 'Status'), 't.status').chart(('Products', 'Category'), 'j1.category', [PRODUCTS])
+        self.assertEqual({'Status', 'Category'}, set(board.ways()))
+        self.assertEqual({'paid': 210, 'open': 50}, board.by('Status'))
+        self.assertEqual({'Bikes': 150, 'Gear': 80, None: 30}, board.by('Category'))
+        self.assertEqual(board.number['value'], sum(board.by('Category').values()))
+
+    def test_each_chart_calls_its_joined_table_j1(self):
+        board = Board().chart(('Products', 'Area'), 'j1.area', [PRODUCTS]).chart(('Places', 'Area'), 'j1.area', [PLACES]).chart(('Products', 'Category'), 'j2.category', [PLACES, PRODUCTS])
+        self.assertEqual({'Products Area', 'Places Area', 'Category'}, set(board.ways()))
+        self.assertEqual(2, board.tables.count('JOIN'), 'each table once')
+        self.assertEqual({'Italy': 150, 'Spain': 80, None: 30}, board.by('Products Area'))
+        self.assertEqual({'North': 180, 'South': 80}, board.by('Places Area'))
+        self.assertEqual({'Bikes': 150, 'Gear': 80, None: 30}, board.by('Category'))
+
+    def test_a_join_that_the_number_has_already(self):
+        board = Board(where="j1.area = 'North'", joins=[PLACES]).chart(('Products', 'Category'), 'j1.category', [PRODUCTS, PLACES], where="j2.area = 'North'")
+        self.assertEqual({'Bikes': 100, 'Gear': 80}, board.by('Category'))
+        self.assertEqual(180, board.number['value'])
+
+    def test_a_join_that_counts_rows_twice_is_left_out(self):
+        board = Board().chart(('Twice', 'Label'), 'j1.label', [TWICE]).chart(('Orders', 'Status'), 't.status')
+        self.assertEqual({'Status'}, set(board.ways()))
+
+    def test_a_join_that_only_a_rate_uses_needs_the_dashboards_own_parts(self):
+        rate = dict(formula='AVG(t.amount)')
+        board = Board(**rate).chart(('Products', 'Category'), 'j1.category', [PRODUCTS], **rate)
+        self.assertEqual(set(), set(board.ways()), 'nothing shows that this join is right')
+        board.number['compared'] = {'t1': True}
+        self.assertEqual({'Category'}, set(board.ways()))
+
+    def test_what_another_number_of_the_same_table_is_broken_down_by(self):
+        board = Board().chart(('Products', 'Category'), 'j1.category', [PRODUCTS], number='n2', formula='COUNT(*)')
+        self.assertEqual({'Bikes': 150, 'Gear': 80, None: 30}, board.by('Category'))
+
+    def test_a_chart_that_works_the_number_out_in_another_way(self):
+        """The formula takes the category's filter off, so every category shows the bikes. Grouping the metric would show them once."""
+        board = Board(formula="SUM(CASE WHEN t.status = 'paid' THEN t.amount END)").chart(('Orders', 'Status'), 't.status', formula="MAX((SELECT SUM(amount) FROM orders WHERE status = 'paid'))")
+        self.assertEqual({}, board.ways())
+        board.chart(('Orders', 'Status'), 't.status', number='n2', formula='COUNT(*)')
+        self.assertEqual({}, board.ways(), 'not from another number either')
+
+    def test_a_list_of_rows(self):
+        board = Board()
+        board.known['lists'] = [{'by': ['Status', 'Id'], 'by_tables': ['Orders', 'Orders'], 'rows': 4, 'sql': 'SELECT MIN(RTRIM(t.status)) AS status, t.id\nFROM orders t\nGROUP BY UPPER(RTRIM(t.status)), t.id'}]
+        self.assertEqual({'Status': 't.status'}, board.ways(), 'nobody asks for revenue by the id of an order')
+        del board.known['lists'][0]['rows']
+        self.assertEqual({}, board.ways(), 'it never ran')
+
+    def test_what_has_no_breakdown_stays_as_it_is(self):
+        self.assertEqual({}, Board().ways())
+        failing = Board().chart(('Orders', 'Status'), 't.status', checked={'n1': {'error': 'no such column'}})
+        self.assertEqual({}, failing.ways())
+        steps = Board()
+        steps.number['sql'] = 'WITH x AS (SELECT 1 AS v) SELECT v FROM x'
+        self.assertEqual({}, steps.chart(('Orders', 'Status'), 't.status').ways())
+
+    def test_a_formula_that_is_written_in_another_way_in_the_chart(self):
+        self.assertEqual({'paid': 210, 'open': 50}, Board().chart(('Orders', 'Status'), 't.status', formula='NULLIF(SUM(t.amount), 0)').by('Status'))
+
+    def test_types(self):
+        board = Board().chart(('Orders', 'Status'), 't.status')
+        self.assertEqual([('categorical', 'string')], [(each['kind'], each['datatype']) for each in breakdowns.ways(board, board.number)[1]])
+        self.assertEqual([('time', 'date'), ('time', 'timestamp'), ('categorical', 'integer'), ('categorical', 'decimal'), ('categorical', 'boolean'), ('categorical', 'string')],
+                         [breakdowns.kind_of(each) for each in ('date', 'dateTime', 'int64', 'double', 'boolean', None)])
+
+
+if __name__ == '__main__':
+    unittest.main()

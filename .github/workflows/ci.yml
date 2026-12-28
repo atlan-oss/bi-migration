@@ -44,15 +44,15 @@ jobs:
         with:
           extra_args: --only-verified
 
-  # The scripts run on people's own computers, on whatever Python is there.
+  # The scripts and the engine run on people's own computers.
   tests:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]   # the newest Linux image has no Python 3.9
-        python: ['3.9', '3.13']
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        python: ['3.11', '3.13']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       # No .gitattributes does this, because the directory may refuse one.
       - name: Keep line endings as they are
@@ -64,7 +64,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m unittest discover -s tests
+      - run: python -m pip install uv==0.9.7
+      - name: Fetch the pinned packages, as a person does once they agree
+        run: python skills/migrate/scripts/prepare.py --apply pbix
+      - run: uv run --frozen --isolated --no-config --extra pbix python -m unittest discover -s tests
 
   # One name to require before merging, whatever the list above holds.
   test:

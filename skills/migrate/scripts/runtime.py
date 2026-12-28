@@ -1,0 +1,67 @@
+"""Start the parts that need packages: reading a dashboard, and asking Power BI for its own numbers. Everything else here needs only Python."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import locked_runtime
+from board import Problem
+
+HERE = Path(__file__).resolve().parent
+
+
+def empty(folder):
+    """An empty folder of our own, inside .atlan-analytics/."""
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+
+
+def groups_for(request):
+    return ["pbix"] if request.get("path", "").lower().endswith(".pbix") else []
+
+
+def can_sign_in(request):
+    """A person signs in to Power BI in their browser, or an app with a secret or a token. The two ways that need more packages are left out."""
+    if request.get("tool", "powerbi") != "powerbi" or "link" not in request:
+        return
+    chosen, given = os.environ.get("PBI_SIGN_IN", ""), lambda *names: all(os.environ.get(name, "").strip() for name in names)
+    if chosen in ("certificate", "managed-identity") or not chosen and given("PBI_CLIENT_CERTIFICATE_PATH") and not (
+            given("PBI_ACCESS_TOKEN") or given("PBI_TENANT_ID", "PBI_CLIENT_ID", "PBI_CLIENT_SECRET")):
+        name = "PBI_SIGN_IN" if chosen else "PBI_CLIENT_CERTIFICATE_PATH"
+        raise Problem(f"This computer is set to sign in to Power BI with a {'managed identity' if chosen == 'managed-identity' else 'certificate'} ({name}), "
+                      f"and that isn't supported here. Start the app without {name} to sign in in the browser, or give me the report's file.")
+
+
+def start(script, request, folder, aloud=False):
+    """Run a script of this plugin with its packages, offline. A sign-in says what the person has to do while it waits, on standard error."""
+    can_sign_in(request)
+    groups = groups_for(request)
+    missing = locked_runtime.check_ready(groups)
+    if missing:
+        raise Problem(f"The packages that read dashboards aren't on this computer yet. {missing}", prepare=groups or ["core"])
+    given = folder / "request.json"
+    given.write_text(json.dumps({**request, "folder": str(folder)}), encoding="utf-8")
+    done = subprocess.run(locked_runtime.command(HERE / script, [given], groups), env=locked_runtime.environment(["powerbi", "tableau"]),
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=None if aloud else subprocess.PIPE, encoding="utf-8", errors="replace")
+    try:
+        reply = json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise Problem("The reader stopped without an answer. " + locked_runtime.failure("" if aloud else done.stderr, features=groups)) from None
+    if not reply.pop("ok"):
+        raise Problem(reply.pop("error"), **reply)
+    return reply
+
+
+def translate(request, folder):
+    return start("translate.py", request, folder, aloud="link" in request)["read"]
+
+
+def ask_power_bi(link, queries, folder):
+    """What Power BI answers to each query: its rows, or why it refused."""
+    return start("power_bi_numbers.py", {"link": link, "queries": queries}, folder, aloud=True)["answers"]
+
+
+if __name__ == "__main__":
+    sys.exit("This file is used by migrate.py.")

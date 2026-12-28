@@ -1,0 +1,29 @@
+{
+  "name": "bi-migration",
+  "version": "1.0.0",
+  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. Give it a file or a link. It turns every number into SQL, runs each one once on your own data, read-only, and compares it with the dashboard's own number. What is right is kept as a rule in your project. What differs or didn't move is on a list, with the reason. If you want, it saves the metrics to Atlan Trident for your team. It never changes your dashboard or your data.",
+  "author": {
+    "name": "Atlan",
+    "url": "https://atlan.com"
+  },
+  "homepage": "https://github.com/atlan-oss/bi-migration",
+  "repository": "https://github.com/atlan-oss/bi-migration",
+  "license": "Apache-2.0",
+  "keywords": [
+    "atlan",
+    "analytics",
+    "metrics",
+    "bi-migration",
+    "power-bi",
+    "tableau",
+    "dashboards",
+    "dax",
+    "semantic-layer",
+    "sql",
+    "snowflake",
+    "databricks",
+    "bigquery",
+    "postgresql"
+  ],
+  "logo": "assets/logo.svg"
+}

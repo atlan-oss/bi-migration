@@ -1,12 +1,11 @@
-.PHONY: check validate eval
+.PHONY: check test validate
 check:
 	python3 tools/check.py
-	python3 -m unittest discover -s tests
+
+# Needs uv, which fetches the pinned packages the first time.
+test:
+	uv run --frozen --isolated --no-config --extra pbix python -m unittest discover -s tests
 
 validate: check
 	claude plugin validate . --strict --profile directory
 	claude plugin validate skills --strict
-
-# Runs real sessions with and without the plugin, so it uses your own plan or credits.
-eval:
-	claude plugin eval . --no-publish

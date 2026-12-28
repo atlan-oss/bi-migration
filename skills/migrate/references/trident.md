@@ -1,0 +1,35 @@
+# Saving the numbers to Atlan Trident
+
+Each kept number becomes a metric that the team, and their AI tools, can look up. Do this only after a yes.
+
+Read [Connect to Atlan Trident](connect.md) first: how the person signs in, and how to choose a workspace. `TRIDENT` below is
+`python3 "<this skill's folder>/scripts/trident.py"`. For `objective` and `rationale`, write only "Save a dashboard's metrics".
+
+1. **Where.** Choose a workspace as [the page](connect.md) says, and say who can use the metrics once they are saved there.
+2. **What is there already?** `registry__list_artifacts` with `kind` `metric`, the `workspace_id`, `limit` 500 and `select` `["items[].name", "items[].id"]`.
+   When another metric has the same name, show both rules. Trident refuses a second one with that name: leave ours out, or give it a clearer
+   name with `MIGRATE describe`, then `MIGRATE keep` again.
+3. **Make the file:** `MIGRATE metrics <workspace id>`. It makes each metric from the kept rule's own SQL, with the breakdowns that the dashboard's charts
+   and lists show, so that people can also ask for it by region or by product. Never write or change one by hand. Say how
+   many there are, and which are left out and why. Numbers that aren't compared with the dashboard yet: name them, and ask whether to
+   save those too. `--without <id> ...` leaves some out.
+   Propose to leave out a number that already holds a period or a place in a list, such as "previous month" or a rank: it matches the
+   dashboard, and misleads a team that asks for it without a month. The number underneath, such as revenue, answers those questions better.
+4. **Show the names and the count, and wait for a yes.**
+5. `TRIDENT prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.
+6. `TRIDENT send <upload> <token_upload_url>`, with the link as Trident returned it. It works once, for 15 minutes.
+7. `registry__create_artifacts` with the kind `metric` and the `upload_key` as `items_upload_key`. Each item has its own result.
+   When all of them are refused with "You do not have permission to perform this action", there are two possible causes, and the reply doesn't
+   say which. Say: "Atlan refused to save them in <workspace>, so nothing was written, and your numbers are still kept here. Either the Metric
+   app isn't installed in your Atlan organization, which can be so even when your plan includes it, or your role can't add metrics to that
+   workspace. An admin can check both, and can install Metric from the Store in Atlan. Then I can save them." In their personal workspace the
+   first is more likely. Don't try again, and don't suggest another workspace. If they name one themselves, try it once.
+8. `MIGRATE shared` with the name and id of each one that was saved: `{"Revenue": "metric_..."}`. The next save then updates the same metrics. If the reply
+   was lost, do steps 5 to 7 again with the same file: it makes no copies.
+9. **Can people use them yet?** Read one back with `registry__get_artifact` and `properties` `[]`. When `is_released` is `false`, that workspace
+   releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
+   them in Atlan."
+10. **Say so** in two lines: how many, where, and who can use them now. Name each one that wasn't saved, with its reason. No ids. Then delete
+    the file.
+
+Without a shell or `curl`, call `registry__create_artifacts` with `items` instead, ten at a time.

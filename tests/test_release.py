@@ -1,6 +1,4 @@
 """The release flow: notes decide the version, a pull request sets it on main, and merging that one releases it."""
-import contextlib
-import io
 import json
 import os
 import shutil
@@ -9,7 +7,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,7 +98,7 @@ class Repo(unittest.TestCase):
 
     def version(self, version):
         for path in release.MANIFESTS:
-            self.write(path, json.dumps({'name': release.NAME, 'version': version, 'description': 'é'},
+            self.write(path, json.dumps({'name': 'bi-migration', 'version': version, 'description': 'é'},
                                         indent=2, ensure_ascii=False) + '\n')
 
     def commit(self):
@@ -111,7 +108,7 @@ class Repo(unittest.TestCase):
 
     def change(self, name, level='patch'):
         """A merged pull request that changes the plugin."""
-        self.write(f'skills/one/{name}.md', name)
+        self.write(f'skills/migrate/{name}.md', name)
         self.note(name, level, f'- Change {name}.')
         return self.commit()
 
@@ -147,16 +144,16 @@ class CheckingAPullRequest(Repo):
 
     def test_a_change_to_the_plugin_needs_a_note(self):
         self.publish()
-        self.write('skills/one/SKILL.md', 'new')
+        self.write('skills/migrate/SKILL.md', 'new')
         self.refused('changelog.d')
 
     def test_only_what_the_plugin_does_needs_a_note(self):
         self.publish()
-        for name in ('README.md', 'AGENTS.md', 'tests/test_x.py', 'tools/check.py', '.github/workflows/ci.yml',
+        for name in ('README.md', 'AGENTS.md', 'tests/test_dashboards.py', 'tools/check.py', '.github/workflows/ci.yml',
                      '.claude-plugin/marketplace.json'):
             self.write(name, 'new')
         self.assertIn('nothing to release', self.check())
-        for name in ('PRIVACY.md', 'assets/logo.svg', 'skills/another/SKILL.md', 'hooks/hooks.json', '.mcp.json'):
+        for name in ('PRIVACY.md', 'assets/logo.svg', 'skills/another/SKILL.md'):
             self.write(name, 'new')
             self.refused('changelog.d')
             self.git('reset', '-q', '--hard', 'HEAD~1')
@@ -165,10 +162,10 @@ class CheckingAPullRequest(Repo):
         """Otherwise a release whose CI fails on main could never be repaired."""
         self.github.ci_failed.add(self.first)
         self.assertIn('CI has not passed', self.publish())
-        self.write('skills/one/SKILL.md', 'fixed')
+        self.write('skills/migrate/SKILL.md', 'fixed')
         self.assertIn('part of 1.0.0', self.check())
         self.assertIn('Released 1.0.0', self.publish())
-        self.assertEqual(self.git('show', REMOTE + 'stable:skills/one/SKILL.md'), 'fixed')
+        self.assertEqual(self.git('show', REMOTE + 'stable:skills/migrate/SKILL.md'), 'fixed')
 
     def test_a_note_says_which_version_it_goes_out_with(self):
         self.change('faster', 'minor')
@@ -215,7 +212,7 @@ class PreparingARelease(Repo):
                           for word in ('D' if path.startswith('changelog.d') else 'M', path)])
         for path in release.MANIFESTS:
             self.assertEqual(json.loads(self.git('show', f'{branch}:{path}')),
-                             {'name': release.NAME, 'version': '1.1.0', 'description': 'é'})
+                             {'name': 'bi-migration', 'version': '1.1.0', 'description': 'é'})
         self.assertEqual(self.git('show', f'{branch}:CHANGELOG.md'),
                          '# Changelog\n\n## 1.1.0\n\n- Change a-new.\n- Change b-fix.\n\n## 1.0.0\n\n- First version.')
 
@@ -254,7 +251,7 @@ class PreparingARelease(Repo):
         head = self.change('a')
         self.prepare()
         self.merge()
-        self.write('skills/one/SKILL.md', 'slipped in')
+        self.write('skills/migrate/SKILL.md', 'slipped in')
         self.commit()
         with self.assertRaisesRegex(release.Refused, 'SKILL.md'):
             release.check_pr(head, self.root, 'ann')
@@ -263,9 +260,9 @@ class PreparingARelease(Repo):
         head = self.change('a')
         self.prepare()
         self.merge()
-        self.write(release.MANIFESTS[-1], json.dumps({'name': release.NAME, 'version': '1.0.0'}) + '\n')
+        self.write(release.MANIFESTS[-1], '{"name": "bi-migration", "version": "1.0.0", "description": "é"}\n')
         self.commit()
-        with self.assertRaisesRegex(release.Refused, 'codex'):
+        with self.assertRaisesRegex(release.Refused, 'cortex'):
             release.check_pr(head, self.root, 'ann')
 
     def test_nothing_new_is_not_released(self):
@@ -292,7 +289,7 @@ class PublishingIt(Repo):
     def test_users_get_exactly_what_was_merged(self):
         self.assertIn('Released 1.0.0', self.publish())
         self.assertEqual(self.git('rev-parse', REMOTE + 'stable'), self.first)
-        made = self.github.releases[release.NAME + '--v1.0.0']
+        made = self.github.releases['bi-migration--v1.0.0']
         self.assertEqual((made['target_commitish'], made['body']), (self.first, '- First version.'))
 
     def test_a_merged_change_reaches_nobody_before_the_release_is_merged(self):
@@ -346,39 +343,6 @@ class PublishingIt(Repo):
         self.assertIn('Released 1.0.0', self.publish())
 
 
-class StillTheTemplate(Repo):
-    def run_publish(self, template, left):
-        said = io.StringIO()
-        with mock.patch.object(release.check, 'is_template', lambda: template), \
-                mock.patch.object(release.check, 'leftovers', lambda: iter(left)), \
-                mock.patch.object(release, 'publish', lambda: 'published'), contextlib.redirect_stdout(said):
-            return release.main(['publish']), said.getvalue()
-
-    def test_the_template_itself_releases_nothing_and_does_not_fail(self):
-        code, said = self.run_publish(True, ['README.md:1: x'])
-        self.assertEqual(code, 0)
-        self.assertIn('still the template', said)
-
-    def test_a_plugin_with_a_placeholder_is_not_released(self):
-        code, said = self.run_publish(False, ['PRIVACY.md:3: x'])
-        self.assertEqual(code, 1)
-        self.assertIn('PRIVACY.md:3', said)
-
-    def test_a_finished_plugin_is(self):
-        self.assertEqual(self.run_publish(False, []), (0, 'published\n'))
-
-    def test_a_commit_from_before_the_plugin_had_its_name_is_never_released(self):
-        """The template and the first plugin name the same version."""
-        with mock.patch.object(release, 'NAME', 'renamed'):
-            self.version('1.0.0')
-            renamed = self.commit()
-            self.github.ci_failed.add(renamed)
-            self.assertIn('CI has not passed', self.publish())
-            self.github.ci_failed.clear()
-            self.assertIn('Released 1.0.0', self.publish())
-            self.assertEqual(self.git('rev-parse', REMOTE + 'stable'), renamed)
-
-
 class MajorVersions(Repo):
     BREAKS = 'Saved rules from 1.x are not read. Save them again.'
 
@@ -393,7 +357,7 @@ class MajorVersions(Repo):
         self.merge()
         self.assertIn('MAJOR', release.check_pr(self.head, self.root, 'ann'))
         self.publish()
-        self.assertEqual(self.github.releases[release.NAME + '--v2.0.0']['body'], f'**Major: {self.BREAKS}**\n\n- Change fix.')
+        self.assertEqual(self.github.releases['bi-migration--v2.0.0']['body'], f'**Major: {self.BREAKS}**\n\n- Change fix.')
 
     def test_nobody_else_can(self):
         for who in ('cy', '', 'github-actions[bot]'):
@@ -423,13 +387,14 @@ class ThisRepository(unittest.TestCase):
         release.notes(ROOT, 'HEAD')
 
     def test_installs_follow_the_stable_branch(self):
-        entry, = json.loads((ROOT / '.claude-plugin/marketplace.json').read_text(encoding='utf-8'))['plugins']
-        self.assertEqual((entry['source'].get('path'), entry['source']['ref']), (None, release.STABLE))
+        for name in ('.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json', '.github/plugin/marketplace.json'):
+            entry, = json.loads((ROOT / name).read_text(encoding='utf-8'))['plugins']
+            self.assertEqual((entry['source'].get('path'), entry['source']['ref']), (None, release.STABLE), name)
 
     def test_claude_code_updates_without_an_ssh_key(self):
         """With a "github" source it installs over HTTPS, but updates over SSH, which fails for most people."""
         entry, = json.loads((ROOT / '.claude-plugin/marketplace.json').read_text(encoding='utf-8'))['plugins']
-        self.assertEqual(('url', release.ABOUT['repository'] + '.git'),
+        self.assertEqual(('url', 'https://github.com/atlan-oss/bi-migration.git'),
                          (entry['source']['source'], entry['source'].get('url')))
 
 

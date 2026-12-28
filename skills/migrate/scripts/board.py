@@ -1,0 +1,293 @@
+"""What is known about one dashboard: its numbers, its tiles, and how far each one is. Kept in the project, in
+.atlan-analytics/dashboards/<name>/dashboard.json."""
+import json
+import os
+import re
+from pathlib import Path
+
+import metric
+
+STATE = ".atlan-analytics"
+NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts")   # what checking adds to a number
+DECIDED = ("called", "other_names", "unit", "date", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
+TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
+         "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
+OPPOSITE = {"in": "not_in", "eq": "ne", "filter": "ne", "not_in": "in", "ne": "in", "contains": "not_contains", "not_contains": "contains",
+            "starts_with": "not_starts_with", "not_starts_with": "starts_with", "is_null": "not_null", "not_null": "is_null"}
+
+
+class Problem(Exception):
+    """Something to report, with any details that help to fix it."""
+
+    def __init__(self, message, **details):
+        super().__init__(message)
+        self.details = details
+
+
+def load(path, otherwise=None):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return otherwise
+    except ValueError:
+        raise Problem(f"{path} cannot be read; it may hold a merge conflict. Fix the file, or move it away.") from None
+
+
+def put_text(path, text):
+    """Put a file in place in one go. A link of that name, which a project from someone else can hold, is replaced and never followed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(path.name + ".new")
+    new.unlink(missing_ok=True)
+    new.write_text(text, encoding="utf-8")
+    os.replace(new, path)
+
+
+def save(path, value):
+    put_text(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+
+
+def as_word(value):
+    if value is None or value == "":
+        return "empty"
+    if isinstance(value, bool):
+        return str(value).lower()
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+
+
+def in_words(column, test, value, negated=False):
+    """One filter, as people say it. A test that isn't known here is never put into words that could mean something else."""
+    if negated:
+        return in_words(column, OPPOSITE[test], value) if test in OPPOSITE else f"not ({in_words(column, test, value)})"
+    if test == "one":   # a page that opens for one member at a time
+        return f"one {column}"
+    if test == "top_n" and isinstance(value, dict) and value.get("n"):
+        by = str(value.get("by") or "").strip("[]")
+        return f"{'bottom' if value.get('direction') == 'asc' else 'top'} {value['n']} {column}" + (f" by {by}" if by else "")
+    if test in ("is_null", "not_null"):
+        return f"{column} {'is' if test == 'is_null' else 'is not'} empty"
+    if test in ("any_of", "all_of") and isinstance(value, list) and all(isinstance(each, dict) for each in value):
+        return (" or " if test == "any_of" else " and ").join(in_words(column, each.get("op"), each.get("value")) for each in value)
+    if test == "range" and isinstance(value, dict):
+        low, high = value.get("min"), value.get("max")
+        if low is not None and high is not None:
+            return f"{column} is from {as_word(low)} to {as_word(high)}"
+        return in_words(column, "gte" if high is None else "lte", low if high is None else high)
+    values = value if isinstance(value, list) else [value]
+    if test in TESTS and values and not any(isinstance(each, (dict, list)) for each in values):
+        return f"{column} {TESTS[test]} {', '.join(map(as_word, values))}"
+    return f"another filter on {column}"
+
+
+def label(number):
+    """The number's name, with the filters that a tile puts on it: the same formula with another filter is another number."""
+    if number.get("called"):
+        return number["called"]
+    words = [in_words(each["column"], each.get("op"), each.get("value"), each.get("negated")) for each in number["filters"]]
+    return number["name"] + (f" ({'; '.join(words)})" if words else "") + (f" no. {number['nth']}" if number.get("nth") else "")
+
+
+def tell_apart(known):
+    """Two numbers with one name would become one rule."""
+    seen = {}
+    for number in known["numbers"]:
+        number.pop("nth", None)
+        name = label(number).casefold()
+        seen[name] = seen.get(name, 0) + 1
+        if seen[name] > 1 and not number.get("called"):
+            number["nth"] = seen[name]
+
+
+def state(number):
+    if number.get("text"):
+        return "text"
+    if "sql" not in number:
+        return "not translated"
+    if "error" in number:
+        return "fails"
+    if number.get("agrees") is False:
+        return "differs"
+    if "value" not in number:
+        return "not run"
+    if number.get("agrees") is None:
+        return "not compared"
+    return "right in total" if number.get("written") and number.get("open_charts") else "right"
+
+
+class Dashboard:
+    def __init__(self, path):
+        self.path, self.known = path, load(path / "dashboard.json")
+        self.numbers = {each["id"]: each for each in self.known["numbers"]}
+        self.tiles = {each["id"]: each for each in self.known["tiles"]}
+        self.lists = {each["id"]: each for each in self.known.get("lists", [])}
+        self.tool, self.dialect = NAMES[self.known["tool"]], self.known["dialect"]
+
+    def save(self):
+        save(self.path / "dashboard.json", self.known)
+
+    def one(self, name):
+        if name in self.numbers:
+            return self.numbers[name]
+        named = [each for each in self.numbers.values() if label(each).casefold() == str(name).casefold()]
+        if len(named) != 1:
+            raise Problem(f"There is no number {name}.", numbers=[f"{each['id']} {label(each)}" for each in self.numbers.values()][:80])
+        return named[0]
+
+    def tiles_with(self, number):
+        return [tile for tile in self.tiles.values() if number["id"] in tile["numbers"]]
+
+    def charts_of(self, number):
+        """The tiles that break this number down."""
+        return [tile for tile in self.tiles_with(number) if tile["by"]]
+
+    def queries(self, tile):
+        """The query for each number on a tile, and what the number is called in it. One written by hand comes before the translation."""
+        return {**{number: (tile["sql"], called) for number, called in tile.get("values", {}).items()},
+                **{number: (sql, "v") for number, sql in tile.get("written", {}).items()}}
+
+    def places(self, number):
+        return [f"{tile['page']}: {tile['title']}" for tile in self.tiles_with(number)]
+
+    def counts(self):
+        found = {}
+        for number in self.numbers.values():
+            found[state(number)] = found.get(state(number), 0) + 1
+        return found
+
+
+def dashboards(project):
+    return {path.parent.name: path.parent for path in sorted((project / STATE).glob("dashboards/*/dashboard.json"))}
+
+
+def current(project, name):
+    found = dashboards(project)
+    if name and metric.short_name(name) in found:
+        return Dashboard(found[metric.short_name(name)])
+    if len(found) == 1 and not name:
+        return Dashboard(next(iter(found.values())))
+    raise Problem("Say which dashboard, with --dashboard NAME." if found else "No dashboard has been read here yet. Start with: read FILE_OR_LINK",
+                  dashboards=list(found))
+
+
+def with_their_breakdown(known):
+    """Some formulas only mean something in a breakdown, such as a rank, a share of the total or a running total. When the dashboard shows one
+    only that way, its rule is the query of that chart: on its own, a running total is the total."""
+    for number in known["numbers"]:
+        tiles = [each for each in known["tiles"] if number["id"] in each["numbers"]]
+        chart = min((each for each in tiles if each["by"] and number["id"] in each.get("values", {})), key=lambda each: len(each["numbers"]), default=None)
+        in_another_way = chart and "sql" in number and number.get("looks_around") and not only_broken_down(number, chart)
+        if in_another_way and not all(each["by"] for each in tiles):   # it is on a card too, so it has a value of its own
+            number["in_another_way"] = chart["id"]
+        elif chart and ("sql" not in number or in_another_way):
+            number.pop("why", None)
+            number.update(sql=chart["sql"], by=chart["by"], tile=chart["id"], notes=chart["notes"], tables=chart["tables"])
+            if len(chart["values"]) > 1:
+                number["column"] = chart["values"][number["id"]]
+
+
+def only_broken_down(number, chart):
+    """Whether the chart's query is the number's own with a breakdown added, so that anyone can break it down in the same way."""
+    def told(sql, called):
+        parts = dict(metric.clauses(sql))
+        named = [text for text, name in map(metric.without_alias, metric.pieces(parts.get("SELECT", ""), ",")) if metric.bare(name or text) == metric.bare(called)]
+        return "".join("".join(named[:1]).split()), "".join(parts.get("FROM", "").split())
+    own, there = told(number["sql"], number["values"][number["id"]]), told(chart["sql"], chart["values"][number["id"]])
+    return own[0] == there[0] and there[1].startswith(own[1])
+
+
+def carry_over(known, before):
+    """The dashboard was read before. What was decided, written and compared stays for whatever is still the same. Both can count their
+    numbers and tiles in another order, so everything is matched by what it is. Returns what changed."""
+    def key(number):
+        return number["name"], json.dumps(number["filters"], sort_keys=True)
+
+    old, pairs = {key(each): each for each in before["numbers"]}, {}
+    since = {"new": [], "changed": [], "translated_anew": [], "charts": [], "gone": []}
+    for number in known["numbers"]:
+        was = old.pop(key(number), None)
+        if was is None:
+            since["new"].append(label(number))
+            continue
+        pairs[was["id"]] = was, number
+        number.update({field: was[field] for field in DECIDED if field in was})
+        if was.get("formula") != number.get("formula"):
+            since["changed"].append({"number": label(number), "before": was.get("formula"), "now": number.get("formula")})
+        elif was.get("meaning"):
+            number["meaning"] = was["meaning"]
+    same = {name for name, (was, number) in pairs.items()
+            if (was.get("formula"), was["instead_of"] if was.get("written") else was.get("sql")) == (number.get("formula"), number.get("sql"))}
+    tiles, still = {}, {}
+    for tile in before["tiles"]:
+        there = tile["page"], tile["title"], tuple(tile["by"]), frozenset(pairs[each][1]["id"] if each in pairs else None for each in tile["numbers"])
+        tiles.setdefault(there, []).append(tile)
+    for tile in known["tiles"]:
+        found = tiles.get((tile["page"], tile["title"], tuple(tile["by"]), frozenset(tile["numbers"])), [])
+        was = found.pop(0) if found else {}
+        if not was or was.get("sql") != tile.get("sql"):
+            if tile["by"] and set(tile["numbers"]) <= {number["id"] for _, number in pairs.values()}:
+                since["charts"].append(f"{tile['page']}: {tile['title']} by {', '.join(tile['by'])}")
+            continue
+        still[was["id"]] = tile["id"]
+        for field in ("checked", "written"):
+            kept = {pairs[name][1]["id"]: value for name, value in was.get(field, {}).items() if name in same}
+            tile.update({field: kept} if kept else {})
+    for name in same:
+        was, number = pairs[name]
+        if was.get("tile") and was["tile"] not in still:   # its only chart is another one now
+            continue
+        for field in ("why", "by", "tile", "column", "in_another_way") if was.get("written") else ():
+            number.pop(field, None)
+        number.update({field: was[field] for field in ("sql", "by", "written", "instead_of", *RESULTS) if field in was and (was.get("written") or field in RESULTS)})
+        if was.get("written") and was.get("tile"):
+            number["tile"] = still[was["tile"]]
+        for field in ("compared", "apart"):
+            if field in was:
+                number[field] = {still.get(place, place): found for place, found in was[field].items() if place == "total" or place in still}
+    ran = {(each["title"], each.get("sql")): each for each in before.get("lists", [])}
+    for each in known.get("lists", []):
+        each.update({field: value for field, value in ran.get((each["title"], each.get("sql")), {}).items() if field == "rows"})
+    since["translated_anew"] = [label(number) for name, (was, number) in pairs.items() if name not in same and was.get("formula") == number.get("formula")]
+    since["gone"] = [label(each) for each in old.values()]
+    return {field: names for field, names in since.items() if names}
+
+
+def without_empty_rows_clause(sql):
+    """A tile leaves out the rows where its number is empty, with HAVING ... IS NOT NULL. A metric has no rows to leave out."""
+    found = metric.clauses(sql)
+    kept = [(name, text) for name, text in found if not (name == "HAVING" and hides_empty_rows(text))]
+    return "\n".join(f"{name} {text}" for name, text in kept) if len(kept) < len(found) else sql
+
+
+def unwrapped(text):
+    """Without the brackets around it all."""
+    while [token[0] for token in metric.tokens(text)] == ["(", ")"] and not re.match(r"\s*\(\s*SELECT\b", text, re.I):
+        text = text.strip()[1:-1].strip()
+    return text
+
+
+def hides_empty_rows(having):
+    return all([token[0].upper() for token in metric.tokens(each)][-3:] == ["IS", "NOT", "NULL"] for each in metric.pieces(unwrapped(having), "OR"))
+
+
+def parts_of(sql):
+    try:
+        return metric.split(without_empty_rows_clause(sql), "v")
+    except metric.NotAMetric as error:
+        raise Problem(str(error).replace('Say which, such as "value": ', "Call that one v, and not ")) from None
+
+
+def on_its_own(sql, name):
+    """The query for one number, without a breakdown."""
+    parts = parts_of(sql)
+    return metric.statement({**parts, "selected": [(unwrapped(parts["selected"][parts["value"]][0]), name)], "group": None})
+
+
+def by_itself(number, name):
+    """The query for a number that has no breakdown. One that isn't the plain kind runs as it is."""
+    try:
+        return on_its_own(number["sql"], name)
+    except Problem:
+        called = number.get("values", {}).get(number["id"])
+        if not called:
+            raise
+        return f"SELECT q.{called} AS {name}\nFROM (\n{number['sql'].strip().rstrip(';')}\n) q"

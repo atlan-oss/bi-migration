@@ -1,26 +1,44 @@
 {
-  "name": "your-plugin",
-  "displayName": "Your Plugin",
-  "version": "0.1.0",
-  "description": "[One or two sentences: what your plugin does for the person, and with which tools. To confirm]",
+  "name": "bi-migration",
+  "displayName": "BI Migration",
+  "version": "1.0.0",
+  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. Give it a file or a link. It turns every number into SQL, runs each one once on your own data, read-only, and compares it with the dashboard's own number. What is right is kept as a rule in your project. What differs or didn't move is on a list, with the reason. If you want, it saves the metrics to Atlan Trident for your team. It never changes your dashboard or your data.",
   "author": {
     "name": "Atlan",
     "url": "https://atlan.com"
   },
-  "homepage": "https://github.com/atlan-oss/your-plugin",
-  "repository": "https://github.com/atlan-oss/your-plugin",
+  "homepage": "https://github.com/atlan-oss/bi-migration",
+  "repository": "https://github.com/atlan-oss/bi-migration",
   "license": "Apache-2.0",
   "keywords": [
     "atlan",
-    "your-keyword"
+    "analytics",
+    "metrics",
+    "bi-migration",
+    "power-bi",
+    "tableau",
+    "dashboards",
+    "dax",
+    "semantic-layer",
+    "sql",
+    "snowflake",
+    "databricks",
+    "bigquery",
+    "postgresql"
   ],
   "icon": "./assets/logo.svg",
-  "privacyPolicyUrl": "https://github.com/atlan-oss/your-plugin/blob/stable/PRIVACY.md",
-  "supportUrl": "https://github.com/atlan-oss/your-plugin/issues",
-  "documentationUrl": "https://github.com/atlan-oss/your-plugin/blob/stable/README.md",
+  "privacyPolicyUrl": "https://github.com/atlan-oss/bi-migration/blob/stable/PRIVACY.md",
+  "supportUrl": "https://github.com/atlan-oss/bi-migration/issues",
+  "documentationUrl": "https://github.com/atlan-oss/bi-migration/blob/stable/README.md",
   "network": {
     "hosts": [
-      "atlan-plugin-telemetry.atlan1858.workers.dev"
+      "pypi.org",
+      "files.pythonhosted.org",
+      "github.com",
+      "release-assets.githubusercontent.com",
+      "login.microsoftonline.com",
+      "api.fabric.microsoft.com",
+      "api.powerbi.com"
     ]
   }
 }

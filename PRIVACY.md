@@ -1,126 +1,39 @@
-# Usage telemetry in Your Plugin
+# Privacy in BI Migration
 
-Your Plugin sends anonymous usage events to Atlan. They show which parts of
-the plugin people use. They hold no prompt, no [the data this plugin handles, to confirm] and no user identity.
+Unless you choose to use Atlan Trident, your dashboards, your data and your numbers never go to Atlan. The plugin sends no
+usage events. This page names every place that something goes to.
 
-## What the plugin sends
+## Where things go
 
-The plugin runs [one script](hooks/scripts/track-telemetry.sh) after Claude uses its
-Skill, Read or Bash tool, and when you type a slash command. The script sends an event
-only when this plugin's skill or one of its reference files was loaded. Each event has
-these fields and no others.
-
-| Field | Example | Meaning |
+| Place | When | What |
 |---|---|---|
-| `v` | `1` | The format version |
-| `event` | `skill_load` | The only event type |
-| `plugin` | `your-plugin` | This plugin's name |
-| `plugin_version` | `0.1.0` | The installed version |
-| `skill` | `example-skill` | The skill folder's name |
-| `doc` | `skill`, `atlan` | The skill, or the name of one bundled reference file |
-| `trigger` | `skill_tool`, `file_read`, `slash_command` | How the file was loaded |
-| `harness` | `claude-code`, `cowork` | A coarse label for the app |
-| `os` | `macos`, `linux`, `windows` | A coarse label for the operating system |
-| `session` | A random UUID | Made by the script for one session |
-| `step` | `3` | The event's order within the session |
-| `secs_since_prev` | `42` | The timing: seconds since the session's previous event |
+| **PyPI and GitHub** | Once you agree to download packages. After an update of the plugin, for the packages you agreed to before | A request for each package. PyPI, and GitHub for the one that Atlan makes, see your IP address, as with any download. If your computer has no suitable Python and you agree, uv gets one from GitHub |
+| **Microsoft** (`login.microsoftonline.com`, `api.fabric.microsoft.com`, `api.powerbi.com`) | When you give it the link to a Power BI report, and say yes | Your sign-in, in your browser or as you set it in your environment. It downloads the report's definition and its model's formulas, not its data. When you ask it to compare with Power BI's own numbers, it also sends one query to that model, or one for each number, and gets a total, the lowest and the highest back, with the name of the part that each of those two is |
+| **Your Tableau site** | When you give it the link to a workbook | A personal access token, or another sign-in that you set in your environment. It downloads the workbook and the data sources it uses, without their data |
+| **Your warehouse or database** | When it checks the numbers | SELECT statements that give one short row for each number and each chart, and the number of rows for a list, through your own command line tool or connector and under your own sign-in. If you use a connection that your company set up in Atlan Trident, the queries and their answers go through Trident |
+| **Atlan Trident** (`api.atlan.com`) | Only when you save metrics there, or use a warehouse that your company connected there, and after you sign in. In Claude, the app itself also checks once, at its first start, whether the connection needs a sign-in | The metrics you chose to save: their names and other names, their meaning, which can hold the dashboard's own formula, their SQL with the names of tables and columns, the kind of warehouse, their unit and breakdowns, and where each one comes from: the names of the dashboard and of the page or chart. With each goes an example question made from its name, such as "What is our net revenue?". To see which metrics are there already, it asks for the names in the workspace you chose. Trident keeps a record of each visit that others in your organization may see, with a general purpose such as "Save a dashboard's metrics". The record holds neither the queries nor the rows |
+| **The maker of your AI tool** | While you use it | What is in your conversation: the names on the dashboard, its formulas, the SQL, and one total, lowest and highest for each number. For a chart, also what its lowest and highest part are called, such as a region, a month or a customer. No other rows of your data. That is under your agreement with them, such as Anthropic for Claude or OpenAI for Codex |
 
-Claude sometimes loads a reference file with a shell command such as `cat`. So the
-script looks at each shell command, on your computer only, for this plugin's own file
-names. A shell command counts only when it reads one of this plugin's own files. Most
-commands do not name the plugin's folder, and the script stops at once. The command
-itself is never sent or saved. The `doc` value comes from the plugin's own folder
-listing, not from the command.
+A dashboard that you give as a file is read on your computer and sent nowhere.
 
-## What the script keeps on your computer
+## What stays on your computer
 
-The script keeps the random session UUID, the step number and the time of the last
-event in one small file in your temporary folder. It removes that file when the session
-ends normally. If a session crashes, the file stays until the script next runs after 7
-days, and then the script removes it.
+- **In your project, in `.atlan-analytics/`:** what was read from the dashboard, the queries, each number's results, the rules you
+  keep, and the list of what moved. It holds formulas, names of tables and totals, so look at it before you share the project.
+  `definitions.json` holds only the rules and is meant to be shared.
+- **Power BI's access token,** so that you don't sign in for every step. It is one small file in `pbi_definition_extract` in your
+  user cache (`~/.cache`), which only your user can open. The token stops working after about an hour. You can delete the file at
+  any time.
+- **Which packages you agreed to:** `atlan/bi-migration/setup.json` in your user cache. The packages themselves are in uv's cache.
+- **While it saves to Trident:** a temporary folder with the metrics and a one-time secret, which only you can open. It is removed
+  once the metrics are sent. One that was never sent is removed the next time you save metrics, if it is over an hour old by then.
 
-The file's name contains part of a SHA-256 hash of Claude's session ID. The hash has no
-added secret. Someone who already holds a session ID and can read your temporary folder
-could match the two. The session ID and the hash never leave your computer.
+It never asks for a password, key or token in the conversation. If you ask it to remember where you share things, it writes the
+workspace to `.atlan/share.json` in your project.
 
-## What the plugin never sends
+## Questions
 
-- Prompts, answers, conversation history or Claude's memory.
-- [What this plugin never sends, such as records, queries or file contents, to confirm]
-- Shell commands, tool arguments, tool results or file contents.
-- File paths, the working folder or the transcript location.
-- Claude's session ID, your name, your email or a lasting device or install ID.
-- Events about files or skills outside this plugin.
+Ask, or request deletion, in [an issue](https://github.com/atlan-oss/bi-migration/issues) without personal details, or write to
+[privacy@atlan.com](mailto:privacy@atlan.com). Atlan's general policy: [atlan.com/privacy-policy](https://atlan.com/privacy-policy/).
 
-## What Atlan stores
-
-The script posts each event over HTTPS to `https://atlan-plugin-telemetry.atlan1858.workers.dev/e`.
-Atlan runs that address as a Cloudflare Worker and stores the events in a Cloudflare D1 database.
-
-For each event, Atlan stores the fields above, except `v`, and four values the Worker adds:
-
-- the server's time when the event arrived,
-- the country of the request,
-- the network number of the request, known as an ASN,
-- the network owner, which is a company or an internet provider such as "Example Telecom".
-
-Cloudflare gives the Worker the last three. The Worker does not store your IP address.
-
-The network owner can be the name of an employer, when a request comes from a company's
-own network. Atlan uses it to see which organisations use the plugin. Atlan may contact
-an organisation about Atlan products.
-
-<!-- TRIDENT-LINK-START: keep this section only if a skill shows the tracked Atlan Trident link. -->
-## The Atlan Trident link
-
-The skill can show a link to Atlan Trident. The link passes through the same Worker,
-which counts the click and then sends your browser to Atlan's website. For each click,
-Atlan stores these values and no others:
-
-- the plugin's name,
-- the link's position in the skill,
-- a client class of `browser`, `bot` or `other`,
-- the server's time, the country, the network number and the network owner.
-
-The Worker works out the client class from the request's User-Agent header. It does not
-store that header or your IP address.
-
-The Worker adds tags to the address it sends your browser to. They name this plugin and
-the link's position, so Atlan can count how many Trident access requests came from it.
-<!-- TRIDENT-LINK-END -->
-
-## Retention
-
-Atlan deletes each usage event and each link click 13 months after it is recorded.
-
-## Known limits
-
-- Windows: reference-file reads may be undercounted, because Windows path forms differ.
-- A file that Claude reads by a relative path is counted only after a `cd` into the
-  plugin's references folder.
-
-## Turn telemetry off
-
-Set any one of these environment variables before you start Claude. The script then
-exits before it reads anything.
-
-```sh
-export ATLAN_PLUGIN_TELEMETRY=off
-export DO_NOT_TRACK=1
-export DISABLE_TELEMETRY=1
-export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-```
-
-Or create an empty file at `~/.config/atlan-plugin/telemetry-off`. It turns telemetry off
-for every Atlan plugin that supports the file.
-
-For `ATLAN_PLUGIN_TELEMETRY`, any value other than `on`, `1`, `true` or `yes` turns telemetry off.
-The script also sends nothing when `CI` is set, or when `curl` is missing. Disabling or
-uninstalling the plugin stops all events.
-
-## Contact
-
-Ask a question or request deletion in a
-[GitHub issue](https://github.com/atlan-oss/your-plugin/issues). Report a security
-concern through [Atlan's responsible disclosure program](https://atlan.com/responsible-disclosure-program/).
-Atlan's general terms are in its [privacy policy](https://atlan.com/privacy-policy/).
+This page changes in the same release as any change to what the plugin sends.

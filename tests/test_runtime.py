@@ -1,0 +1,108 @@
+"""Starting the reader: with the engine that is pinned, offline, leaving nothing in the plugin, and only for a sign-in that works."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / 'skills/migrate/scripts'
+sys.path.insert(0, str(SCRIPTS))
+import board  # noqa: E402
+import runtime  # noqa: E402
+from packages import run_probe  # noqa: E402
+from test_migrate import Case  # noqa: E402
+
+LINK = 'https://app.powerbi.com/groups/0a1b2c3d-0000-4000-8000-000000000001/reports/0a1b2c3d-0000-4000-8000-000000000002'
+PROGRAM = """
+import json, subprocess, sys
+import metrics_agent, metrics_agent_powerbi, sqlglot
+from importlib.metadata import version
+from importlib.util import find_spec
+from metrics_agent import plugs
+step = subprocess.run([sys.executable, '-c', 'import metrics_agent; print(metrics_agent.__file__)'],
+                      capture_output=True, text=True, check=True).stdout.strip()
+print(json.dumps({'engine': metrics_agent.__file__, 'version': version('atlan-analytics-engine'), 'step': step, 'connectors': [name for name in sorted(plugs.installed()) if plugs.load(name)],
+                  'more': [name for name in ('duckdb', 'pbixray', 'azure') if find_spec(name)]}))
+"""
+
+
+class Reading(Case):
+    def test_core_is_the_pinned_engine_and_no_more_packages(self):
+        done = run_probe(PROGRAM, connectors=('powerbi', 'tableau'), text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        seen = json.loads(done.stdout)
+        self.assertEqual(seen['engine'], seen['step'])
+        self.assertIn(f'name = "atlan-analytics-engine"\nversion = "{seen["version"]}"', (ROOT / 'uv.lock').read_text(encoding='utf-8'))
+        self.assertEqual(seen['connectors'], ['files', 'local-files', 'powerbi-fabric', 'tableau-cloud'])
+        self.assertEqual(seen['more'], [])
+
+    def test_the_engine_has_every_step_that_the_plugin_runs(self):
+        steps = set(re.findall(r'step\("(\w+)"', (SCRIPTS / 'translate.py').read_text(encoding='utf-8')))
+        self.assertGreater(len(steps), 4)
+        done = run_probe('import sys\nfrom importlib.util import find_spec\nprint([name for name in sys.argv[1:] if not find_spec("metrics_agent.stages." + name)])',
+                         *sorted(steps), text=True)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, '[]'), done.stderr)
+
+    def test_reading_leaves_nothing_in_the_plugin_or_the_temporary_folder(self):
+        files = lambda: {path: path.stat().st_mtime_ns for path in (ROOT / 'skills').rglob('*')}
+        before, temporary = files(), self.folder / 'temporary'
+        temporary.mkdir()
+        with mock.patch.dict(os.environ, {name: str(temporary) for name in ('TMPDIR', 'TEMP', 'TMP')}):
+            reply = self.run_it('read', ROOT / 'tests/fixtures/tableau/box-office-pulse.twb', '--dialect', 'sqlite')
+        if 'prepare' in reply:
+            self.skipTest(reply['error'])
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(files(), before)
+        self.assertEqual(list(temporary.glob('atlan-*')), [])
+
+
+class SigningIn(unittest.TestCase):
+    """A certificate and a managed identity need packages that are left out on purpose."""
+
+    def refused(self, given, request=None):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, given, clear=True), \
+                mock.patch.object(runtime.locked_runtime, 'check_ready', side_effect=board.Problem('the check of the packages')):
+            with self.assertRaises(board.Problem) as problem:
+                runtime.translate(request or {'link': LINK, 'tool': 'powerbi'}, Path(folder))
+        return str(problem.exception)
+
+    def test_what_is_left_out_is_refused_by_name_before_anything_starts(self):
+        certificate = {'PBI_TENANT_ID': 't', 'PBI_CLIENT_ID': 'c', 'PBI_CLIENT_CERTIFICATE_PATH': '/c.pem'}
+        for given, words in ((certificate, ('certificate (PBI_CLIENT_CERTIFICATE_PATH)', "isn't supported", 'browser', 'file')),
+                             ({'PBI_SIGN_IN': 'certificate'}, ('certificate (PBI_SIGN_IN)',)),
+                             ({'PBI_SIGN_IN': 'managed-identity'}, ('managed identity (PBI_SIGN_IN)',))):
+            for word in words:
+                self.assertIn(word, self.refused(given))
+        with mock.patch.dict(os.environ, certificate, clear=True), self.assertRaisesRegex(board.Problem, "isn't supported"):
+            runtime.ask_power_bi(LINK, ['EVALUATE {1}'], Path('nowhere'))
+
+    def test_every_other_way_goes_on(self):
+        certificate = {'PBI_CLIENT_CERTIFICATE_PATH': '/c.pem'}
+        for given in ({}, {'PBI_SIGN_IN': 'browser', **certificate}, {'PBI_ACCESS_TOKEN': 'x', **certificate},
+                      {'PBI_TENANT_ID': 't', 'PBI_CLIENT_ID': 'c', 'PBI_CLIENT_SECRET': 's', **certificate}):
+            self.assertIn('the check of the packages', self.refused(given))
+        for request in ({'path': '/report.pbit', 'tool': 'powerbi'}, {'link': 'https://example.com/views/a/b', 'tool': 'tableau'}):
+            self.assertIn('the check of the packages', self.refused(certificate, request))
+
+
+class OldPython(unittest.TestCase):
+    def test_an_older_python_starts_the_script_again_with_a_supported_one(self):
+        old = next((found for name in ('/usr/bin/python3', 'python3.9', 'python3.10') if (found := shutil.which(name)) and subprocess.run(
+            [found, '-c', 'import sys; sys.exit(sys.version_info >= (3, 11))']).returncode == 0), None)
+        if not old or not shutil.which('uv'):
+            self.skipTest('no Python older than 3.11 here')
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run([old, str(SCRIPTS / 'prepare.py'), '--plan', 'core'], capture_output=True, text=True,
+                                  env={**os.environ, 'XDG_CACHE_HOME': folder})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('jsonschema==4.26.0', json.loads(done.stdout)['direct_packages'])
+
+
+if __name__ == '__main__':
+    unittest.main()

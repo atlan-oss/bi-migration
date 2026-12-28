@@ -1,0 +1,19 @@
+[project]
+name = "bi-migration-runtime"
+version = "1.0.0"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "jsonschema==4.26.0",
+    "PyYAML==6.0.3",
+    # The engine and the scripts rely on the optimizer and scope API of SQLGlot 30.20.
+    "sqlglot==30.20.0",
+    # What reads a dashboard and translates its formulas. All of Atlan's analytics plugins share it.
+    "atlan-analytics-engine @ https://github.com/atlan-oss/analytics-agent/releases/download/engine-v1.1.0/atlan_analytics_engine-1.1.0-py3-none-any.whl",
+]
+
+[project.optional-dependencies]
+pbix = ["pbixray==0.15.5"]
+
+# The tests run the SQL they check on it. No command of the plugin installs this group.
+[dependency-groups]
+dev = ["duckdb==1.5.6"]

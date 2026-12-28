@@ -1,13 +1,13 @@
 # Release notes in waiting
 
-A pull request that changes the plugin (`skills/`, `hooks/`, `assets/`, `.mcp.json`, `PRIVACY.md` or a `plugin.json`) adds one file here. Nobody edits the version or `CHANGELOG.md`.
+A pull request that changes the plugin (`skills/`, the packages, `assets/`, `PRIVACY.md` or a `plugin.json`) adds one file here. Nobody edits the version or `CHANGELOG.md`.
 
-Name the file after the change, such as `reads-excel-files.md`:
+Name the file after the change, such as `reads-running-totals.md`:
 
 ```md
 release: minor
 
-- It opens Excel files.
+- It translates running totals.
 ```
 
 The first line is how big the change is for someone using the plugin:
@@ -23,5 +23,3 @@ release owner ([AGENTS.md](../AGENTS.md#releasing)). Changes to tests, tools and
 
 The Release button turns all waiting notes into one pull request. The highest level decides the version, the texts go into
 `CHANGELOG.md`, and the used notes are removed.
-
-Before the first release there is nothing to note: write what the plugin does under the first version in `CHANGELOG.md`.

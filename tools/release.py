@@ -10,25 +10,19 @@ Each change to the plugin brings a note in changelog.d/. The Release button turn
 pull request that sets the version and the changelog. Merging it moves the stable branch to that commit, tags it
 and publishes the notes. People and Claude's directory follow stable, so main and stable never name a version
 differently. Notes only lead to patch and minor versions: a major one is a release owner's decision.
-
-Nothing is prepared or published while the repository is still the template, or holds a placeholder.
 """
 import json
 import os
 import re
 import subprocess
 import sys
-from pathlib import Path
 from urllib.parse import quote
 
-import check
-
+NAME = 'bi-migration'
 MANIFEST = '.claude-plugin/plugin.json'
-MANIFESTS = (MANIFEST, 'plugin.json', '.codex-plugin/plugin.json')
-ABOUT = json.loads((Path(__file__).resolve().parents[1] / MANIFEST).read_text(encoding='utf-8'))
-NAME, TITLE = ABOUT['name'], ABOUT['displayName']
+MANIFESTS = (MANIFEST, *(f'{folder}plugin.json' for folder in ('', '.codex-plugin/', '.cursor-plugin/', '.cortex-plugin/')))
 # What changes something for the person who uses the plugin. The rest of the repository needs no release.
-PLUGIN = ('skills', 'hooks', 'assets', '.mcp.json', 'PRIVACY.md', *MANIFESTS)
+PLUGIN = ('skills', 'pyproject.toml', 'uv.lock', 'assets', 'PRIVACY.md', '.mcp.json', *MANIFESTS)
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
 LEVELS = ('patch', 'minor')
@@ -56,15 +50,11 @@ def github(path, method='GET', body=None):
     return json.loads(ran.stdout) if ran.stdout.strip() else {}
 
 
-def manifest_at(root, ref):
-    try:
-        return json.loads(git(root, 'show', f'{ref}:{MANIFEST}'))
-    except subprocess.CalledProcessError:
-        return {}
-
-
 def version_at(root, ref):
-    return manifest_at(root, ref).get('version')
+    try:
+        return json.loads(git(root, 'show', f'{ref}:{MANIFEST}'))['version']
+    except subprocess.CalledProcessError:
+        return None
 
 
 def notes(root, ref):
@@ -203,7 +193,7 @@ def prepare(root='.', api=github, breaks='', who=''):
 def ask_to_merge(title, version, said, api):
     """Open the release pull request, bring the open one up to date, or give a link that opens it."""
     repository = os.environ.get('GITHUB_REPOSITORY', '')
-    about = {'title': title, 'body': f'Merging this releases {TITLE} {version} to everyone who uses it.\n\n{said}'}
+    about = {'title': title, 'body': f'Merging this releases BI Migration {version} to everyone who uses it.\n\n{said}'}
     pull = next(iter(api(f'pulls?state=open&base=main&head={repository.split("/")[0]}:{BRANCH}') or []), None)
     try:
         made = api(f'pulls/{pull["number"]}', 'PATCH', about) if pull else \
@@ -219,8 +209,7 @@ def publish(root='.', api=github):
     if is_out(version, api):
         return f'{version} is already out.'
     for commit in git(root, 'rev-list', '--first-parent', 'HEAD').splitlines():
-        about = manifest_at(root, commit)
-        if (about.get('name'), about.get('version')) != (NAME, version):   # an earlier version, or still the template
+        if version_at(root, commit) != version:
             break
         commits.append(commit)
     # A merge can put several commits on main, and CI runs on the last. Later changes to the plugin bring a new note.
@@ -232,25 +221,12 @@ def publish(root='.', api=github):
     said = section(git(root, 'show', f'{commit}:{CHANGELOG}'), version)
     point(STABLE, commit, api)
     made = api('releases', 'POST', {'tag_name': f'{NAME}--v{version}', 'target_commitish': commit,
-                                    'name': f'{TITLE} {version}', 'body': said})
+                                    'name': f'BI Migration {version}', 'body': said})
     return f'Released {version}: {made["html_url"]}'
-
-
-def still_the_template():
-    """Whether to stop because this is the template itself. A plugin that still holds a placeholder is refused."""
-    if check.is_template():
-        return True
-    left = list(check.leftovers())
-    if left:
-        raise Refused('Replace what is left of the template before a release:\n' + '\n'.join(left))
-    return False
 
 
 def main(arguments):
     try:
-        if arguments in (['prepare'], ['publish']) and still_the_template():
-            print('This is still the template, so there is nothing to release. README.md says how to turn it into a plugin.')
-            return 0
         if arguments[:1] == ['check-pr'] and len(arguments) == 2:
             print(check_pr(arguments[1], author=os.environ.get('PR_AUTHOR', '')))
         elif arguments == ['preview']:
