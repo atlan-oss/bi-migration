@@ -14,7 +14,7 @@ Agent  29 of 38 numbers moved: they give what the dashboard shows. 2 more are ke
        Margin by channel     The total is the same as on the dashboard, but not by channel
        ...
        Good to know: "Revenue" leaves out refunded orders.
-       The full list is in what-moved.md.
+       Open the migration page for the full list.
 ```
 
 ## Why
@@ -36,6 +36,11 @@ trust. A query that runs can still be wrong, so it compares each number with the
    shows it, because on its own it means nothing.
 6. **Saves them for your team,** if you want: each number becomes a metric in Atlan Trident, with the breakdowns that the
    dashboard shows, such as by region or by product.
+
+A live page opens beside your chat or in your browser. Filter by dashboard page or comparison result. Open a number
+to see its meaning, formula, SQL and what was compared. `migrate.py page` reopens it. With several dashboards, add
+`--dashboard NAME`. Use `page --file` for a snapshot at any point. Keeping the numbers also writes `what-moved.html`
+beside `what-moved.md`. The HTML works offline and includes names, formulas, SQL and totals. Review it before sharing.
 
 ## What it can read
 
@@ -125,7 +130,7 @@ and which workspace to use. You need an Atlan Trident account for this, and for 
 
 | | |
 |---|---|
-| Runs | Python scripts that come with the plugin, and packages from a fixed list that it downloads from PyPI and from Atlan's releases on GitHub once you agree. Your own command line tool for your warehouse, if you choose that. Nothing runs when you are not using it |
+| Runs | Python scripts that come with the plugin, and packages from a fixed list that it downloads from PyPI and from Atlan's releases on GitHub once you agree. Your own command line tool for your warehouse, if you choose that. The local page server stops after 20 minutes without a viewer |
 | Reads | The dashboard you name and the data sources it uses. On your warehouse, SELECT statements that give one short row for each number and each chart: a total, the lowest and the highest, and which part those two are, such as a region or a customer. For a list of rows, how many there are |
 | Changes | Nothing in your dashboard or your data. It writes to `.atlan-analytics/` in your project. When you ask, it saves metrics to the Atlan Trident workspace you choose |
 | Connects | To Microsoft or your Tableau site when you give it a link, with your own sign-in. To Atlan Trident, at `api.atlan.com`, when you ask it to save metrics, or use a warehouse that your company connected there. In Claude, the app also checks that address once, at its first start |

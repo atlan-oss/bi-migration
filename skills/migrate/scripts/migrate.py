@@ -522,6 +522,8 @@ class Parser(argparse.ArgumentParser):
 
 
 def parse(arguments):
+    import page
+
     parser = Parser(prog="migrate.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--project", default=".", help="the project folder (default: the current folder)")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -531,8 +533,9 @@ def parse(arguments):
         command.add_argument("--dashboard")
         for names, settings in arguments:
             command.add_argument(*names, **settings)
-        command.set_defaults(run=run)
+        command.set_defaults(action=run, run=page.run)
     file = (("file",), {"nargs": "?"})
+    add("page", page.command, (("--file",), {"action": "store_true"}))
     add("read", command_read, (("where",), {}), (("--dialect",), {}))
     add("numbers", command_numbers, (("ids",), {"nargs": "*"}), (("--after",), {}))
     add("describe", command_describe)

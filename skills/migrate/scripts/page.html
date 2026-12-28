@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en" data-mode="REPORT_MODE">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="REPORT_POLICY">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What moved · BI Migration</title>
+<style>
+:root { color-scheme: light; --bg: #f7f7f7; --surface: #fff; --ink: #191919; --sub: #636363; --line: #e5e5e5;
+  --active: #e5e5e5; --ok: #1f6c2a; --ok-bg: #e0fae0; --warn: #855f00; --warn-bg: #fff6d6; --focus: #0968f6; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #111; --surface: #202020; --ink: #f7f7f7; --sub: #adadad;
+  --line: #363636; --active: #363636; --ok: #4ce160; --ok-bg: #153820; --warn: #ffcf53; --warn-bg: #3b311a; --focus: #84b4fb; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 "Geist", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; }
+main { max-width: 1100px; margin: auto; padding: 18px clamp(16px, 4.5vw, 44px) 12vh; overflow-wrap: anywhere; }
+h1, h2, h3, p, ol { margin: 0; }
+h1 { font-weight: 550; font-size: 22px; line-height: 1.3; margin: 3px 0; }
+h2, h3 { font-size: 14px; font-weight: 600; }
+button, select { font: inherit; color: inherit; }
+button, select, summary { cursor: pointer; }
+button { background: transparent; border: 0; border-radius: 8px; padding: 5px 9px; }
+button:hover, summary:hover { background: var(--active); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.top, .controls, .code-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.top { margin-bottom: 18px; }
+#mode, label, .eyebrow, #result, .meaning, .hint, .list, .code-head { color: var(--sub); }
+#mode, .themes, select, label, .eyebrow, .steps, .meaning, .badge, .hint, .code-head { font-size: 12px; }
+#mode::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--sub); }
+#mode.live::before { background: var(--ok); }
+.themes { display: flex; padding: 2px; background: var(--active); border-radius: 8px; }
+.themes button { padding: 3px 7px; border-radius: 6px; }
+.themes [aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 2px #0002; }
+.steps { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 16px 0 0; color: var(--sub); }
+.steps li { padding: 4px 0; border-bottom: 2px solid transparent; }
+.steps [aria-current] { color: var(--ink); border-color: var(--focus); font-weight: 600; }
+.controls { border-top: 1px solid var(--line); padding: 12px 0; margin-top: 10px; }
+.tabs { display: flex; gap: 3px; flex-wrap: wrap; }
+.tabs button { font-size: 13px; }
+.tabs .empty { color: var(--sub); }
+.tabs button[aria-selected="true"] { background: var(--active); }
+select { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px; max-width: 220px; }
+details { border-bottom: 1px solid var(--line); }
+summary { display: grid; grid-template-columns: minmax(0,1fr) auto auto 12px; align-items: center; gap: 10px; padding: 10px 6px; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "⌄"; color: var(--sub); }
+details[open] > summary::after { transform: rotate(180deg); }
+.name, .meaning { display: block; }
+.meaning { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.value { font-variant-numeric: tabular-nums; font-weight: 550; }
+.badge { border-radius: 6px; padding: 2px 6px; background: var(--active); }
+.match { color: var(--ok); background: var(--ok-bg); }
+.differ { color: var(--warn); background: var(--warn-bg); }
+.detail { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 12px; display: grid; gap: 12px; }
+.pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.detail p { white-space: pre-line; }
+.code-head { display: flex; }
+pre { overflow: auto; max-height: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; padding: 10px; border-radius: 6px; background: var(--bg); }
+#lists { margin-top: 22px; }
+.list, #empty { margin-top: 8px; }
+@media(max-width: 570px) {
+  main { padding-top: 10px; }
+  summary { grid-template-columns: 1fr auto 12px; gap: 4px 8px; }
+  summary .names { grid-column: 1 / 3; }
+  summary .value { grid-row: 2; }
+  summary .badge { grid-row: 2; justify-self: end; }
+  summary::after { grid-column: 3; grid-row: 1 / 3; }
+  .pair { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="top"><span id="mode" role="status"></span><div class="themes" role="group" aria-label="Theme">
+    <button type="button">System</button><button type="button">Light</button><button type="button">Dark</button>
+  </div></div>
+  <p class="eyebrow" id="tool"></p><h1 id="name"></h1><p id="result" aria-live="polite"></p>
+  <ol class="steps" aria-label="Migration steps"></ol>
+</header>
+<section aria-label="Dashboard numbers">
+  <div class="controls"><div class="tabs" role="tablist" aria-label="Comparison result"></div>
+    <label>Dashboard page <select id="page"><option value="">All pages</option></select></label>
+  </div>
+  <div id="panel" role="tabpanel"><div id="rows"></div><p id="empty" class="hint" hidden>No numbers in this view.</p></div>
+</section>
+<section id="lists" hidden><h2>Lists of rows</h2><p class="hint">These tables show rows. Only their counts appear here.</p><div></div></section>
+<noscript>Turn on JavaScript to view this report.</noscript>
+</main>
+<script type="application/json" id="report">REPORT_DATA</script>
+<script>
+"use strict";
+const $ = selector => document.querySelector(selector);
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+const media = matchMedia("(prefers-color-scheme: dark)");
+let theme = "System";
+try { theme = localStorage.getItem("bi-migration-theme") || theme; } catch {}
+function applyTheme() {
+  document.documentElement.dataset.theme = theme === "Dark" || (theme === "System" && media.matches) ? "dark" : "light";
+  for (const button of document.querySelectorAll(".themes button")) button.setAttribute("aria-pressed", button.textContent === theme);
+}
+$(".themes").onclick = e => {
+  if (e.target.tagName !== "BUTTON") return;
+  theme = e.target.textContent;
+  try { localStorage.setItem("bi-migration-theme", theme); } catch {}
+  applyTheme();
+};
+media.addEventListener("change", applyTheme);
+applyTheme();
+
+const states = ["All", "Matches", "Differs", "Not compared", "Didn't move"];
+const marks = ["", "✓", "≠", "○", "×"];
+let selected = "All";
+let data = JSON.parse($("#report").textContent);
+const rows = new Map();
+for (const name of ["Read", "Explained", "Run", "Compared", "Kept", "Shared"]) $(".steps").append(el("li", name));
+const tabs = states.map((state, index) => {
+  const tab = el("button");
+  tab.id = "tab-" + index;
+  tab.setAttribute("role", "tab");
+  tab.setAttribute("aria-controls", "panel");
+  tab.onclick = () => { selected = state; filter(); };
+  tab.onkeydown = event => {
+    const next = {ArrowRight: (index + 1) % states.length, ArrowLeft: (index + states.length - 1) % states.length,
+                  Home: 0, End: states.length - 1}[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    tabs[next].focus(); tabs[next].click();
+  };
+  $(".tabs").append(tab);
+  return tab;
+});
+function field(title, text) {
+  const box = el("div");
+  box.append(el("h3", title), el("p", text));
+  return box;
+}
+function code(title, text) {
+  const box = el("div"), head = el("div", undefined, "code-head"), pre = el("pre", text || "Unavailable");
+  head.append(el("h3", title));
+  if (text) {
+    const copy = el("button", "Copy");
+    copy.setAttribute("aria-label", "Copy " + title);
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; }
+      catch {
+        const range = document.createRange();
+        range.selectNodeContents(pre);
+        getSelection().removeAllRanges(); getSelection().addRange(range);
+        copy.textContent = "Selected for copying";
+      }
+    };
+    head.append(copy);
+  }
+  box.append(head, pre);
+  return box;
+}
+function detail(n) {
+  const box = el("div", undefined, "detail"), values = el("div", undefined, "pair"), formulas = el("div", undefined, "pair");
+  values.append(field("From your data", n.ours), field("On the dashboard", n.dashboard || "No total to compare"));
+  box.append(values);
+  if (n.difference) box.append(field("Difference", n.difference));
+  if (n.why || n.help) box.append(field("What happened", [n.why, n.help].filter(Boolean).join("\n")));
+  box.append(field("Meaning", n.meaning || "No meaning recorded yet."));
+  if (n.filters.length) box.append(field("Filters", n.filters.join("\n")));
+  if (n.exclusions.length) box.append(field("Leaves out", n.exclusions.join("\n")));
+  box.append(field("Date", n.date || "No date specified."));
+  formulas.append(code("Dashboard formula", n.formula), code("SQL", n.sql)); box.append(formulas);
+  for (const c of n.charts) {
+    const facts = [c.state, c.low !== undefined && "Lowest: " + c.low, c.high !== undefined && "Highest: " + c.high, c.difference];
+    box.append(field(c.place + " · by " + c.by, facts.filter(Boolean).join("\n")));
+  }
+  box.append(field("On the dashboard", n.places.join("\n") || "On no tile."),
+             field("Breakdowns that come along", n.ways.join(", ") || "None recorded."));
+  return box;
+}
+function updateRow(n, row) {
+  const previous = row.querySelector("summary");
+  const summary = previous || el("summary"), names = el("span", undefined, "names");
+  names.append(el("span", n.name, "name"), el("span", n.meaning || "Meaning pending", "meaning"));
+  const badge = el("span", marks[states.indexOf(n.state)] + " " + n.verdict, "badge");
+  if (n.state === "Matches") badge.classList.add("match");
+  if (n.state === "Differs") badge.classList.add("differ");
+  summary.replaceChildren(names, el("span", n.ours, "value"), badge);
+  if (!previous) row.append(summary);
+  row.querySelector(".detail")?.remove();
+  if (row.open) row.append(detail(n));
+  row.ontoggle = () => {
+    if (row.open && !row.querySelector(".detail")) row.append(detail(n));
+  };
+}
+function filter() {
+  const page = $("#page").value;
+  const counts = new Map(states.map(s => [s, 0]));
+  let visible = 0;
+  for (const {node, number} of rows.values()) {
+    const onPage = !page || number.pages.includes(page);
+    if (onPage) { counts.set("All", counts.get("All") + 1); counts.set(number.state, counts.get(number.state) + 1); }
+    node.hidden = !onPage || (selected !== "All" && selected !== number.state);
+    if (!node.hidden) visible++;
+  }
+  tabs.forEach((tab, i) => {
+    const name = states[i], active = name === selected;
+    tab.textContent = name + " " + counts.get(name);
+    tab.classList.toggle("empty", !counts.get(name));
+    tab.setAttribute("aria-selected", active); tab.tabIndex = active ? 0 : -1;
+    if (active) $("#panel").setAttribute("aria-labelledby", tab.id);
+  });
+  $("#empty").hidden = visible > 0;
+  const lists = data.lists.filter(l => !page || l.page === page);
+  $("#lists").hidden = !lists.length;
+  $("#lists div").replaceChildren(...lists.map(l => {
+    const line = el("p", undefined, "list");
+    line.append(el("strong", l.title), document.createTextNode(" · " + [l.page, l.by.join(", "), l.error || l.why ||
+      (l.rows !== undefined ? l.rows + " rows" : "Not run")].filter(Boolean).join(" · ")));
+    return line;
+  }));
+}
+$("#page").onchange = filter;
+function render() {
+  const anchor = [...rows.values()].map(r => r.node).find(n => !n.hidden && n.getBoundingClientRect().bottom > 0);
+  const top = anchor?.getBoundingClientRect().top;
+  const focused = document.activeElement, owner = focused.closest("details"), label = focused.getAttribute("aria-label");
+  $("#name").textContent = data.name; document.title = data.name + " · BI Migration";
+  $("#tool").textContent = "BI Migration · " + data.tool;
+  const counts = states.slice(1).map(s => data.numbers.filter(n => n.state === s).length);
+  const total = data.numbers.length;
+  const result = counts[0] + " of " + total + (total === 1 ? " number" : " numbers") +
+    (counts[0] === 1 ? " matches" : " match") + " the dashboard" +
+    [counts[1] && counts[1] + (counts[1] === 1 ? " differs" : " differ"), counts[2] && counts[2] + " still to compare", counts[3] && counts[3] + " didn't move"]
+      .filter(Boolean).map(s => ", " + s).join("") + ".";
+  if ($("#result").textContent !== result) $("#result").textContent = result;
+  for (const step of $(".steps").children) {
+    if (step.textContent === data.step) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current");
+  }
+  const picker = $("#page"), page = picker.value;
+  const pages = [...new Set([...data.numbers.flatMap(n => n.pages), ...data.lists.map(l => l.page)])];
+  picker.replaceChildren(new Option("All pages", ""), ...pages.map(p => new Option(p, p)));
+  if (pages.includes(page)) picker.value = page;
+  const seen = new Set();
+  let prior = null;
+  for (const number of data.numbers) {
+    const key = JSON.stringify(number.key), encoded = JSON.stringify(number), old = rows.get(key);
+    const node = old?.node || el("details");
+    if (old?.encoded !== encoded) updateRow(number, node);
+    if (!node.isConnected || node.previousElementSibling !== prior) $("#rows").insertBefore(node, prior ? prior.nextSibling : $("#rows").firstChild);
+    rows.set(key, {node, number, encoded}); seen.add(key); prior = node;
+  }
+  for (const [key, row] of rows) if (!seen.has(key)) { row.node.remove(); rows.delete(key); }
+  filter();
+  if (!focused.isConnected && owner?.isConnected) {
+    const next = [...owner.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === label);
+    (next || owner.querySelector("summary")).focus({preventScroll: true});
+  }
+  if (anchor?.isConnected && !anchor.hidden && window.scrollY > 0) scrollBy(0, anchor.getBoundingClientRect().top - top);
+}
+render();
+const live = document.documentElement.dataset.mode === "live", mode = $("#mode");
+function status(text) {
+  if (mode.textContent !== text) mode.textContent = text;
+  mode.classList.toggle("live", text === "Live");
+}
+status(live ? "Live" : "Saved copy");
+let etag;
+async function refresh() {
+  try {
+    if (document.visibilityState === "visible") {
+      const response = await fetch("data", {cache: "no-store", headers: etag ? {"If-None-Match": etag} : {}});
+      if (response.status !== 304) {
+        if (!response.ok) throw Error();
+        const next = await response.json();
+        if (JSON.stringify(data) !== JSON.stringify(next)) { data = next; render(); }
+        etag = response.headers.get("ETag");
+      }
+      status("Live");
+    }
+  } catch { status("Updates paused"); }
+  setTimeout(refresh, 2500);
+}
+if (live) refresh();
+</script>
+</body>
+</html>
