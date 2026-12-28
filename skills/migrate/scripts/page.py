@@ -18,6 +18,46 @@ STATES = {"right": "Matches", "right in total": "Matches", "differs": "Differs",
           "fails": "Didn't move", "not compared": "Not compared", "not run": "Not compared"}
 
 
+REFUSALS = (
+    (r"level.of.detail|fixed lod|at its grain", "This formula calculates a value for each group first. The translation cannot reproduce those groups exactly."),
+    (r"viewer|userdomain|ismemberof", "The result depends on the viewer. This check has no matching viewer information."),
+    (r"analytics extension|external [RP] |outside the warehouse", "Part of this formula runs outside the database."),
+    (r"pass-through SQL|RAWSQL", "This formula uses custom SQL that the translator cannot verify."),
+    (r"relationship|crossfilter|join", "The translator cannot link the tables the same way as the dashboard."),
+    (r"calendar|date column|time.intelligence|dateadd|datepart|datetrunc|fiscal|table of dates", "The translator cannot use the same dates and calendar rules as the dashboard."),
+    (r"table calculation|window|previous_value|densified|top n|running total", "This calculation depends on how the chart groups or orders its rows."),
+    (r"filter|wider context|calculate", "The translator cannot apply the same filters as the dashboard."),
+    (r"fixed.decimal|operand type|precision|blank\(\)", "The translator cannot guarantee the same values and precision for this calculation."),
+    (r"source column|not a column|unknown column|calculated column", "The translator cannot read a column this formula needs."),
+    (r"too large|size limit", "The translated calculation is too large to run."),
+    (r"no rule for .*function|unsupported function", "This formula uses a function the translator cannot reproduce."),
+)
+
+
+def plain_reason(reason):
+    return next((plain for pattern, plain in REFUSALS if re.search(pattern, reason, re.I)),
+                "The translator could not find an exact translation for this formula.")
+
+
+SQL_TOKENS = re.compile(
+    r"""'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[(?:\]\]|[^\]])*\]|--[^\n]*|/\*.*?\*/"""
+    r"|(?P<clause>\b(?:SELECT|FROM|WHERE|GROUP BY|ORDER BY|HAVING|LIMIT|OFFSET|QUALIFY|WITH|"
+    r"UNION(?: ALL)?|(?:(?:LEFT|RIGHT|FULL)(?: OUTER)? |INNER |CROSS )?JOIN)\b)", re.I | re.S)
+
+
+def sql_display(sql):
+    tokens = []
+    end = 0
+    for match in SQL_TOKENS.finditer(sql):
+        prefix = sql[end:match.start()]
+        clause = bool(match["clause"])
+        if clause and match.start():
+            prefix = prefix.rstrip() + "\n"
+        tokens.extend(((prefix, False), (match[0], clause)))
+        end = match.end()
+    return tokens + [(sql[end:], False)]
+
+
 def formatted(value, pattern):
     """Use the numeric masks common to both tools. Keep an unknown format's value readable."""
     amount = shown.as_number(value)
@@ -64,7 +104,8 @@ def total_difference(number):
         distance = formatted(abs(delta), number.get("format"))
         if distance == formatted(0, number.get("format")):
             distance = f"{abs(delta):,.8g}"
-    return f"{distance} {'higher' if delta > 0 else 'lower'} than the dashboard value shown"
+    relative = f" ({abs(delta / readings[0][0]) * 100:.3g}%)" if readings[0][0] else ""
+    return f"{distance}{relative} {'higher' if delta > 0 else 'lower'} than the dashboard value shown"
 
 
 def number_row(board, n, rule):
@@ -100,21 +141,28 @@ def number_row(board, n, rule):
     rules = rule.get("rules", {})
     dates = n.get("dates", [])
     date = rules.get("date_column") or n.get("date") or (dates[0] if len(dates) == 1 else "")
+    def column(value):
+        return value.rsplit(".", 1)[-1].strip('[]"`')
+
+    date = column(date)
     if not date and dates:
-        date = "Still to choose from " + ", ".join(dates)
+        date = "Still to choose from " + ", ".join(map(column, dates))
     has_total = "value" in n and not by
     seen = n.get("seen")
+    why = n.get("why") or n.get("error") or ""
     return {"id": n["id"], "key": [n["name"], n["filters"], n.get("nth")], "name": boards.label(n),
             "meaning": n.get("meaning") or rule.get("meaning") or n.get("description") or "",
             "state": STATES[kind], "verdict": verdict, "formula": n.get("formula") or "", "sql": n.get("sql", ""),
-            "ours": formatted(n["value"], pattern) if has_total else "By " + ", ".join(by) if by else "No result" if kind in ("fails", "not translated") else "Not run",
+            "sql_display": sql_display(n.get("sql", "")),
+            "remaining": ", ".join(c["place"] + " by " + c["by"] for c in charts if c["state"] == "Not compared"),
+            "ours": formatted(n["value"], pattern) if has_total else "By " + ", ".join(by) if by else "",
             "dashboard": (seen if isinstance(seen, str) else formatted(seen, pattern)) if "seen" in n and not by else "",
             "difference": total_difference(n), "date": date, "exclusions": rules.get("exclusions", []),
             "filters": [boards.in_words(f["column"], f.get("op"), f.get("value"), f.get("negated")) for f in n["filters"]],
             "pages": list(dict.fromkeys(t["page"] for t in tiles)), "places": board.places(n), "charts": charts, "ways": ways,
-            "why": n.get("why") or n.get("error") or "", "help": {
-                "not translated": "Check the original formula and write its SQL, then compare the result.",
-                "fails": "Check the table and column names, then run the query again.",
+            "why": why, "help": {
+                "not translated": plain_reason(why),
+                "fails": "The query failed. Check its table and column names, then run it again.",
                 "differs": "Check the dashboard filters and refresh date, then compare again."}.get(kind, "")}
 
 
@@ -126,8 +174,15 @@ def snapshot(board):
     for field, title in (("meaning", "Explained"), ("value", "Run"), ("compared", "Compared"), ("kept", "Kept"), ("in_trident", "Shared")):
         if any(field in n and (field == "value" or n[field]) for n in numbers):
             step = title
-    return {"name": board.known["dashboard"], "tool": board.tool, "step": board.known.get("step", step),
-            "numbers": [number_row(board, n, rules.get(n.get("kept"), {})) for n in numbers],
+    rows = [number_row(board, n, rules.get(n.get("kept"), {})) for n in numbers]
+    rows.sort(key=lambda row: row["state"] == "Matches")
+    name = board.known.get("dashboard") or Path(board.known["source"]).name
+    for tile in board.tiles.values():
+        if re.sub(r"[^a-z0-9]+", "-", tile["page"].lower()).strip("-") == name:
+            name = tile["page"]
+            break
+    return {"name": name, "tool": board.tool, "step": board.known.get("step", step),
+            "numbers": rows,
             "lists": [{k: row[k] for k in ("page", "title", "by", "rows", "why", "error") if k in row} for row in board.lists.values()]}
 
 

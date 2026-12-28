@@ -43,16 +43,17 @@ class PageTest(Case):
         self.assertNotIn(hostile, html)
         data = content(html)
         self.assertEqual('Kept', data['step'])
-        self.assertEqual(['Matches', 'Differs', "Didn't move", "Didn't move", 'Not compared'],
+        self.assertEqual(['Differs', "Didn't move", "Didn't move", 'Not compared', 'Matches'],
                          [r['state'] for r in data['numbers']])
-        first = data['numbers'][0]
+        first = data['numbers'][-1]
         self.assertEqual((hostile, "Counts " + hostile, "SUM " + hostile, '$260.00', '$260.00'),
                          tuple(first[k] for k in ('name', 'meaning', 'formula', 'ours', 'dashboard')))
         self.assertIn('total only', first['verdict'])
         self.assertIn('North', str(first['charts']))
         self.assertEqual('Order list', data['lists'][0]['title'])
         self.assertEqual('4', str(data['lists'][0]['rows']))
-        self.assertIn('20', data['numbers'][1]['difference'])
+        self.assertIn('7.14%', data['numbers'][0]['difference'])
+        self.assertIn('region', first['remaining'])
         self.assertTrue(all(r['help'] for r in data['numbers'] if r['state'] == "Didn't move"))
         self.assertEqual(data, content(Path(self.good('page', '--file')['file']).read_text(encoding='utf-8')))
 
@@ -95,9 +96,43 @@ class PageTest(Case):
         second.update(by=["region"], tile="t2", value=240, seen=240)
         self.place(dashboard)
         saved = self.good("page", "--file")
-        a, b = content(Path(saved["file"]).read_text(encoding="utf-8"))["numbers"][:2]
+        rows = {r["id"]: r for r in content(Path(saved["file"]).read_text())["numbers"]}
+        a, b = rows["n1"], rows["n2"]
         self.assertEqual(("23.9%", "Same at the precision shown"), (a["ours"], a["difference"]))
         self.assertEqual(("By region", "", ""), (b["ours"], b["dashboard"], b["difference"]))
+
+    def test_saved_review_explains_refusals_and_keeps_sql_for_copying(self):
+        examples = [
+            ("a FIXED LOD computes at a grain this statement does not have", "group"),
+            ("the run names no viewer", "viewer"),
+            ("an analytics extension computes it outside the warehouse", "outside"),
+            ("pass-through SQL the author wrote in the calc", "custom SQL"),
+            ("changes a relationship's filter direction", "tables"),
+            ("time intelligence needs a date table", "dates"),
+            ("PREVIOUS_VALUE is a table calculation", "chart"),
+            ("it reads a wider context than the row's", "filters"),
+            ("fixed-decimal division: no exact result", "precision"),
+            ("is neither a source column nor a calc", "column"),
+            ("the compiled expression is too large to run", "large"),
+            ("no rule for DAX function EXAMPLE", "function"),
+            ("an unfamiliar refusal", "exact translation"),
+        ]
+        report = shop()
+        seed = report["numbers"][4]
+        sql = " UNION ALL ".join(["SELECT ' FROM here' FROM orders"] * 8)
+        report["numbers"] = [dict(seed, id=str(i), name=str(i), why=why)
+                             for i, (why, _) in enumerate(examples)] + [dict(report["numbers"][0], sql=sql)]
+        self.place(report)
+        rows = content(Path(self.good("page", "--file")["file"]).read_text())["numbers"]
+        for row, (why, plain) in zip(rows, examples):
+            with self.subTest(why=why):
+                self.assertIn(plain, row["help"])
+                self.assertEqual(why, row["why"])
+        self.assertFalse(rows[-1]["date"])
+        self.assertEqual(sql, rows[-1]["sql"])
+        display = "".join(token for token, _ in rows[-1]["sql_display"])
+        self.assertGreater(len(display.splitlines()), 12)
+        self.assertEqual(8, display.count("' FROM here'"))
 
     def test_export_reads_and_writes_only_the_project_dashboard(self):
         self.place()

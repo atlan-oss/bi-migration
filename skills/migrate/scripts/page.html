@@ -43,31 +43,47 @@ button:hover, summary:hover { background: var(--active); }
 .tabs button[aria-selected="true"] { background: var(--active); }
 select { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px; max-width: 220px; }
 details { border-bottom: 1px solid var(--line); }
-summary { display: grid; grid-template-columns: minmax(0,1fr) auto auto 12px; align-items: center; gap: 10px; padding: 10px 6px; list-style: none; }
+#rows > details > summary { display: grid; grid-template-columns: minmax(0,1fr) auto auto 12px; align-items: center; gap: 10px; padding: 10px 6px; list-style: none; }
 summary::-webkit-details-marker { display: none; }
-summary::after { content: "⌄"; color: var(--sub); }
-details[open] > summary::after { transform: rotate(180deg); }
+#rows > details > summary::after { content: ""; justify-self: center; width: 6px; height: 6px; border: solid var(--sub); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+#rows > details[open] > summary::after { transform: rotate(225deg); }
+details[open] > summary .meaning { display: none; }
 .name, .meaning { display: block; }
 .meaning { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .value { font-variant-numeric: tabular-nums; font-weight: 550; }
 .badge { border-radius: 6px; padding: 2px 6px; background: var(--active); }
 .match { color: var(--ok); background: var(--ok-bg); }
 .differ { color: var(--warn); background: var(--warn-bg); }
-.detail { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 12px; display: grid; gap: 12px; }
-.pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.detail { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(12px, 2vw, 22px); margin: 0 0 12px; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
 .detail p { white-space: pre-line; }
-.code-head { display: flex; }
-pre { overflow: auto; max-height: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; padding: 10px; border-radius: 6px; background: var(--bg); }
+.pair, .facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 18px; }
+.pair p { font-size: clamp(20px, 3vw, 30px); font-weight: 550; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+.comparison { background: var(--bg); border-radius: 8px; padding: 12px 14px; }
+.comparison.match { background: var(--ok-bg); }
+.comparison.differ { background: var(--warn-bg); }
+.comparison > p { margin-top: 5px; }
+.detail h3 { font-size: 12px; color: var(--sub); font-weight: 500; }
+.next h3 { color: var(--ink); font-weight: 600; }
+.quiet, .technical { color: var(--sub); }
+.technical { border: 0; font-size: 12px; }
+.technical summary { display: list-item; width: fit-content; list-style: disclosure-closed; }
+.technical[open] summary { list-style: disclosure-open; }
+.technical p { padding-top: 5px; }
+.facts { border-top: 1px solid var(--line); padding-top: 12px; }
+.code-head { flex-wrap: nowrap; }
+pre { font: 12px/18px ui-monospace, monospace; overflow: auto; white-space: pre; margin: 4px 0 0; padding: 10px; border-radius: 6px; background: var(--bg); }
+pre.short { max-height: 236px; overflow-y: hidden; }
+pre strong { font-weight: 650; }
 #lists { margin-top: 22px; }
 .list, #empty { margin-top: 8px; }
 @media(max-width: 570px) {
   main { padding-top: 10px; }
-  summary { grid-template-columns: 1fr auto 12px; gap: 4px 8px; }
+  #rows > details > summary { grid-template-columns: 1fr auto 12px; gap: 4px 8px; }
   summary .names { grid-column: 1 / 3; }
   summary .value { grid-row: 2; }
   summary .badge { grid-row: 2; justify-self: end; }
   summary::after { grid-column: 3; grid-row: 1 / 3; }
-  .pair { grid-template-columns: 1fr; }
+
 }
 </style>
 </head>
@@ -120,7 +136,9 @@ const marks = ["", "✓", "≠", "○", "×"];
 let selected = "All";
 let data = JSON.parse($("#report").textContent);
 const rows = new Map();
-for (const name of ["Read", "Explained", "Run", "Compared", "Kept", "Shared"]) $(".steps").append(el("li", name));
+for (const name of ["Read", "Explained", "Run", "Compared", "Kept", "Shared"]) {
+  const item = el("li", name); item.dataset.step = name; $(".steps").append(item);
+}
 const tabs = states.map((state, index) => {
   const tab = el("button");
   tab.id = "tab-" + index;
@@ -142,8 +160,11 @@ function field(title, text) {
   box.append(el("h3", title), el("p", text));
   return box;
 }
-function code(title, text) {
-  const box = el("div"), head = el("div", undefined, "code-head"), pre = el("pre", text || "Unavailable");
+function code(title, text, tokens) {
+  const box = el("div"), head = el("div", undefined, "code-head"), pre = el("pre", text);
+  if (tokens) pre.replaceChildren(...tokens.map(([word, keyword]) =>
+    keyword ? el("strong", word) : document.createTextNode(word)));
+  pre.tabIndex = 0;
   head.append(el("h3", title));
   if (text) {
     const copy = el("button", "Copy");
@@ -151,6 +172,9 @@ function code(title, text) {
     copy.onclick = async () => {
       try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; }
       catch {
+        pre.textContent = text;
+        pre.classList.remove("short");
+        box.querySelector(".expand")?.remove();
         const range = document.createRange();
         range.selectNodeContents(pre);
         getSelection().removeAllRanges(); getSelection().addRange(range);
@@ -160,35 +184,71 @@ function code(title, text) {
     head.append(copy);
   }
   box.append(head, pre);
+  if (tokens && pre.textContent.split("\n").length > 12) {
+    const more = el("button", "Show all", "expand");
+    pre.classList.add("short");
+    more.setAttribute("aria-expanded", "false");
+    more.onclick = () => {
+      const short = pre.classList.toggle("short");
+      more.textContent = short ? "Show all" : "Show less";
+      more.setAttribute("aria-expanded", String(!short));
+    };
+    box.append(more);
+  }
   return box;
 }
 function detail(n) {
-  const box = el("div", undefined, "detail"), values = el("div", undefined, "pair"), formulas = el("div", undefined, "pair");
-  values.append(field("From your data", n.ours), field("On the dashboard", n.dashboard || "No total to compare"));
-  box.append(values);
-  if (n.difference) box.append(field("Difference", n.difference));
-  if (n.why || n.help) box.append(field("What happened", [n.why, n.help].filter(Boolean).join("\n")));
-  box.append(field("Meaning", n.meaning || "No meaning recorded yet."));
-  if (n.filters.length) box.append(field("Filters", n.filters.join("\n")));
-  if (n.exclusions.length) box.append(field("Leaves out", n.exclusions.join("\n")));
-  box.append(field("Date", n.date || "No date specified."));
-  formulas.append(code("Dashboard formula", n.formula), code("SQL", n.sql)); box.append(formulas);
-  for (const c of n.charts) {
-    const facts = [c.state, c.low !== undefined && "Lowest: " + c.low, c.high !== undefined && "Highest: " + c.high, c.difference];
-    box.append(field(c.place + " · by " + c.by, facts.filter(Boolean).join("\n")));
+  const box = el("div", undefined, "detail");
+  const compared = n.state === "Matches" || n.state === "Differs";
+  if (compared) {
+    const comparison = el("div", undefined, "comparison " + (n.state === "Differs" ? "differ" : n.verdict === "Matches" ? "match" : ""));
+    if (n.dashboard && n.ours) {
+      const values = el("div", undefined, "pair");
+      values.append(field("From your data", n.ours), field("On the dashboard", n.dashboard));
+      comparison.append(values);
+      if (n.difference) comparison.append(el("p", n.difference));
+    }
+    for (const c of n.charts.filter(c => c.state !== "Not compared")) {
+      comparison.append(el("p", c.place + ": " + (c.difference || c.state.toLowerCase()) + "."));
+    }
+    if (n.remaining) comparison.append(el("p", "Still to compare: " + n.remaining + "."));
+    box.append(comparison);
+  } else {
+    box.append(el("p", n.state === "Didn't move" ? "Once the query runs, compare its result with the dashboard." :
+      "Use the same filters and compare the result with the dashboard.", "hint"));
   }
-  box.append(field("On the dashboard", n.places.join("\n") || "On no tile."),
-             field("Breakdowns that come along", n.ways.join(", ") || "None recorded."));
+  if (n.help) {
+    const next = field(n.state === "Differs" ? "What to check" : "Why it didn't move", n.help);
+    next.className = "next"; box.append(next);
+  }
+  if (n.why) {
+    const fold = el("details", undefined, "technical");
+    fold.append(el("summary", "Technical reason"), el("p", n.why)); box.append(fold);
+  }
+  if (n.meaning) box.append(field("Meaning", n.meaning));
+  const facts = el("div", undefined, "facts");
+  for (const [label, value] of [["Goes by", n.date], ["On the dashboard", n.places.join("\n")],
+    ["Breakdowns that come along", n.ways.join(", ")], ["Filters", n.filters.join("\n")], ["Leaves out", n.exclusions.join("\n")]]) {
+    if (value) facts.append(field(label, value));
+  }
+  for (const c of n.charts) {
+    for (const [edge, label] of [["low", "Lowest part"], ["high", "Highest part"]]) {
+      if (c[edge]) facts.append(field(label + " · " + c.place, c[edge]));
+    }
+  }
+  if (facts.childElementCount) box.append(facts);
+  if (n.formula) box.append(code("Dashboard formula", n.formula));
+  if (n.sql) box.append(code("SQL", n.sql, n.sql_display));
   return box;
 }
 function updateRow(n, row) {
   const previous = row.querySelector("summary");
   const summary = previous || el("summary"), names = el("span", undefined, "names");
   names.append(el("span", n.name, "name"), el("span", n.meaning || "Meaning pending", "meaning"));
-  const badge = el("span", marks[states.indexOf(n.state)] + " " + n.verdict, "badge");
-  if (n.state === "Matches") badge.classList.add("match");
+  const badge = el("span", (n.state === "Matches" && n.verdict !== "Matches" ? "◐" : marks[states.indexOf(n.state)]) + " " + n.verdict, "badge");
+  if (n.verdict === "Matches") badge.classList.add("match");
   if (n.state === "Differs") badge.classList.add("differ");
-  summary.replaceChildren(names, el("span", n.ours, "value"), badge);
+  summary.replaceChildren(names, el("span", n.ours || "–", n.ours ? "value" : "quiet"), badge);
   if (!previous) row.append(summary);
   row.querySelector(".detail")?.remove();
   if (row.open) row.append(detail(n));
@@ -225,7 +285,7 @@ function filter() {
 }
 $("#page").onchange = filter;
 function render() {
-  const anchor = [...rows.values()].map(r => r.node).find(n => !n.hidden && n.getBoundingClientRect().bottom > 0);
+  const anchor = [...$("#rows").children].find(n => !n.hidden && n.getBoundingClientRect().bottom > 0);
   const top = anchor?.getBoundingClientRect().top;
   const focused = document.activeElement, owner = focused.closest("details"), label = focused.getAttribute("aria-label");
   $("#name").textContent = data.name; document.title = data.name + " · BI Migration";
@@ -237,8 +297,12 @@ function render() {
     [counts[1] && counts[1] + (counts[1] === 1 ? " differs" : " differ"), counts[2] && counts[2] + " still to compare", counts[3] && counts[3] + " didn't move"]
       .filter(Boolean).map(s => ", " + s).join("") + ".";
   if ($("#result").textContent !== result) $("#result").textContent = result;
-  for (const step of $(".steps").children) {
-    if (step.textContent === data.step) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current");
+  const steps = [...$(".steps").children];
+  const current = steps.findIndex(step => step.dataset.step === data.step);
+  for (const [index, step] of steps.entries()) {
+    step.textContent = (index < current ? "✓ " : index === current ? "Now · " : "○ ") + step.dataset.step;
+    step.setAttribute("aria-label", step.dataset.step + (index < current ? ", done" : index === current ? ", current" : ", upcoming"));
+    if (index === current) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current");
   }
   const picker = $("#page"), page = picker.value;
   const pages = [...new Set([...data.numbers.flatMap(n => n.pages), ...data.lists.map(l => l.page)])];
