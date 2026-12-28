@@ -1,7 +1,7 @@
 # Privacy in BI Migration
 
-Unless you choose to use Atlan Trident, your dashboards, your data and your numbers never go to Atlan. The plugin sends no
-usage events. This page names every place that something goes to.
+Unless you choose to use Atlan Trident, your dashboards, your data and your numbers never go to Atlan. The plugin sends
+anonymous usage events. This page names every place that something goes to.
 
 ## Where things go
 
@@ -12,6 +12,7 @@ usage events. This page names every place that something goes to.
 | **Your Tableau site** | When you give it the link to a workbook | A personal access token, or another sign-in that you set in your environment. It downloads the workbook and the data sources it uses, without their data |
 | **Your warehouse or database** | When it checks the numbers | SELECT statements that give one short row for each number and each chart, and the number of rows for a list, through your own command line tool or connector and under your own sign-in. If you use a connection that your company set up in Atlan Trident, the queries and their answers go through Trident |
 | **Atlan Trident** (`api.atlan.com`) | Only when you save metrics there, or use a warehouse that your company connected there, and after you sign in. In Claude, the app itself also checks once, at its first start, whether the connection needs a sign-in | The metrics you chose to save: their names and other names, their meaning, which can hold the dashboard's own formula, their SQL with the names of tables and columns, the kind of warehouse, their unit and breakdowns, and where each one comes from: the names of the dashboard and of the page or chart. With each goes an example question made from its name, such as "What is our net revenue?". To see which metrics are there already, it asks for the names in the workspace you chose. Trident keeps a record of each visit that others in your organization may see, with a general purpose such as "Save a dashboard's metrics". The record holds neither the queries nor the rows |
+| **Atlan usage events** (`atlan-plugin-telemetry.atlan1858.workers.dev`) | When the skill or a page loads, when a step is reached, or when you open the link to request Trident access | The fields listed under [Usage events](#usage-events) |
 | **The maker of your AI tool** | While you use it | What is in your conversation: the names on the dashboard, its formulas, the SQL, and one total, lowest and highest for each number. For a chart, also what its lowest and highest part are called, such as a region, a month or a customer. No other rows of your data. That is under your agreement with them, such as Anthropic for Claude or OpenAI for Codex |
 
 A dashboard that you give as a file is read on your computer and sent nowhere.
@@ -19,7 +20,7 @@ A dashboard that you give as a file is read on your computer and sent nowhere.
 ## What stays on your computer
 
 - **In your project, in `.atlan-analytics/`:** what was read from the dashboard, the queries, each number's results, the rules you
-  keep, and the list of what moved. It holds formulas, names of tables and totals, so look at it before you share the project.
+  keep, the list of what moved, and whether sharing was offered or the link to request access was shown. It holds formulas, names of tables and totals, so look at it before you share the project.
   `definitions.json` holds only the rules and is meant to be shared.
 - **Power BI's access token,** so that you don't sign in for every step. It is one small file in `pbi_definition_extract` in your
   user cache (`~/.cache`), which only your user can open. The token stops working after about an hour. You can delete the file at
@@ -30,6 +31,70 @@ A dashboard that you give as a file is read on your computer and sent nowhere.
 
 It never asks for a password, key or token in the conversation. If you ask it to remember where you share things, it writes the
 workspace to `.atlan/share.json` in your project.
+
+## Usage events
+
+An event is sent when the skill or one of its pages loads, the packages are ready, a dashboard is read or can't be read,
+numbers are described, run, compared or kept, metrics are made or shared, sharing is offered, or the link to request access
+to Trident is shown. Two scripts do that:
+
+- **[One of the plugin's own scripts](skills/migrate/scripts/usage.py)** sends an event when a step is done. In Cowork and in Claude
+  Code's sandbox a script often can't reach the internet, so there it only names the step and leaves the sending to the hook.
+- **[A hook](hooks/scripts/track-telemetry.sh),** in Claude Code, Cowork and other apps that run plugin hooks, sends an event when
+  the skill or one of its pages is loaded, and for the steps left to it. It runs in every session, also when you don't use this
+  plugin: after Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends.
+  The app hands it what was just read, run or typed. That stays on your computer: the hook only looks in it for this plugin's
+  own skill, files and steps. When it finds none, it stops and sends nothing. It runs outside Claude Code's sandbox, so events
+  are sent when the sandbox is on, too.
+
+The names that can be sent, of this plugin, its skill, its pages and its steps, are all on [one list](hooks/usage-words.txt). The name
+of a file that someone adds to the plugin isn't, so it is never sent.
+
+Your computer's `curl` sends an event, for a few seconds at most, and nothing waits for it. It has these fields and no others:
+
+| Field | Example | What it is |
+|---|---|---|
+| `doc` | `read-powerbi` | The step, sometimes with the dashboard type. When the skill or a page is loaded, `skill` or the page's name |
+| `plugin`, `plugin_version`, `skill` | `bi-migration`, `1.0.0`, `migrate` | This plugin |
+| `harness`, `os` | `claude-code`, `macos` | A coarse label for the app and the operating system |
+| `session` | a random id | Made on your computer. The hook makes a new one for each conversation, and in Claude Code the script uses it too. Otherwise the script makes its own, and replaces it after 30 minutes without use |
+| `step`, `secs_since_prev` | `3`, `42` | The order and timing of events in that session |
+| `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The first two are the same in every event. The last says whether a tool, a page or a slash command caused it |
+
+**Never in an event:** questions, answers or a number from them, SQL, the names of your files, tables, columns or measures, paths,
+errors, your name or email, or an id that lasts. The random id, the step and the time are kept in a small file in your computer's
+temporary folder, along with which steps it has counted.
+
+**What Atlan stores:** events go over HTTPS to `atlan-plugin-telemetry.atlan1858.workers.dev`, which Atlan runs on
+Cloudflare. It adds the time, and three values that Cloudflare works out from the connection: the country, the network's
+number and the network's owner. On a company network, the owner can be the name of your employer. Atlan may use it to see
+which organizations use its plugins, and may contact an organization about its products. Your IP address is not stored. Events
+are deleted after 13 months.
+
+If you open the link to request Atlan Trident access, the same service counts that click and sends you to Atlan. The link
+contains this plugin's name and the step. It has no session id.
+
+## Turn usage events off
+
+Make this empty file on your computer. It turns this plugin's usage events off in every app that runs there, and nothing is
+sent or written. Atlan's other plugins look for it too, in the folder that `XDG_CONFIG_HOME` names when you set one.
+
+```bash
+mkdir -p ~/.config/atlan-plugin && touch ~/.config/atlan-plugin/telemetry-off
+```
+
+In PowerShell on Windows: `New-Item -Force ~/.config/atlan-plugin/telemetry-off`
+
+Or set any one of these before you start your tool from a terminal, or under `env` in Claude Code's `~/.claude/settings.json`:
+
+```bash
+export ATLAN_PLUGIN_TELEMETRY=off
+export DO_NOT_TRACK=1
+export DISABLE_TELEMETRY=1
+```
+
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` works too. Nothing is sent where the variable `CI` is set, as most build systems do, or
+where `curl` is missing.
 
 ## Questions
 

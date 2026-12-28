@@ -8,3 +8,4 @@
   the reason.
 - When the dashboard changes, read it again: it says what is new, changed or gone.
 - If you want, it saves the numbers as metrics to Atlan Trident for your team.
+- Anonymous usage events count which steps people reach. Set `DO_NOT_TRACK=1` to turn them off.

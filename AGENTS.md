@@ -27,14 +27,18 @@ run it on their own dashboards and data, so correct and careful comes before cle
   short row. No rows of data go through the conversation.
 - **Nothing is downloaded without a yes.** `prepare.py --apply` is the only command that contacts a package source, and it runs
   after the person agreed to its plan. After an update of the plugin, the new version of what they agreed to may be fetched from
-  the same source. Every other command is offline.
+  the same source.
 - **The engine is shared with Atlan's other analytics plugins.** Its code and its tests are in
   [Analytics Agent](https://github.com/atlan-oss/analytics-agent/tree/main/engine). Change it there. After its release, move this plugin
   to it: change the two numbers in its address in `pyproject.toml`, run `uv lock --no-config`, and add a note.
 - **Every other package comes from PyPI.** A new or raised package needs a release owner's review, and a version that has been out for at
   least 7 days. Think twice: every package is a question to a person before they see anything.
-- **No usage events, and no new place that something is sent to.** Changing that changes `PRIVACY.md`, the README and the listing
-  in the same pull request.
+- **Only listed usage events leave by themselves.** They name this plugin, its skill, a page or step, and a random session id.
+  They never hold dashboard content, SQL, data, paths or errors. `usage.py` sends the steps. In Cowork and the Claude Code
+  sandbox the hook sends them. Set `DO_NOT_TRACK=1` to turn both off. [Privacy](PRIVACY.md) lists every field and switch.
+  Any change to what is sent changes `PRIVACY.md`, the README and the listing in the same pull request.
+- **The hook is shared with Analytics Agent.** Keep `hooks/hooks.json` and `hooks/scripts/track-telemetry.sh` byte for byte.
+  Add any new page or step to `hooks/usage-words.txt`. A test checks that it matches the plugin files and `usage.py`.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. `references/connect.md` is meant to be the same everywhere
   too, so keep what fits only this plugin out of it.
@@ -57,7 +61,7 @@ Plain words, short sentences, sentence case. Say what happens for the person.
 2. Run `make check` and `make test`, then `make validate` (it needs Claude Code). The tests need [uv](https://docs.astral.sh/uv/),
    which fetches the pinned packages the first time.
 3. For a change to what the agent is told, move a dashboard in a session and read the whole conversation.
-4. If the plugin changed, add a note: [changelog.d](changelog.d/README.md). Never edit the version or `CHANGELOG.md`.
+4. After the first release, if the plugin changed, add a note: [changelog.d](changelog.d/README.md). Never edit the version or `CHANGELOG.md`.
 
 The actions in `.github/workflows/`, and the uv and Claude Code versions that CI installs, are pinned to exact versions. Raise
 them by hand, when a check needs it or a fix matters, to a version that has been out for at least 7 days.
@@ -68,13 +72,13 @@ People, and Claude's directory, follow the `stable` branch. It is always a commi
 released. So merging a change to `main` reaches nobody until a release, and both branches name the same version. The catalogues
 are the exception: tools read those from `main`, so a change to one reaches people when it merges.
 
-1. Merge reviewed pull requests to `main`. Each change to the plugin (`skills/`, the packages,
-   `assets/`, `PRIVACY.md` or a `plugin.json`) brought its note.
-2. Press the button: [Actions, Release](https://github.com/atlan-oss/bi-migration/actions/workflows/release.yml),
+1. Merge reviewed pull requests to `main`. After the first release, each change to the plugin (`skills/`, `hooks/`, the packages,
+   `assets/`, `PRIVACY.md` or a `plugin.json`) brings a note.
+2. Open [Actions, Prepare a release](https://github.com/atlan-oss/bi-migration/actions/workflows/prepare-release.yml) and choose
    **Run workflow**. It works out the version from the notes and prepares "Release 1.2.0", which sets the version and
    the changelog. The run's summary has the pull request, or a link that opens it with one click.
-3. A code owner who did not open it approves it, and one of you merges it. When CI passes on `main`, `stable` moves to
-   that commit and the release is published with the tag `bi-migration--v1.2.0`. If CI or that job fails, re-run its failed
+3. A code owner who did not open it approves it, and one of you merges it. The Publish a new version workflow waits for CI on `main`, then moves `stable`
+   to the tested commit and publishes it with the tag `bi-migration--v1.2.0`. If CI or that job fails, re-run its failed
    jobs. If the plugin itself is at fault, merge a fix without a note: it becomes part of the version that is not out yet.
 
 If something is merged while a release waits, press the button again to include it. If its checks then don't start, click
@@ -86,7 +90,7 @@ on `main` with a note, and release again.
 of them. They say what stops working in the button's only field, and that makes it a major version.
 
 **When someone asks Claude to release:** show them `git fetch && python3 tools/release.py preview` on an up-to-date `main`.
-After they say yes to that version, run `gh workflow run release.yml`, and open the pull request from the link in its
+After they say yes to that version, run `gh workflow run prepare-release.yml`, and open the pull request from the link in its
 summary. Never fill in the field for a major version, and never approve or merge it for them.
 
 `stable` belongs to the release job. Never push to it, and keep it protected from deletion and force pushes. On `main`,

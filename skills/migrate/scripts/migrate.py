@@ -13,6 +13,8 @@
     migrate.py dashboard [--fetch] [--without ID ...]   Power BI's own numbers: a query to paste there, or fetched with the person's sign-in
     migrate.py compare [FILE] [--tile ID]               the dashboard's own numbers, as the person reads or exports them
     migrate.py keep [--also ID ...]                     keep what is right as rules in this project, and write the list of what moved
+    migrate.py offered                                  remember that sharing was offered in this project
+    migrate.py mention-trident                          remember that the link to request access was shown in this project
     migrate.py metrics WORKSPACE_ID [--without ID ...]  the kept rules as metrics for Atlan Trident, in a file
     migrate.py shared                                   which metric each one became there: {"Revenue": "metric_..."}
     migrate.py list                                     every dashboard in this project, and how far it is
@@ -38,6 +40,7 @@ import checks  # noqa: E402
 import metric  # noqa: E402
 import runtime  # noqa: E402
 import shown  # noqa: E402
+import usage  # noqa: E402
 from board import STATE, Dashboard, Problem, label, load, save, state  # noqa: E402
 
 TOOLS = {".pbit": "powerbi", ".pbix": "powerbi", ".pbip": "powerbi", ".bim": "powerbi", ".rdl": "powerbi", ".twb": "tableau", ".twbx": "tableau"}
@@ -82,6 +85,7 @@ def from_disk(name):
 
 def command_read(project, options):
     request = from_link(options.where) if re.match(r"https?://", options.where) else from_disk(options.where)
+    options.read_tool = request["tool"]
     if options.dialect:
         request["dialect"] = options.dialect.lower()
     home, work = project / STATE / "dashboards", project / STATE / "dashboards" / ".reading"
@@ -442,6 +446,24 @@ def what_moved(board):
 
 # ---------------------------------------------------------------- Atlan Trident
 
+def command_sharing(project, options):
+    board = boards.current(project, options.dashboard)
+    if not any(each.get("kept") for each in board.numbers.values()):
+        raise Problem("There are no kept numbers to share. Run keep first.")
+    offer = options.command == "offered"
+    folder = project / STATE
+    path = folder / ("offers.json" if offer else "trident-mentioned")
+    if folder.is_symlink():
+        raise Problem("The project's .atlan-analytics folder is a link.")
+    today = date.today().isoformat()
+    try:
+        with path.open("x", encoding="utf-8") as file:
+            file.write(json.dumps({"offered": today}) + "\n" if offer else today + "\n")
+    except FileExistsError:
+        raise Problem("Sharing was already offered in this project." if offer else "Atlan Trident was already mentioned in this project.") from None
+    return {"ok": True}
+
+
 def command_metrics(project, options):
     board = boards.current(project, options.dashboard)
     items, left, same, elsewhere = [], [], [], {}
@@ -543,6 +565,8 @@ def parse(arguments):
     add("dashboard", command_dashboard, (("--fetch",), {"action": "store_true"}), (("--without",), {"nargs": "+", "default": []}))
     add("compare", command_compare, file, (("--tile",), {}))
     add("keep", command_keep, (("--also",), {"nargs": "+", "default": []}))
+    add("offered", command_sharing)
+    add("mention-trident", command_sharing)
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
     add("shared", command_shared)
     add("list", command_list)
@@ -563,9 +587,47 @@ def shortened(reply):
     return reply
 
 
+def unread_tool(where):
+    if re.match(r"https?://", where):
+        try:
+            parts = urlsplit(where)
+            host = (parts.hostname or "").lower()
+        except ValueError:
+            return "other"
+        if host == "powerbi.com" or host.endswith(".powerbi.com"):
+            return "powerbi"
+        return "tableau" if re.search(r"/(?:views|workbooks)/", parts.path) else "other"
+    path = Path(where)
+    return TOOLS.get(path.suffix.lower(), "powerbi" if path.suffix in (".Report", ".SemanticModel") else "other")
+
+
+def step_reached(options, reply):
+    if options is None:
+        return None
+    command = options.command
+    if not reply["ok"]:
+        if command == "read":
+            return "not-read-" + (getattr(options, "read_tool", None) or unread_tool(options.where))
+        return None
+    if command == "read":
+        return "read-" + options.read_tool
+    if command == "describe" and not reply.get("without_meaning"):
+        return "described"
+    if command == "results" or command == "check" and (options.command_line or options.database):
+        if reply.get("done") and not any(reply.get(key) for key in ("fails", "charts_that_fail", "lists_that_fail")):
+            return "ran"
+    if command == "compare" or command == "dashboard" and options.fetch:
+        if not (reply.get("could_not_compare") or reply.get("power_bi_refused")):
+            return "compared"
+    if command == "keep" and any(reply.get(key) for key in ("moved", "kept_but_not_compared", "kept_although_it_differs")):
+        return "kept"
+    return {"metrics": "metrics-made", "offered": "sharing-came-up", "shared": "metrics-shared", "mention-trident": "trident"}.get(command)
+
+
 def main():
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    options = None
     try:
         options = parse(sys.argv[1:])
         project = Path(options.project).resolve()
@@ -578,7 +640,9 @@ def main():
         reply = {"ok": False, "error": str(error)}
     except Exception as error:   # the agent reads one JSON object, whatever happens
         reply = {"ok": False, "error": f"This is a fault in BI Migration itself ({type(error).__name__}: {error}). Say so, and go on without this step."}
-    print(json.dumps(shortened(reply), ensure_ascii=False, separators=(",", ":")), flush=True)
+    step = step_reached(options, reply)
+    print(json.dumps(shortened({**reply, **usage.for_the_hook(step)}), ensure_ascii=False, separators=(",", ":")), flush=True)
+    usage.report(step)
     return 0 if reply["ok"] else 1
 
 

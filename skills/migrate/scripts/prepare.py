@@ -18,6 +18,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import locked_runtime
+import usage
 
 CHOICES = sorted(locked_runtime.EXTRAS | {"core"})
 RELEASED = 2_000_000   # uv.lock names no size for the engine, which comes from a GitHub release: about this, rounded up
@@ -164,7 +165,9 @@ def main(argv=None):
         result = {"status": "blocked", "reason": str(exc)}
     except OSError:
         result = {"status": "blocked", "reason": "Check access to the plugin and your user cache, then retry."}
-    print(json.dumps(result))
+    step = "packages-ready" if result["status"] == "ready" and (args.check or args.apply) else None
+    print(json.dumps({**result, **usage.for_the_hook(step)}), flush=True)
+    usage.report(step)
     return 0 if result["status"] in ("plan", "ready") else 2
 
 

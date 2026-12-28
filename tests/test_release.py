@@ -22,6 +22,7 @@ class FakeGitHub:
     def __init__(self, root):
         self.root, self.releases, self.pull = root, {}, None
         self.fail_on, self.ci_failed = None, set()
+        self.ci_running = set()
 
     def git(self, *args, send=None, index=None):
         return subprocess.run(['git', '-c', 'user.name=bot', '-c', 'user.email=bot@example.com', *args], cwd=self.root,
@@ -44,7 +45,10 @@ class FakeGitHub:
         if self.fail_on and path.startswith(self.fail_on) and method == 'POST':
             raise release.Refused('GitHub Actions is not permitted to create or approve pull requests')
         if path.startswith('actions/workflows/ci.yml/runs?'):
-            return {'total_count': int(path.split('head_sha=')[1] not in self.ci_failed)}
+            commit = path.split('head_sha=')[1]
+            status = 'in_progress' if commit in self.ci_running else 'completed'
+            conclusion = None if status == 'in_progress' else 'failure' if commit in self.ci_failed else 'success'
+            return {'total_count': int(conclusion == 'success'), 'workflow_runs': [{'status': status, 'conclusion': conclusion}]}
         if path.startswith('releases/tags/'):
             return self.releases.get(path.split('/')[-1])
         if path == 'releases':
@@ -161,7 +165,8 @@ class CheckingAPullRequest(Repo):
     def test_a_fix_to_a_version_that_is_not_out_yet_needs_no_note(self):
         """Otherwise a release whose CI fails on main could never be repaired."""
         self.github.ci_failed.add(self.first)
-        self.assertIn('CI has not passed', self.publish())
+        with self.assertRaisesRegex(release.Refused, 'CI has not passed'):
+            self.publish()
         self.write('skills/migrate/SKILL.md', 'fixed')
         self.assertIn('part of 1.0.0', self.check())
         self.assertIn('Released 1.0.0', self.publish())
@@ -285,6 +290,37 @@ class PreparingARelease(Repo):
         self.assertEqual(self.git('for-each-ref', REMOTE + release.BRANCH), '')
 
 
+class DueToPublish(Repo):
+    def test_it_waits_for_ci_without_publishing(self):
+        self.github.ci_running.add(self.first)
+        sleeps = []
+
+        def finished(seconds):
+            sleeps.append(seconds)
+            self.github.ci_running.clear()
+
+        found, said = release.due(self.root, self.github, sleep=finished)
+        self.assertEqual(found, {'plugin': self.first})
+        self.assertIn('BI Migration 1.0.0', said)
+        self.assertEqual(len(sleeps), 1)
+        self.assertEqual(self.github.releases, {})
+
+    def test_it_refuses_a_failed_run_and_skips_a_version_already_out(self):
+        self.github.ci_failed.add(self.first)
+        with self.assertRaisesRegex(release.Refused, 'tests on main failed'):
+            release.due(self.root, self.github)
+        self.github.ci_failed.clear()
+        self.publish()
+        self.assertEqual(release.due(self.root, self.github)[0], {})
+
+    def test_a_hook_change_needs_a_release_note_once_the_version_is_out(self):
+        self.publish()
+        self.write('hooks/usage-words.txt', 'migrate\n')
+        self.commit()
+        with self.assertRaisesRegex(release.Refused, 'Add a note'):
+            release.check_pr(self.first, self.root)
+
+
 class PublishingIt(Repo):
     def test_users_get_exactly_what_was_merged(self):
         self.assertIn('Released 1.0.0', self.publish())
@@ -316,7 +352,8 @@ class PublishingIt(Repo):
 
     def test_it_waits_until_ci_has_passed(self):
         self.github.ci_failed.add(self.first)
-        self.assertIn('CI has not passed', self.publish())
+        with self.assertRaisesRegex(release.Refused, 'CI has not passed'):
+            self.publish()
         self.assertEqual(self.github.releases, {})
 
     def test_merged_as_several_commits_it_releases_the_last_one(self):

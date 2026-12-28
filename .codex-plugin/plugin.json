@@ -1,7 +1,7 @@
 {
   "name": "bi-migration",
   "version": "1.0.0",
-  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. Give it a file or a link. It turns every number into SQL, runs each one once on your own data, read-only, and compares it with the dashboard's own number. What is right is kept as a rule in your project. What differs or didn't move is on a list, with the reason. If you want, it saves the metrics to Atlan Trident for your team. It never changes your dashboard or your data.",
+  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. It turns each number into SQL, runs it read-only and compares it with the dashboard. Keep rules in your project or share metrics in Atlan Trident. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
   "author": {
     "name": "Atlan",
     "url": "https://atlan.com"
@@ -29,7 +29,7 @@
   "interface": {
     "displayName": "BI Migration",
     "shortDescription": "Move a dashboard's numbers into checked metrics",
-    "longDescription": "Give it a Power BI or Tableau dashboard, as a file or a link. BI Migration turns every number on it into SQL and says what each one means in plain words. It runs each number once on your own data, in Snowflake, Databricks, BigQuery, PostgreSQL or another warehouse or database that you can query, and compares it with the dashboard's own number. What is right is kept as a rule in your project, and you see which numbers aren't compared yet. What differs or couldn't be moved is on a list, with the reason. If you want, it saves them as metrics to Atlan Trident for your team. It never changes your dashboard or your data.",
+    "longDescription": "Give it a Power BI or Tableau dashboard, as a file or a link. BI Migration turns every number on it into SQL and says what each one means in plain words. It runs each number once on your own data, in Snowflake, Databricks, BigQuery, PostgreSQL or another warehouse or database that you can query, and compares it with the dashboard's own number. What is right is kept as a rule in your project, and you see which numbers aren't compared yet. What differs or couldn't be moved is on a list, with the reason. If you want, it saves them as metrics to Atlan Trident for your team. It never changes your dashboard or your data. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
     "developerName": "Atlan",
     "category": "Data & Analytics",
     "capabilities": [
