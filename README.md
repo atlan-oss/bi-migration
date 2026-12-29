@@ -79,11 +79,11 @@ here, this repository.
 **OpenAI Codex:** add this to `~/.codex/config.toml`, then start Codex again.
 
 ```toml
-[marketplaces.atlan-bi-migration]
+[marketplaces.bi-migration]
 source_type = "git"
 source = "https://github.com/atlan-oss/bi-migration.git"
 
-[plugins."bi-migration@atlan-bi-migration"]
+[plugins."bi-migration@bi-migration"]
 enabled = true
 ```
 
@@ -92,9 +92,9 @@ enabled = true
 ```json
 {
   "extraKnownMarketplaces": {
-    "atlan-bi-migration": { "source": { "source": "github", "repo": "atlan-oss/bi-migration" } }
+    "bi-migration": { "source": { "source": "github", "repo": "atlan-oss/bi-migration" } }
   },
-  "enabledPlugins": { "bi-migration@atlan-bi-migration": true }
+  "enabledPlugins": { "bi-migration@bi-migration": true }
 }
 ```
 
@@ -149,9 +149,13 @@ It sends only SELECT statements to your warehouse. Your connector may be able to
 
 ## Update or remove it
 
-In Claude Code, an update comes with `claude plugin marketplace update atlan-bi-migration`, then
-`claude plugin update bi-migration@atlan-bi-migration`. To remove it: `claude plugin uninstall bi-migration@atlan-bi-migration`. In
+In Claude Code, an update comes with `claude plugin marketplace update bi-migration`, then
+`claude plugin update bi-migration@bi-migration`. To remove it: `claude plugin uninstall bi-migration@bi-migration`. In
 Codex, `codex plugin marketplace upgrade`, or delete the lines you added. In other tools, use their plugin screen.
+
+**Installed 1.0.0?** Its marketplace was called `atlan-bi-migration`. In Claude Code everything keeps working: use
+`atlan-bi-migration` after the `@` and as the marketplace's name in the commands above. In Codex and in settings files, write
+`bi-migration` in its place, in the marketplace's name and after the `@`. Without that, Codex gets no updates.
 
 What it made stays in your project, in `.atlan-analytics/`, until you delete that folder. The packages stay in uv's cache.
 
@@ -163,12 +167,13 @@ What it made stays in your project, in `.atlan-analytics/`, until you delete tha
 | Nearly all numbers are a little off | The dashboard's data is older than the warehouse. Refresh the report, then compare again |
 | One number is off | Its rule is not moved. Ask to see its formula and its SQL side by side |
 | Every query fails | The dashboard may point to an old database. Say where its tables are now |
+| Codex says that the tools can't start | Its sandbox blocks the packages. Let it run the command outside the sandbox |
 | "uv" is missing | [Install uv](https://docs.astral.sh/uv/getting-started/installation/), then ask again |
 
 ## Take part
 
 - **Something wrong or missing?** [Open an issue](https://github.com/atlan-oss/bi-migration/issues/new/choose).
-- **Want to change it?** [CONTRIBUTING.md](CONTRIBUTING.md) gets you from a clone to a pull request.
+- **Want to change it?** [CONTRIBUTING.md](https://github.com/atlan-oss/bi-migration/blob/main/CONTRIBUTING.md) gets you from a clone to a pull request.
 - **What changed:** [CHANGELOG.md](CHANGELOG.md). **A security problem:** [SECURITY.md](SECURITY.md).
 
 Licensed under [Apache-2.0](LICENSE).

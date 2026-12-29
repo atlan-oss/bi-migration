@@ -1,6 +1,6 @@
 {
   "$schema": "https://code.claude.com/schemas/marketplace.json",
-  "name": "atlan-bi-migration",
+  "name": "bi-migration",
   "description": "BI Migration by Atlan: move a dashboard's numbers into checked metrics.",
   "owner": {
     "name": "Atlan",

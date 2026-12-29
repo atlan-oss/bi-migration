@@ -1,7 +1,7 @@
 {
-  "name": "atlan-bi-migration",
+  "name": "bi-migration",
   "interface": {
-    "displayName": "Atlan BI Migration"
+    "displayName": "BI Migration"
   },
   "plugins": [
     {

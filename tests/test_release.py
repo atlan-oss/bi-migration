@@ -442,13 +442,13 @@ class PublishingIt(Repo):
         stable = self.git('rev-parse', REMOTE + 'stable')
         self.assertEqual(stable, self.github.releases['bi-migration--v1.0.0']['target_commitish'])
         self.assertEqual(self.git('diff', '--name-status', head, stable).splitlines(),
-                         ['D\t.github/workflows/publish.yml', 'D\tMakefile', 'D\tchangelog.d/README.md',
+                         ['D\t.github/CODEOWNERS', 'D\t.github/workflows/publish.yml', 'D\tMakefile', 'D\tchangelog.d/README.md',
                           'D\ttests/test_sample.py', 'D\ttools/release.py'])
 
     def test_users_get_exactly_what_was_merged(self):
         self.assertIn('Released 1.0.0', self.publish())
         stable = self.git('rev-parse', REMOTE + 'stable')
-        self.assertFalse(self.git('diff', self.first, stable))
+        self.assertEqual(self.git('diff', '--name-status', self.first, stable), 'D\t.github/CODEOWNERS', 'only those who work on it need this one')
         made = self.github.releases['bi-migration--v1.0.0']
         self.assertEqual((made['target_commitish'], made['body']), (stable, '- First version.'))
 
@@ -489,7 +489,7 @@ class PublishingIt(Repo):
         last = self.commit()
         self.github.ci_failed.add(self.first)
         self.assertIn('Released 1.0.0', self.publish())
-        self.assertFalse(self.git('diff', last, REMOTE + 'stable'))
+        self.assertEqual(self.git('diff', '--name-status', last, REMOTE + 'stable'), 'D\t.github/CODEOWNERS')
 
     def test_a_note_merged_beside_a_release_does_not_hold_it_up(self):
         self.publish()
