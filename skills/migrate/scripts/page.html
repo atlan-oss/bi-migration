@@ -18,16 +18,16 @@ main { max-width: 1100px; margin: auto; padding: 18px clamp(16px, 4.5vw, 44px) 1
 h1, h2, h3, p, ol { margin: 0; }
 h1 { font-weight: 550; font-size: 22px; line-height: 1.3; margin: 3px 0; }
 h2, h3 { font-size: 14px; font-weight: 600; }
-button, select { font: inherit; color: inherit; }
+button, select, input { font: inherit; color: inherit; }
 button, select, summary { cursor: pointer; }
 button { background: transparent; border: 0; border-radius: 8px; padding: 5px 9px; }
 button:hover, summary:hover { background: var(--active); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 [hidden] { display: none !important; }
-.top, .controls, .code-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.top, .controls, .narrow, .code-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .top { margin-bottom: 18px; }
 #mode, label, .eyebrow, #result, .meaning, .hint, .list, .code-head { color: var(--sub); }
-#mode, .themes, select, label, .eyebrow, .steps, .meaning, .badge, .hint, .code-head { font-size: 12px; }
+#mode, .themes, select, input, label, .eyebrow, .steps, .meaning, .badge, .hint, .code-head { font-size: 12px; }
 #mode::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--sub); }
 #mode.live::before { background: var(--ok); }
 .themes { display: flex; padding: 2px; background: var(--active); border-radius: 8px; }
@@ -41,7 +41,8 @@ button:hover, summary:hover { background: var(--active); }
 .tabs button { font-size: 13px; }
 .tabs .empty { color: var(--sub); }
 .tabs button[aria-selected="true"] { background: var(--active); }
-select { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px; max-width: 220px; }
+select, input { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px; max-width: 220px; }
+input { padding-inline: 8px; }
 details { border-bottom: 1px solid var(--line); }
 #rows > details > summary { display: grid; grid-template-columns: minmax(0,1fr) auto auto 12px; align-items: center; gap: 10px; padding: 10px 6px; list-style: none; }
 summary::-webkit-details-marker { display: none; }
@@ -99,7 +100,8 @@ pre strong { font-weight: 650; }
 </header>
 <section aria-label="Dashboard numbers">
   <div class="controls"><div class="tabs" role="tablist" aria-label="Comparison result"></div>
-    <label>Dashboard page <select id="page"><option value="">All pages</option></select></label>
+    <div class="narrow"><input id="find" type="search" placeholder="Find a number" aria-label="Find a number" hidden>
+      <label>Dashboard page <select id="page"><option value="">All pages</option></select></label></div>
   </div>
   <div id="panel" role="tabpanel"><div id="rows"></div><p id="empty" class="hint" hidden>No numbers in this view.</p></div>
 </section>
@@ -267,11 +269,13 @@ function updateRow(n, row) {
 function filter() {
   const page = $("#page").value;
   const counts = new Map(states.map(s => [s, 0]));
+  const words = $("#find").value.toLowerCase().split(/\s+/).filter(Boolean);
   let visible = 0;
   for (const {node, number} of rows.values()) {
     const onPage = !page || number.pages.includes(page);
     if (onPage) { counts.set("All", counts.get("All") + 1); counts.set(number.state, counts.get(number.state) + 1); }
-    node.hidden = !onPage || (selected !== "All" && selected !== number.state);
+    const text = (number.name + " " + number.meaning).toLowerCase();
+    node.hidden = !onPage || (selected !== "All" && selected !== number.state) || !words.every(word => text.includes(word));
     if (!node.hidden) visible++;
   }
   tabs.forEach((tab, i) => {
@@ -292,6 +296,7 @@ function filter() {
   }));
 }
 $("#page").onchange = filter;
+$("#find").oninput = filter;
 function render() {
   const anchor = [...$("#rows").children].find(n => !n.hidden && n.getBoundingClientRect().bottom > 0);
   const top = anchor?.getBoundingClientRect().top;
@@ -315,6 +320,7 @@ function render() {
     step.setAttribute("aria-label", step.dataset.step + (done ? ", done" : ", waiting") + (index === current ? ", last action" : ""));
     if (index === current) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current");
   }
+  $("#find").hidden = total < 20;
   const picker = $("#page"), page = picker.value;
   const pages = [...new Set([...data.numbers.flatMap(n => n.pages), ...data.lists.map(l => l.page)])];
   picker.replaceChildren(new Option("All pages", ""), ...pages.map(p => new Option(p, p)));
