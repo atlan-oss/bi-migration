@@ -427,16 +427,16 @@ class CheckingTest(Case):
         self.good('shared', 'workspace_team', send={'N1': 'metric_01a'})
         self.good('describe', send={'n1': {'unit': 'USD', 'other_names': ['Sales']}})
         file = Path(self.good('metrics', 'workspace_team', '--without', 'n2', 'n6')['file'])
-        item, = json.loads(file.read_text())['items']
+        item, = json.loads(file.read_text(encoding='utf-8'))['items']
         self.assertEqual(('Sales', 'USD', 2), (item['search_text'], item['definition']['output']['unit'], item['definition']['version']))
 
     def test_a_link_in_a_project_from_someone_else(self):
         outside = self.folder / 'outside.txt'
-        outside.write_text('mine')
+        outside.write_text('mine', encoding='utf-8')
         self.good('check', '--database', self.database())
         (self.state / 'dashboards/shop/what-moved.md').symlink_to(outside)
         self.good('keep')
-        self.assertEqual('mine', outside.read_text())
+        self.assertEqual('mine', outside.read_text(encoding='utf-8'))
 
     def test_a_long_list_comes_in_parts(self):
         dashboard = shop()
@@ -477,7 +477,7 @@ class WarehouseTest(Case):
         self.database()
         self.tool = self.folder / 'tool.py'
         self.tool.write_text(f'''import json, sqlite3, sys
-open({str(self.folder / "calls")!r}, "a").write("x")
+open({str(self.folder / "calls")!r}, "a", encoding="utf-8").write("x")
 con = sqlite3.connect("file::memory:", uri=True); con.execute("ATTACH {str(self.folder / "data.sqlite")!r} AS shop"); con.row_factory = sqlite3.Row
 try: print(json.dumps([{{key.upper(): row[key] for key in row.keys()}} for row in con.execute(sys.stdin.read())]))
 except sqlite3.Error as error: print(f"compilation error: {{error}}", file=sys.stderr); sys.exit(1)
@@ -488,7 +488,7 @@ except sqlite3.Error as error: print(f"compilation error: {{error}}", file=sys.s
         done = self.good('check', '--with', self.command)
         self.assertEqual({'not compared': 3, 'fails': 1, 'text': 1, 'not translated': 1}, done['counts'])
         self.assertIn('amont', done['fails'][0]['error'])
-        self.assertLess(len((self.folder / 'calls').read_text()), 12)
+        self.assertLess(len((self.folder / 'calls').read_text(encoding='utf-8')), 12)
 
     def test_a_command_that_does_not_work_blames_no_number(self):
         self.assertIn('command itself', self.bad('check', '--with', f'"{sys.executable}" -c "import sys; sys.exit(3)"')['error'])
@@ -498,7 +498,7 @@ except sqlite3.Error as error: print(f"compilation error: {{error}}", file=sys.s
     def test_a_tool_that_stops_working_halfway(self):
         """An expired sign-in says nothing about any number, and what had run is not lost."""
         script = self.tool.read_text(encoding='utf-8')
-        self.tool.write_text(script.replace('con = ', f'if len(open({str(self.folder / "calls")!r}).read()) > 4: print("sign in again", file=sys.stderr); sys.exit(1)\ncon = '), encoding='utf-8')
+        self.tool.write_text(script.replace('con = ', f'if len(open({str(self.folder / "calls")!r}, encoding="utf-8").read()) > 4: print("sign in again", file=sys.stderr); sys.exit(1)\ncon = '), encoding='utf-8')
         self.assertIn('stopped working halfway', self.bad('check', '--with', self.command)['error'])
         self.assertNotIn('fails', self.states().values())
         self.tool.write_text(script, encoding='utf-8')
@@ -520,14 +520,14 @@ except sqlite3.Error as error: print(f"compilation error: {{error}}", file=sys.s
         dashboard['tiles'] = []
         self.place(dashboard)
         self.assertEqual({'not compared': 4, 'fails': 36}, self.good('check', '--with', self.command)['counts'])
-        self.assertLessEqual(len((self.folder / 'calls').read_text()), 2 * 40)
+        self.assertLessEqual(len((self.folder / 'calls').read_text(encoding='utf-8')), 2 * 40)
 
     def test_a_warehouse_that_is_still_starting(self):
         """Databricks answers with an id first, and is asked again with that."""
         self.tool.write_text(self.tool.read_text(encoding='utf-8').split('try:')[0] + f'''
-if "get" in sys.argv: request = open({str(self.folder / "asked")!r}).read()
+if "get" in sys.argv: request = open({str(self.folder / "asked")!r}, encoding="utf-8").read()
 else:
-    open({str(self.folder / "asked")!r}, "w").write(open(sys.argv[-1][1:]).read())
+    open({str(self.folder / "asked")!r}, "w", encoding="utf-8").write(open(sys.argv[-1][1:], encoding="utf-8").read())
     print(json.dumps({{"statement_id": "s1", "status": {{"state": "PENDING"}}}})); sys.exit()
 assert sys.argv[-1].endswith("/statements/s1") and "--json" not in sys.argv, sys.argv
 rows = con.execute(json.loads(request)["statement"])
@@ -809,7 +809,7 @@ class OtherDashboardsTest(WholeCase):
         self.assertIn('OLD=NEW', self.bad('read', self.report, '--moved', 'site')['error'])
 
     def test_what_cannot_be_read(self):
-        (self.folder / 'notes.txt').write_text('x')
+        (self.folder / 'notes.txt').write_text('x', encoding='utf-8')
         for where, word in ((self.folder / 'notes.txt', "can't be read"), (self.folder / 'none.pbix', 'no file'), (self.project, 'no Power BI or Tableau file'),
                             ('https://app.powerbi.com/groups/me/reports/0a1b2c3d-0000-4000-8000-000000000001', 'My workspace'),
                             ('https://app.powerbi.com/groups/0a1b2c3d-0000-4000-8000-000000000001', 'Open one report'), ('https://example.com/report', 'not the address'),
@@ -821,7 +821,7 @@ class OtherDashboardsTest(WholeCase):
         folder = self.folder / 'two'
         folder.mkdir()
         for name in ('a.twb', 'b.twb'):
-            (folder / name).write_text('<workbook/>')
+            (folder / name).write_text('<workbook/>', encoding='utf-8')
         return folder
 
 

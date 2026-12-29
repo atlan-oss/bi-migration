@@ -25,7 +25,7 @@ from importlib.metadata import version
 from importlib.util import find_spec
 from metrics_agent import plugs
 step = subprocess.run([sys.executable, '-c', 'import metrics_agent; print(metrics_agent.__file__)'],
-                      capture_output=True, text=True, check=True).stdout.strip()
+                      capture_output=True, encoding='utf-8', check=True).stdout.strip()
 print(json.dumps({'engine': metrics_agent.__file__, 'version': version('atlan-analytics-engine'), 'step': step, 'connectors': [name for name in sorted(plugs.installed()) if plugs.load(name)],
                   'more': [name for name in ('duckdb', 'pbixray', 'azure') if find_spec(name)]}))
 """
@@ -125,7 +125,7 @@ class OldPython(unittest.TestCase):
         if not old or not shutil.which('uv'):
             self.skipTest('no Python older than 3.11 here')
         with tempfile.TemporaryDirectory() as folder:
-            done = subprocess.run([old, str(SCRIPTS / 'prepare.py'), '--plan', 'core'], capture_output=True, text=True,
+            done = subprocess.run([old, str(SCRIPTS / 'prepare.py'), '--plan', 'core'], capture_output=True, encoding='utf-8',
                                   env={**os.environ, 'XDG_CACHE_HOME': folder})
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn('jsonschema==4.26.0', json.loads(done.stdout)['direct_packages'])

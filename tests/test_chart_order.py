@@ -31,13 +31,13 @@ class ChartOrderTest(Case):
         self.good('check', '--database', self.path)
         self.assertEqual(1, self.export([1, 100, 60, 40, 80])['counts']['right'])
         export = self.folder / 'chart.csv'
-        export.write_text('Month,N1\nJuly 2025,1\nAugust 2025,100\nSeptember 2025,60\nOctober 2025,40\nNovember 2025,80\n')
+        export.write_text('Month,N1\nJuly 2025,1\nAugust 2025,100\nSeptember 2025,60\nOctober 2025,40\nNovember 2025,80\n', encoding='utf-8')
         reply = self.good('compare', '--tile', 't1', export, '--database', self.path)
         self.assertIn('3 of 5 months differ, such as September 2025: 50 on the data, 60 on the dashboard.', reply['differs'][0]['how'])
-        export.write_text('Month,N1\nNovember 2025,70\nOctober 2025,60\nSeptember 2025,50\nAugust 2025,100\nJuly 2025,1\n')
+        export.write_text('Month,N1\nNovember 2025,70\nOctober 2025,60\nSeptember 2025,50\nAugust 2025,100\nJuly 2025,1\n', encoding='utf-8')
         self.assertEqual(1, self.good('compare', '--tile', 't1', export, '--database', self.path)['counts']['right'])
         self.assertEqual(['t1'], self.good('numbers', 'n1')['numbers'][0]['every_part'])
-        self.assertIn('every value matches', Path(self.good('keep')['list']).read_text())
+        self.assertIn('every value matches', Path(self.good('keep')['list']).read_text(encoding='utf-8'))
         self.good('check', '--fresh', '--database', self.path)
         self.assertNotIn('every_part', self.good('numbers', 'n1')['numbers'][0])
 
@@ -52,7 +52,7 @@ class ChartOrderTest(Case):
         report = Path(self.good('keep')['list'])
         page = Path(self.good('page', '--file')['file'])
         for path in (report, page):
-            text = path.read_text()
+            text = path.read_text(encoding='utf-8')
             self.assertEqual(1, text.count('For each chart we compare how many parts'))
             self.assertIn('The same total, but not in the same months', text)
             self.assertNotIn('in_order', text)
@@ -107,15 +107,15 @@ class ChartOrderTest(Case):
         self.good('check', '--database', self.path)
         self.export([6, 3])
         saved = self.state / 'dashboards/shop/dashboard.json'
-        board = json.loads(saved.read_text())
+        board = json.loads(saved.read_text(encoding='utf-8'))
         found = board['tiles'][0]['checked']['n1']
         found.pop('in_order', None)
         found['low_at'] = '2024-07-01 00:00:00'
-        saved.write_text(json.dumps(board))
+        saved.write_text(json.dumps(board), encoding='utf-8')
         self.assertEqual({'n1': 'right'}, self.states())
         self.good('check', '--database', self.path)
         self.assertEqual({'n1': 'right'}, self.states())
-        self.assertEqual(12, float(json.loads(saved.read_text())['tiles'][0]['checked']['n1']['in_order']))
+        self.assertEqual(12, float(json.loads(saved.read_text(encoding='utf-8'))['tiles'][0]['checked']['n1']['in_order']))
 
     def test_power_bi_order_for_sql_server_rounding_and_five_thousand_days(self):
         self.chart([], [], by='day', dialect='tsql')
@@ -148,7 +148,7 @@ class ChartOrderTest(Case):
                         'with sqlite3.connect(sys.argv[1]) as db:\n'
                         '    db.execute("ATTACH ? AS shop", [sys.argv[1]])\n'
                         '    db.row_factory = sqlite3.Row\n'
-                        '    print(json.dumps([dict(row) for row in db.execute(sys.stdin.read())]))\n')
+                        '    print(json.dumps([dict(row) for row in db.execute(sys.stdin.read())]))\n', encoding='utf-8')
         with sqlite3.connect(self.path) as con:
             con.execute('ATTACH ? AS shop', (str(self.path),))
             con.row_factory = sqlite3.Row
@@ -167,7 +167,7 @@ class ChartOrderTest(Case):
         self.assertEqual(['t1'], self.good('numbers', 'n1')['numbers'][0]['every_part'])
         reply = self.good('check', '--with', command + ' another')
         self.assertIn('everything runs again', reply['note'])
-        self.assertEqual(64, len(json.loads((self.state / 'dashboards/shop/dashboard.json').read_text())['ran_on']))
+        self.assertEqual(64, len(json.loads((self.state / 'dashboards/shop/dashboard.json').read_text(encoding='utf-8'))['ran_on']))
 
     def test_sixty_months_with_two_neighbours_swapped(self):
         labels = [f'{2020 + i // 12}-{i % 12 + 1:02d}-01' for i in range(60)]

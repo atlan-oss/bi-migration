@@ -22,8 +22,8 @@ def the_engine(packages):
 
 class AnalyticsLock(unittest.TestCase):
     def setUp(self):
-        self.manifest = tomllib.loads((PLUGIN / 'pyproject.toml').read_text())
-        self.packages = tomllib.loads((PLUGIN / 'uv.lock').read_text())['package']
+        self.manifest = tomllib.loads((PLUGIN / 'pyproject.toml').read_text(encoding='utf-8'))
+        self.packages = tomllib.loads((PLUGIN / 'uv.lock').read_text(encoding='utf-8'))['package']
         self.engine = f'atlan-analytics-engine @ {the_engine(self.packages)["source"]["url"]}'
 
     def test_one_plain_project_and_one_lock(self):
@@ -63,7 +63,7 @@ class AnalyticsLock(unittest.TestCase):
 
     def test_the_first_engine_pin_matches_its_wheel(self):
         engine = the_engine(self.packages)
-        if json.loads((PLUGIN / 'plugin.json').read_text())['version'] == '1.0.0':
+        if json.loads((PLUGIN / 'plugin.json').read_text(encoding='utf-8'))['version'] == '1.0.0':
             self.assertEqual((engine['version'], engine['wheels'][0]['hash'], engine['wheels'][0].get('size')),
                              ('1.0.0', 'sha256:8eca51c80d469c92bb7f2d9cf66e72324c83592029e6f2b23a64480f379d852a', 1497130))
 

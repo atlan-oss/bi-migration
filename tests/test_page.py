@@ -142,7 +142,7 @@ class PageTest(Case):
         second.update(by=["region"], tile="t2", value=240, seen=240)
         self.place(dashboard)
         saved = self.good("page", "--file")
-        rows = {r["id"]: r for r in content(Path(saved["file"]).read_text())["numbers"]}
+        rows = {r["id"]: r for r in content(Path(saved["file"]).read_text(encoding='utf-8'))["numbers"]}
         a, b = rows["n1"], rows["n2"]
         self.assertEqual(("23.9%", "Same at the precision shown"), (a["ours"], a["difference"]))
         self.assertEqual(("By region", "", ""), (b["ours"], b["dashboard"], b["difference"]))
@@ -169,7 +169,7 @@ class PageTest(Case):
         report["numbers"] = [dict(seed, id=str(i), name=str(i), why=why)
                              for i, (why, _) in enumerate(examples)] + [dict(report["numbers"][0], sql=sql)]
         self.place(report)
-        rows = content(Path(self.good("page", "--file")["file"]).read_text())["numbers"]
+        rows = content(Path(self.good("page", "--file")["file"]).read_text(encoding='utf-8'))["numbers"]
         for row, (why, plain) in zip(rows, examples):
             with self.subTest(why=why):
                 self.assertIn(plain, row["help"])

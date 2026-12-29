@@ -86,7 +86,7 @@ mv "$EVENTS/$$.tmp" "$EVENTS/$$.json"
     def test_words_are_generated_from_the_plugin(self):
         usage = self.scripts / "usage.py"
         steps = subprocess.check_output([sys.executable, "-c", "import runpy,sys; print(*runpy.run_path(sys.argv[1])['STEPS'])", str(usage)],
-                                        text=True, env=self.env).split()
+                                        encoding="utf-8", env=self.env).split()
         name = json.loads((self.plugin / "plugin.json").read_text(encoding="utf-8"))["name"]
         pages = sorted((self.plugin / "skills").glob("*/references/*.md"))
         self.assertNotIn("trident", {path.stem for path in pages})

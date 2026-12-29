@@ -27,7 +27,7 @@ MISS = subprocess.CompletedProcess([], 1, b'', b'network connectivity is disable
 class SharedFiles(unittest.TestCase):
     def test_bundled_files_match_the_shared_engine(self):
         result = subprocess.run([sys.executable, ROOT / 'tools/shared.py', 'check'],
-                                capture_output=True, text=True)
+                                capture_output=True, encoding='utf-8')
         self.assertEqual((result.returncode, result.stdout.strip()), (0, 'ok'), result.stderr or result.stdout)
 
 

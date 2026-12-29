@@ -26,9 +26,10 @@ class FakeGitHub:
         self.ci_running = set()
 
     def git(self, *args, send=None, index=None):
+        # Sent as bytes: on Windows a text gets \r\n, and git takes the \r for a part of the file's name.
         return subprocess.run(['git', '-c', 'user.name=bot', '-c', 'user.email=bot@example.com', *args], cwd=self.root,
-                              input=send, check=True, capture_output=True, encoding='utf-8',
-                              env={**os.environ, **({'GIT_INDEX_FILE': index} if index else {})}).stdout.strip()
+                              input=send and send.encode('utf-8'), check=True, capture_output=True,
+                              env={**os.environ, **({'GIT_INDEX_FILE': index} if index else {})}).stdout.decode('utf-8').strip()
 
     def tree(self, body):
         if 'base_tree' not in body:

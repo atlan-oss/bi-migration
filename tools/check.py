@@ -9,7 +9,7 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
 import shared
@@ -59,6 +59,11 @@ def files():
     return [ROOT / name for name in listed.split('\0') if name and ((ROOT / name).exists() or (ROOT / name).is_symlink())]
 
 
+def shown(path):
+    """The file's name in the repository, with / on Windows too."""
+    return PurePosixPath(path.relative_to(ROOT).as_posix())
+
+
 def words(markdown):
     """How many words a README has outside its code blocks, which is how the directory counts."""
     return len(re.findall(r"\w[\w'-]*", re.sub(r'^```.*?^```', '', markdown, flags=re.S | re.M)))
@@ -75,7 +80,7 @@ def errors():
     missing = [name for name in MUST if not (ROOT / name).is_file()]
     yield from (f'{name} is missing' for name in missing)
     for path in tracked:
-        yield from in_file(path, path.relative_to(ROOT))
+        yield from in_file(path, shown(path))
     if 'README.md' not in missing and words((ROOT / 'README.md').read_text(encoding='utf-8')) < 40:
         yield 'README.md: under 40 words outside code blocks'
     # The directory wants packages from PyPI. The engine is Atlan's own, from the releases of Analytics Agent.
@@ -193,7 +198,7 @@ def leftovers():
     if (ROOT / TEMPLATE_README).exists():
         yield f'{TEMPLATE_README}: make it your README.md'
     for path in files():
-        name = path.relative_to(ROOT)
+        name = shown(path)
         if path.is_symlink() or path.suffix in IMAGES - {'.svg'} or name.parts[0] in ('tools', 'tests'):
             continue
         text = path.read_text(encoding='utf-8', errors='ignore')

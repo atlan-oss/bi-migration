@@ -61,7 +61,7 @@ class Setup(unittest.TestCase):
         result = self.cli("--check", "core")
         self.assertEqual((result["status"], result["tools_for"]), ("ready", [runtime.CORE]))
         self.assertEqual(self.commands(), [runtime._command([]) + [str(SCRIPTS / "runtime_check.py"), "--verify"]])
-        self.assertEqual(json.loads(self.path.read_text())["features"], [])
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["features"], [])
 
     def test_cached_selection_recovers_stale_status_without_downloading(self):
         self.cli("--apply", "pbix")
@@ -109,7 +109,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(result["source"], runtime.package_sources())
         self.assertTrue(result["source"].startswith("PyPI"))
         self.assertEqual(result["tools_for"], [runtime.CORE, "Power BI files (.pbix)"])
-        manifest = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]
+        manifest = tomllib.loads((PLUGIN / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         expected = manifest["dependencies"] + manifest["optional-dependencies"]["pbix"]
         self.assertEqual(result["direct_packages"], expected)
         self.assertLessEqual({pin.lower() for pin in expected if " @ " not in pin}, set(result["packages"]))
@@ -158,7 +158,7 @@ class Setup(unittest.TestCase):
                          + [probe, "--verify", "pbix"])
         for flag in ("--frozen", "--no-dev", "--isolated", "--no-build", "--no-config", "--no-python-downloads"):
             self.assertIn(flag, online)
-        self.assertEqual(json.loads(self.path.read_text()), {
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), {
             "features": ["pbix"], "fingerprint": runtime.fingerprint(),
             "approved": {"features": ["pbix"], "sources": ["GitHub", "PyPI"]}, **INFO})
         with self.assertRaises(ValueError):
@@ -187,9 +187,9 @@ class Setup(unittest.TestCase):
             self.assertIn("tool you approved", stale["reason"])
             self.run_uv.assert_not_called()
             self.cli("--apply", "core")
-            self.assertEqual(json.loads(self.path.read_text())["features"], [])
+            self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["features"], [])
         for invalid in ("[", '{"features":["--with"]}', '{"features":[{}]}'):
-            self.path.write_text(invalid)
+            self.path.write_text(invalid, encoding="utf-8")
             self.assertFalse(self.cli("--status")["recorded"])
             self.assertIn("--offline", self.commands()[-1])
             self.assertNotIn("--extra", self.commands()[-1])
@@ -257,11 +257,11 @@ class Setup(unittest.TestCase):
         (folder / "uv.lock").write_text(
             '[[package]]\nname = "a"\nsource = { registry = "https://pypi.org/simple" }\n'
             '[[package]]\nname = "b"\nsource = { registry = "https://user:secret@mirror.example:8443/simple/" }\n'
-            '[[package]]\nname = "plugin"\nsource = { virtual = "." }\n')
+            '[[package]]\nname = "plugin"\nsource = { virtual = "." }\n', encoding="utf-8")
         with mock.patch.object(runtime, "ROOT", folder):
             self.assertEqual(runtime.package_sources(), "PyPI and mirror.example:8443")
         (folder / "uv.lock").write_text(
-            '[[package]]\nname = "b"\nsource = { registry = "https://mirror.example/simple/" }\n')
+            '[[package]]\nname = "b"\nsource = { registry = "https://mirror.example/simple/" }\n', encoding="utf-8")
         (folder / "pyproject.toml").write_bytes((PLUGIN / "pyproject.toml").read_bytes())
         self.run_uv.return_value = MISS
         with mock.patch.object(runtime, "ROOT", folder):
@@ -350,7 +350,7 @@ class Update(unittest.TestCase):
             self.assertIn("Prepare them", self.launch("pbix")[0])
             self.assertEqual(self.downloads(), [])
             self.setup("--apply", "core")   # A yes to the new source for one tool does not cover the others.
-        self.assertEqual(json.loads(self.path.read_text())["approved"], {"features": [], "sources": ["PyPI", "mirror.example"]})
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["approved"], {"features": [], "sources": ["PyPI", "mirror.example"]})
 
     def test_a_cached_version_is_used_without_contacting_a_source(self):
         self.setup("--apply", "pbix")
@@ -402,7 +402,7 @@ class Update(unittest.TestCase):
                        {"features": {"pbix": False}}, {"fingerprint": None}, {"features": 7}):
             with self.subTest(change=change):
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(json.dumps({**good, **change}))
+                self.path.write_text(json.dumps({**good, **change}), encoding="utf-8")
                 self.pins.return_value = "second"
                 self.calls.clear()
                 self.assertIn("Prepare them", self.launch("pbix")[0])
@@ -416,14 +416,14 @@ class Update(unittest.TestCase):
         def save_meanwhile(argv, **kwargs):
             result = self.uv(argv, **kwargs)
             if "--offline" not in argv:
-                saved = json.loads(self.path.read_text())
+                saved = json.loads(self.path.read_text(encoding="utf-8"))
                 saved["approved"]["sources"] = ["PyPI", "mirror.example"]
-                self.path.write_text(json.dumps(saved))
+                self.path.write_text(json.dumps(saved), encoding="utf-8")
             return result
 
         with mock.patch.object(subprocess, "run", side_effect=save_meanwhile):
             self.assertIsNone(self.launch("pbix")[0])
-        self.assertEqual(json.loads(self.path.read_text())["approved"]["sources"], ["PyPI", "mirror.example"])
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["approved"]["sources"], ["PyPI", "mirror.example"])
 
     def test_two_setups_at_once_keep_both_approvals(self):
         def finish_another_setup(argv, **kwargs):
@@ -435,7 +435,7 @@ class Update(unittest.TestCase):
 
         with mock.patch.object(subprocess, "run", side_effect=finish_another_setup):
             self.setup("--apply", "core")
-        self.assertEqual(json.loads(self.path.read_text())["approved"]["features"], ["pbix"])
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["approved"]["features"], ["pbix"])
 
     def test_a_record_that_cannot_be_written_leaves_nothing_behind(self):
         self.setup("--apply", "pbix")
@@ -450,7 +450,7 @@ class Update(unittest.TestCase):
         (folder / "uv.lock").write_text(
             '[[package]]\nname = "a"\nsource = { registry = "https://pypi.org/simple" }\n'
             'wheels = [\n    { url = "https://user:secret@files.mirror.example/a.whl", hash = "sha256:0" },\n'
-            "    { url = 'https://other.example/a.whl' },\n]\n")
+            "    { url = 'https://other.example/a.whl' },\n]\n", encoding="utf-8")
         with mock.patch.object(runtime, "ROOT", folder):
             self.assertEqual(runtime.source_names(), {"PyPI", "files.mirror.example", "other.example"})
         self.assertEqual(runtime.source_names(), {"PyPI", "GitHub"})
