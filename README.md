@@ -120,8 +120,14 @@ or 3.13. The first time, it says which packages those are and asks before it dow
 - "Move this Tableau workbook: sales-overview.twbx"
 - "Which numbers on this dashboard can't be moved, and why?"
 
-The rules are kept in `.atlan-analytics/definitions.json` in your project, where a team can commit them. The plugin
-[Analytics Agent](https://github.com/atlan-oss/analytics-agent) uses the same file, so it answers questions with these rules.
+The rules are kept in `.atlan-analytics/definitions.json` in your project, where a team can commit them.
+
+**This plugin or [Analytics Agent](https://github.com/atlan-oss/analytics-agent)?** Both are by Atlan, and they use the same rules, so what one keeps the other can use.
+
+| You want | Use |
+|---|---|
+| A whole dashboard moved: every number on it, each compared with what the dashboard shows | BI Migration |
+| An answer to a question about your data, or metrics for one topic from tables, past queries and dashboards | Analytics Agent |
 
 **To share with your team**, say yes when it offers, or ask: "save these to Atlan Trident". It asks you to sign in the first time,
 and which workspace to use. You need an Atlan Trident account for this, and for nothing else here.
