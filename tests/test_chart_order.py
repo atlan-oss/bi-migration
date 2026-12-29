@@ -1,4 +1,5 @@
 """Chart comparisons through the commands a person runs."""
+from contextlib import closing
 from datetime import date, timedelta
 import json
 from pathlib import Path
@@ -18,7 +19,7 @@ class ChartOrderTest(Case):
         dashboard['tiles'] = [tile('t1', 'n1', by, f'SELECT t.{by}, SUM(t.amount) AS v FROM shop.orders t GROUP BY t.{by}')]
         self.place(dashboard)
         path = self.database(f'CREATE TABLE orders ({by} {kind}, amount REAL);')
-        with sqlite3.connect(path) as con:
+        with closing(sqlite3.connect(path)) as con, con:
             con.executemany('INSERT INTO orders VALUES (?, ?)', rows)
         self.labels, self.path = labels, path
 
@@ -149,7 +150,7 @@ class ChartOrderTest(Case):
                         '    db.execute("ATTACH ? AS shop", [sys.argv[1]])\n'
                         '    db.row_factory = sqlite3.Row\n'
                         '    print(json.dumps([dict(row) for row in db.execute(sys.stdin.read())]))\n', encoding='utf-8')
-        with sqlite3.connect(self.path) as con:
+        with closing(sqlite3.connect(self.path)) as con:
             con.execute('ATTACH ? AS shop', (str(self.path),))
             con.row_factory = sqlite3.Row
             reply = self.good('check')

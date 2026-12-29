@@ -38,6 +38,9 @@ class Board:
         self.number['value'] = self.con.execute(self.number['sql']).fetchone()[0]
         self.numbers = {'n1': self.number, 'n2': {'id': 'n2', 'name': 'Orders', 'sql': 'SELECT COUNT(*) AS v\nFROM orders t', 'value': 4}}
 
+    def __del__(self):
+        self.con.close()
+
     def chart(self, by, column, joins=(), number='n1', formula='SUM(t.amount)', where='', **more):
         tables = '\n'.join(['orders t', *(join.format(f'j{n}') for n, join in enumerate(joins, 1))])
         sql = (f'SELECT MIN(RTRIM({column})) AS part,\n       {formula} AS v\nFROM   {tables}' + (f'\nWHERE {where}' if where else '')

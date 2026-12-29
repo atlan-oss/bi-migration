@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import platform
 from pathlib import Path
 import subprocess
 import sys
@@ -34,6 +35,7 @@ class Setup(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(folder)}))
         self.enterContext(mock.patch.object(runtime.shutil, "which", return_value="/existing/uv"))
         self.enterContext(mock.patch.object(runtime, "installed_python", return_value=sys.executable))
+        platform.uname()   # the first time, Python 3.11 on Windows asks a command, which would count as one of the plugin's
         self.run_uv = self.enterContext(mock.patch.object(subprocess, "run", return_value=OK))
         self.path = runtime.summary_path()
 

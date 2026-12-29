@@ -62,7 +62,7 @@ class VerdictTest(Case):
         data = self.database()
         self.good('check', '--database', data)
         other = data.rename(self.folder / 'other.sqlite')
-        with sqlite3.connect(other) as con:
+        with contextlib.closing(sqlite3.connect(other)) as con, con:
             con.execute('UPDATE orders SET amount = amount * 2')
         reply = self.good('check', '--database', other)
         self.assertEqual('This is another database than last time, so everything runs again.', reply.get('note'))
@@ -148,7 +148,7 @@ class VerdictTest(Case):
         self.good('compare', send={'N1': 260})
         self.good('check', '--fresh', '--database', path)
         self.assertEqual('right in total', self.states()['n1'])
-        with sqlite3.connect(path) as con:
+        with contextlib.closing(sqlite3.connect(path)) as con, con:
             con.execute('UPDATE orders SET amount = amount + 1')
         self.good('check', '--fresh')
         self.good('results', send=[{'id': 'n1', 'total': 264}])

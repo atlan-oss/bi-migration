@@ -1,5 +1,6 @@
 """Moving a dashboard, run the way an agent runs it: as commands that print one JSON object. What must never happen is that a number is
 called moved and is not the dashboard's own number."""
+from contextlib import closing
 import csv
 import json
 import os
@@ -539,7 +540,7 @@ print(json.dumps({{"status": {{"state": "SUCCEEDED"}}, "manifest": {{"schema": {
         self.assertEqual({'not compared': 1}, self.good('check', '--with', f'{self.command} api post /api/2.0/sql/statements --json @{{request:abc-1}}')['counts'])
 
     def test_with_a_connector_the_queries_go_back_and_forth(self):
-        con = sqlite3.connect('file::memory:', uri=True)
+        con = self.enterContext(closing(sqlite3.connect('file::memory:', uri=True)))
         con.execute('ATTACH ? AS shop', (str(self.folder / 'data.sqlite'),))
         con.row_factory = sqlite3.Row
         reply, asked = self.good('check'), 0
@@ -687,7 +688,7 @@ class WholeDashboardTest(WholeCase):
 
     def test_a_query_with_comments_and_the_largest_few(self):
         """SQL that people type has notes in it, with any sign. And a chart of the largest two regions is about revenue, not about those two."""
-        with sqlite3.connect(self.data) as con:
+        with closing(sqlite3.connect(self.data)) as con:
             con.executescript("CREATE TABLE orders (region TEXT, amount REAL); INSERT INTO orders VALUES ('N', 5), ('S', 3), ('W', 1), ('W', 1);")
         typed = """-- the team's orders; don't edit (see "orders")
 SELECT o.region AS "Region", -- where it's shipped

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -79,7 +80,7 @@ mv "$EVENTS/$$.tmp" "$EVENTS/$$.json"
                               "sql": "SELECT SUM(t.amount) AS v FROM orders t", "tables": ["orders"]}]}
         path.write_text(json.dumps(board), encoding="utf-8")
         database = self.project / "sample.sqlite"
-        with sqlite3.connect(database) as connection:
+        with closing(sqlite3.connect(database)) as connection:
             connection.executescript("CREATE TABLE orders (amount INTEGER); INSERT INTO orders VALUES (4242);")
         return database
 

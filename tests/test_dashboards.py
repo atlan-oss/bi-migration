@@ -69,6 +69,7 @@ class Dashboards(unittest.TestCase):
 
     def answers(self, tiles, con):
         """One value for a card, one value per group for a chart."""
+        self.addCleanup(con.close)
         found = {}
         for title, sql in tiles.items():
             got = con.execute(sql).fetchall()
