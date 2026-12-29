@@ -144,6 +144,20 @@ class BreakdownsTest(unittest.TestCase):
         self.assertEqual({'Bikes': 100, 'Gear': 80, None: 30}, board.by('Category'))
         self.assertEqual(board.number['value'], sum(board.by('Category').values()))
 
+    def test_counting_rows_never_proves_a_join_that_can_lose_some(self):
+        """Order 4 finds no product and is lost, order 3 finds two: four rows before and after, and another total."""
+        inner = 'JOIN twice_minus_one {0} ON {0}.id = t.product_id'
+        board = Board()
+        board.con.executescript("CREATE TABLE twice_minus_one (id INTEGER, label TEXT); INSERT INTO twice_minus_one VALUES (1,'a'),(2,'c'),(2,'d');")
+        rows = 'SELECT COUNT(*), SUM(t.amount) FROM orders t '
+        self.assertEqual([(4, 260)], board.con.execute(rows).fetchall())
+        self.assertEqual([(4, 310)], board.con.execute(rows + inner.format('j1')).fetchall())
+        board.chart(('Twice', 'Label'), 'j1.label', [inner], number='n2', formula='COUNT(*)')
+        self.assertEqual({}, breakdowns.joins_used(board))
+        self.assertEqual({}, board.ways())
+        board.known['one_row_each'] = {breakdowns.joins_name(breakdowns.query_of(board.tiles['t1']).tables): True}
+        self.assertEqual({}, board.ways(), 'also when someone says that it was proven')
+
     def test_a_chart_with_mixed_spellings_uses_its_grouping_key(self):
         board = Board()
         board.con.execute("UPDATE orders SET status = 'PAID ' WHERE id = 3")
