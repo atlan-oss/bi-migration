@@ -365,6 +365,7 @@ class EngineUpdates(Repo):
         base, path = self.git('rev-parse', 'HEAD'), self.root / 'uv.lock'
         locked = path.read_text(encoding='utf-8')
         path.write_text(locked + '\n# another package\n', encoding='utf-8')
+        self.note('packages', 'patch')
         self.commit()
         release.check_pr(base, self.root, 'ann', api=self.github)
         for changed in (locked.replace('sha256:' + 'a' * 64, 'sha256:' + 'c' * 64), locked.replace('size = 123', 'size = 124'),
