@@ -12,7 +12,7 @@ Read only the part you need. Never ask for a password, key or token, and never o
 - **A `.pbix` with a live connection** holds no formulas: they are in the model it connects to. Use the report's link, or ask for the model.
 - **A dashboard whose data is inside the file**, from Excel or an extract, has no table behind it, so there is nothing to run its numbers on.
   Ask which warehouse table holds the same data.
-- Looker, Qlik and others can't be read. Say so.
+- **Any other tool,** or a dashboard that they only have as a picture: [Any other dashboard](#any-other-dashboard).
 
 ## A Power BI link
 
@@ -41,3 +41,40 @@ data source's page in Tableau, under **Lineage**. Write it next to the workbook 
 {"datasource": "<its name>", "connection": "snowflake", "database": "<DB>", "schema": "<SCHEMA>", "tables": ["<TABLE>", "<OTHER_SCHEMA>.<TABLE>"],
  "source": "Tableau lineage page"}
 ```
+
+## Any other dashboard
+
+For Metabase, Superset, Redash, Mode, Looker, Qlik, QuickSight and the like, and for a picture of any dashboard. No packages, no download.
+
+1. **Get what each tile shows,** in the first way that works:
+   - **The tile's own query.** Metabase, Superset, Redash and Mode show it for each chart. Ask for it, or for an export that holds it, and take it as it is:
+     change only the name of the number's column to `v`.
+   - **A screenshot of each page,** with the filters visible. Then write the SQL yourself from the tables in their warehouse. Look at the tables and
+     columns first, and ask what a number counts when its title doesn't say.
+2. **Give it to `MIGRATE begin`,** as JSON on standard input, every tile in one go:
+
+```json
+{"dashboard": "Sales", "tool": "Metabase", "from": "a screenshot of 28 December", "dialect": "snowflake", "tiles": [
+  {"page": "Overview", "title": "Revenue", "visual": "card", "format": "$#,##0", "shows": "$1,204,310", "meaning": "Money from paid orders, before refunds.",
+   "sql": "SELECT SUM(o.amount) AS v FROM sales.orders o WHERE o.status = 'paid'"},
+  {"page": "Overview", "title": "Revenue by month", "number": "Revenue", "visual": "line", "by": {"Month": "date"},
+   "sql": "SELECT DATE_TRUNC('month', o.paid_on) AS month, SUM(o.amount) AS v FROM sales.orders o WHERE o.status = 'paid' GROUP BY 1"}]}
+```
+
+   - `tool` is what the dashboard was made with. Leave it out when nobody says, and never write "screenshot" there.
+   - `shows` is the number as it stands on the dashboard, with its sign and its K or M. Copy it before any SQL has run, and never from a query's result.
+     When you can't read every digit for certain, leave it out. Never work it out from a chart or from the data.
+   - `format` is how the dashboard writes it: `£#,##0`, `0.0%` for a share such as 0.341. For thousands with a K it is `£#,##0,K`, for millions `$0.0,,M`: each
+     comma before the letter divides by a thousand. `formats_left_out` names a format that would show another number.
+   - `sql` is one SELECT with the number `AS v`. Leave it out when you don't know yet: `MIGRATE write <id>` adds it later.
+   - `by` names what a chart is broken down by, each a `date`, a `number` or a `text`. A chart of the same number has the same `number`.
+   - A filter that is set on the dashboard, such as "last 30 days" or one region, belongs in the SQL and in the `meaning`.
+3. **Go on with step 2 of the skill.** `MIGRATE check` compares each `shows` by itself. SQL from here only counts once it gives the dashboard's number, so:
+   - A rounded number such as `$1.2M` can't prove it. Ask for the exact one: it is often in the tooltip or in an export.
+   - End your answer with a question for each number that is missing or rounded: what does the dashboard show for it? Don't add what the data gives or what
+     it should be. People say yes to a number that they are told, and then nothing was compared.
+   - The values in a chart need its exported data: `MIGRATE compare --tile <id> <file.csv>`. Where the picture has a number written on every bar or point,
+     you can type those into the file. Never read a value off a bar's length or an axis.
+   - When a number differs after two tries, stop: it goes on the list. Never bend the SQL until it fits.
+   - A number that isn't compared yet is on the page and is no rule: `MIGRATE keep` names it under `not_kept`. Never say that it was kept.
+   - Delete the files that you made for the JSON and the values once they are read in.
