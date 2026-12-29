@@ -179,6 +179,25 @@ class CheckingTest(Case):
         self.assertIn('Gives 3 on the data, and 4 on the dashboard', reply['differs'][0]['how'])
         self.assertIn('There is no number', self.bad('compare', send={'Sales': '4'})['error'])
 
+    def test_power_bi_keeps_money_with_four_decimals(self):
+        """6130 / 7, as Power BI answered it. Anything further away is another number, and so is one that isn't rounded."""
+        self.good('results', send=[{'id': 'n1', 'total': '875.714285714'}])
+        for seen, state in ((875.7143, 'right'), ('875.7143', 'right'), (875.7144, 'differs'), (875.71431, 'differs'), (875, 'differs')):
+            with self.subTest(seen=seen):
+                self.good('compare', send=[{'id': 'n1', 'total': seen}])
+                self.assertEqual(state, self.states()['n1'])
+
+    def test_a_share_is_not_taken_for_rounded_money(self):
+        self.good('results', send=[{'id': 'n1', 'total': '0.00034'}])
+        self.good('compare', send=[{'id': 'n1', 'total': 0.0003}])
+        self.assertEqual('differs', self.states()['n1'])
+
+    def test_sql_server_gives_six_digits(self):
+        self.good('results', send=[{'id': 'n1', 'total': '1.20346e+06'}])
+        for seen, state in ((1203456.4, 'right'), (1203556.4, 'differs')):
+            self.good('compare', send=[{'id': 'n1', 'total': seen}])
+            self.assertEqual(state, self.states()['n1'])
+
     def test_a_tiles_exported_data(self):
         self.good('check', '--database', self.database())
         for send in ('Region,Money\nNorth,150\nSouth,"110.0"\n', 'Region;Money\nNorth;150,0\nSouth;110,0\nGrand Total;260,0\n', 'Money\tRegion\tN1\n1\tNorth\t150\n1\tSouth\t110\n'):

@@ -5,11 +5,14 @@
     check.py --release    the same, and nothing is left of the template: run it before the first release
 """
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import unquote
+
+import shared
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.woff', '.woff2', '.ttf', '.otf'}
@@ -60,6 +63,9 @@ def words(markdown):
 
 
 def errors():
+    status, problems = shared.compare(ROOT)
+    if status != shared.MISSING_ENGINE or os.environ.get('CI'):
+        yield from problems
     tracked = files()
     folders = {parent for path in tracked for parent in path.relative_to(ROOT).parents}
     if len(tracked) + len(folders) > 512:   # the portal has counted folders as files before

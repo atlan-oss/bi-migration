@@ -1,4 +1,4 @@
-"""Run the plugin's scripts, and the engine they use, from its frozen Python project.
+"""Run a shipped Analytics entry point from the plugin's frozen Python project.
 
 Keep the project independent of the working folder. uv owns each invocation's
 isolated interpreter. Only the wheel cache, never that interpreter path, is reusable.
@@ -16,14 +16,22 @@ import sys
 import tempfile
 from urllib.parse import urlsplit
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
-FEATURES = {"pbix": "Power BI files (.pbix)"}
+import package_words as words
+
+ROOT, HERE = words.ROOT, words.SCRIPTS
+FEATURES, CORE = words.FEATURES, words.CORE
 EXTRAS = frozenset(FEATURES)
-CORE = "reading and translating dashboards"
-_UV_HELP = "BI Migration needs uv on PATH. See https://docs.astral.sh/uv/getting-started/installation/ and retry."
-_PROJECT_HELP = "The BI Migration package is incomplete. Refresh the plugin before retrying."
-PYTHON_HELP = "No Python 3.11, 3.12 or 3.13 is available to uv. Prepare BI Migration's tools to get one."
+SETUP_COMMAND = words.SETUP
+_CWD = f"{words.ENV_PREFIX}_CWD"
+_HOST_PATH = f"{words.ENV_PREFIX}_HOST_PATH"
+_RELAUNCHED = f"{words.ENV_PREFIX}_RELAUNCHED"
+_UV_HELP = f"{words.NAME} needs uv on PATH. See https://docs.astral.sh/uv/getting-started/installation/ and retry."
+_PROJECT_HELP = f"The {words.NAME} package is incomplete. Refresh the plugin before retrying."
+PYTHON_HELP = f"No Python 3.11, 3.12 or 3.13 is available to uv. {words.SETUP_ACTION}"
+PYTHON_DOWNLOAD = "Python 3.13, from the builds uv uses, on GitHub; about 17 to 30 MB"
+MANAGED_PYTHON = "uv run --no-project --no-config --managed-python --python 3.13"
+OFFLINE_PYTHON = 'uv run --no-project --no-config --offline --no-python-downloads --python ">=3.11,<3.14"'
+LIBPQ_HELP = "PostgreSQL needs the system libpq library. Make it available and retry setup."
 
 
 def preflight() -> str | None:
@@ -35,6 +43,25 @@ def preflight() -> str | None:
         if not path.is_file() or path.is_symlink():
             return _PROJECT_HELP
     return None
+
+
+def libpq_available() -> bool:
+    """Look for libpq the way psycopg does, so PostgreSQL can be refused before anything downloads."""
+    import ctypes.util
+    if sys.platform == "win32":
+        return ctypes.util.find_library("libpq.dll") is not None
+    if sys.platform != "darwin":
+        return ctypes.util.find_library("pq") is not None
+    if ctypes.util.find_library("libpq.dylib"):
+        return True
+    # Homebrew keeps libpq outside the standard places; psycopg then asks pg_config.
+    try:
+        result = subprocess.run(["pg_config", "--libdir"], stdin=subprocess.DEVNULL, capture_output=True,
+                                encoding="utf-8", errors="replace", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    libdir = result.stdout.strip()
+    return not result.returncode and bool(libdir) and (Path(libdir) / "libpq.dylib").is_file()
 
 
 def source_names() -> set[str]:
@@ -64,6 +91,33 @@ def package_sources() -> str:
 
 def decode_utf8(value: bytes | str, *, errors: str = "strict") -> str:
     return value.decode("utf-8", errors=errors) if isinstance(value, bytes) else value
+
+
+# Any of these means a Mac has the developer tools. Without them its /usr/bin/python3 only asks to install them.
+MAC_TOOLS = ("/var/db/xcode_select_link", "/Library/Developer/CommandLineTools", "/Applications/Xcode.app")
+
+
+def _python3_is_a_prompt() -> bool:
+    return sys.platform == "darwin" and not any(os.path.lexists(path) for path in MAC_TOOLS)
+
+
+def _host_path() -> str:
+    """The PATH the host runs commands with. Each uv run adds its interpreter's folder first for its child,
+    so the first launch records the PATH without it for the ones inside."""
+    if _HOST_PATH in os.environ:
+        return os.environ[_HOST_PATH]
+    paths = os.get_exec_path()
+    if os.environ.get("UV_RUN_RECURSION_DEPTH") and paths and Path(paths[0]) == Path(sys.executable).parent:
+        paths = paths[1:]
+    return os.pathsep.join(paths)
+
+
+def python_launcher() -> str:
+    if sys.platform != "win32":
+        found = shutil.which("python3", path=_host_path())
+        if found and not (found == "/usr/bin/python3" and _python3_is_a_prompt()):
+            return "python3"
+    return OFFLINE_PYTHON
 
 
 class MissingPython(ValueError):
@@ -100,18 +154,18 @@ def installed_python() -> str:
 
 
 def require_python(python=None) -> None:
-    """On older system Python, launch this bundled script once with a supported local Python."""
-    if sys.version_info >= (3, 11):
+    """On older system Python, launch this bundled CLI once with a supported local Python."""
+    if (3, 11) <= sys.version_info[:2] < (3, 14):
         return
-    # Restart the original bundled entry point once, before it reads stdin or starts any work.
+    # Restart the original bundled entry point once, before it reads stdin or starts work.
     entry = Path(getattr(sys.modules['__main__'], '__file__', None) or '').resolve()
     fix = PYTHON_HELP
     if (entry.suffix == '.py' and ROOT / 'skills' in entry.parents
-            and not os.environ.get('ATLAN_BI_MIGRATION_RELAUNCHED')):
+            and not os.environ.get(_RELAUNCHED)):
         try:
             python = python or installed_python()
-            env = dict(os.environ, ATLAN_BI_MIGRATION_RELAUNCHED='1')
-            raise SystemExit(subprocess.call([python, '-E', '-s', '-B', str(entry), *sys.argv[1:]], env=env))
+            env = dict(os.environ, PYTHONUTF8='1', **{_RELAUNCHED: '1'})
+            raise SystemExit(subprocess.call([python, '-E', '-s', '-B', '-X', 'utf8', str(entry), *sys.argv[1:]], env=env))
         except ValueError as error:
             fix = str(error)
         except OSError:
@@ -135,12 +189,22 @@ def fingerprint() -> str:
 def command(script: Path, args, features=()) -> list[str]:
     """Select extras by fixed name and execute a Python file inside this plugin."""
     script = Path(script).resolve()
-    if (not script.is_relative_to(ROOT / "skills") or script == HERE / "prepare.py"
-            or script.suffix != ".py" or not script.is_file()):
-        raise ValueError("Choose a bundled BI Migration script.")
+    if (not script.is_relative_to(ROOT / "skills") or script == words.PREPARE
+            or script.is_relative_to(ROOT / "skills/setup") or script.suffix != ".py" or not script.is_file()):
+        raise ValueError(f"Choose a bundled {words.NAME} script.")
     argv = _command(features) + [str(script), *map(str, args)]
     refresh(features)
     return argv
+
+
+def metrics_features(features, *, demo=False) -> list[str]:
+    """Samples use SQLite. Real metric projects also need the local DuckDB engine."""
+    selected = set(features)
+    if not selected <= EXTRAS | words.STDLIB_FEATURES:
+        raise ValueError(f"Unknown {words.NAME} feature.")
+    if not demo and words.DEFAULT_FEATURE:
+        selected.add(words.DEFAULT_FEATURE)
+    return sorted(selected)
 
 
 def _project_args() -> list[str]:
@@ -154,14 +218,14 @@ def _project_args() -> list[str]:
 
 
 def _extras(features) -> list[str]:
-    selected = set(features)
+    selected = set(features) - words.STDLIB_FEATURES
     if not selected <= EXTRAS:
-        raise ValueError("Unknown BI Migration feature.")
+        raise ValueError(f"Unknown {words.NAME} feature.")
     return [item for feature in sorted(selected) for item in ("--extra", feature)]
 
 
 def _command(features) -> list[str]:
-    """Every launch of the plugin's tools stays offline. Only setup and refresh() contact a package source."""
+    """Every launch of the plugin's tools stays offline. Only setup and approved updates contact a package source."""
     return _project_args() + ["--offline"] + _extras(features)
 
 
@@ -174,7 +238,7 @@ def _probe(argv, features, *, verify=False, timeout=300) -> dict[str, str]:
     if not script.is_file() or script.is_symlink():
         raise ValueError(_PROJECT_HELP)
     online = "--offline" not in argv
-    args = sorted(set(features))
+    args = sorted(set(features) - words.STDLIB_FEATURES)
     if online:
         args = ["--prime"]
     elif verify:
@@ -188,14 +252,18 @@ def _probe(argv, features, *, verify=False, timeout=300) -> dict[str, str]:
         raise ValueError(failure()) from None
     if result.returncode:
         group = decode_utf8(result.stdout or "", errors="replace").strip()
+        if group == "libpq":
+            raise ValueError(LIBPQ_HELP)
         if group in EXTRAS | {"core"}:
             task = FEATURES.get(group, CORE)
-            raise ValueError(f"The tools for {task} could not load. Check system requirements and prepare them again.")
+            packages = " ".join(words.REPAIR[group])
+            raise ValueError(f"The tools for {task} could not load. Check system requirements. "
+                             f"To repair the cache, run uv cache clean {packages}. {words.SETUP_ACTION}")
         code = failure_code(result.stderr)
         if code == "runtime_network":
             if online:
                 raise ValueError(f"Setup could not fetch a package from {package_sources()}. "
-                                 "Check network access and retry setup.")
+                                 f"Check network access. {words.SETUP_ACTION}")
             raise CacheMiss(message(code, features=features))
         raise ValueError(message(code))
     if online:
@@ -233,7 +301,7 @@ def summary_path() -> Path:
             base = Path(os.environ["LOCALAPPDATA"])
         else:
             base = Path.home() / ".cache"
-    return base / "atlan/bi-migration/setup.json"
+    return base / "atlan" / words.SLUG / "setup.json"
 
 
 def _groups(names) -> bool:
@@ -252,7 +320,8 @@ def read_summary(path) -> dict:
         return {}
     try:
         approved = data["approved"]
-        if not _groups(approved["features"]) or not isinstance(approved["sources"], list):
+        if not _groups(approved["features"]) or not isinstance(approved["sources"], list) or not all(
+                isinstance(source, str) for source in approved["sources"]):
             raise ValueError
     except (ValueError, TypeError, KeyError):
         data.pop("approved", None)
@@ -286,67 +355,89 @@ def refresh_approved(summary, features=()) -> bool:
 _refresh_tried = set()
 
 
-def refresh(features) -> None:
-    """Before a tool's first use after a plugin update, fetch the version the update pins, if setup covered that."""
-    wanted, path, current = set(features), summary_path(), fingerprint()
+def refresh(features) -> bool:
+    """Use the offline cache first. Fetch only after an update and within the recorded approval."""
+    wanted = set(features) - words.STDLIB_FEATURES
+    path = summary_path()
     summary = read_summary(path)
-    if summary.get("fingerprint") == current and wanted <= set(summary["features"]):
-        return
-    # A launch can check its tools and then build its command. One failed download is enough for both.
+    if not words.REFRESH_NOTICE or not refresh_approved(summary, wanted):
+        return False
+    current = fingerprint()
+    if summary["fingerprint"] == current and wanted <= set(summary["features"]):
+        return False
     attempt = (current, frozenset(wanted))
-    if attempt in _refresh_tried or not refresh_approved(summary, wanted):
-        return
-    _refresh_tried.add(attempt)
+    if attempt in _refresh_tried:
+        return False
     try:
+        info = _probe(_command(wanted), wanted)
+    except CacheMiss:
+        _refresh_tried.add(attempt)
+        if fingerprint() != current or not refresh_approved(read_summary(path), wanted):
+            raise
+        print(words.REFRESH_NOTICE.format(sources=package_sources()), file=sys.stderr)
         try:
-            info = _probe(_command(wanted), wanted)
-        except CacheMiss:
-            print(f"Preparing BI Migration's tools for the updated plugin, from {package_sources()}.", file=sys.stderr)
-            # Shorter than setup's own limit: some callers stop a launch after two minutes.
             _probe(_project_args() + _extras(wanted), wanted, timeout=90)
             info = _probe(_command(wanted), wanted)
-        latest = read_summary(path) or summary
-        ready = set(latest["features"]) if latest["fingerprint"] == current else set()
+        except ValueError as error:
+            if str(error) == FAILURES["runtime_integrity"]:
+                raise
+            return False
+    latest = read_summary(path)
+    if not latest or fingerprint() != current:
+        return True
+    ready = set(latest["features"]) if latest["fingerprint"] == current else set()
+    try:
         save_summary(path, {**latest, **info, "fingerprint": current, "features": sorted(ready | wanted)})
     except OSError:
-        return
-    except ValueError as error:
-        if str(error) == FAILURES["runtime_integrity"]:
-            raise
-        # Otherwise the offline launch that follows says what is missing and how to repair it.
+        pass
+    return True
 
 
 def check_ready(features) -> str | None:
     try:
-        refresh(features)
-        _probe(_command(features), features)
+        if not refresh(features):
+            _probe(_command(features), features)
     except ValueError as exc:
         return str(exc)
     return None
 
 
+def check_attended(features) -> str | None:
+    """Check the frozen environment before a command that streams live sign-in prompts."""
+    return check_ready(features)
+
+
 def environment(connectors=()) -> dict[str, str]:
-    """Do not inherit another project's Python imports or virtual environment. `connectors` says which of
-    powerbi and tableau the engine may use to fetch from a link."""
+    """Do not inherit another project's Python imports or virtual environment."""
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV")}
-    env["METRICS_AGENT_FEATURES"] = ",".join(sorted(connectors))
-    # An update replaces the plugin's folder, so nothing compiled is written there.
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    # Children write UTF-8 to pipes, as their callers read them, also on Windows.
-    env.setdefault("PYTHONUTF8", "1")
+    if words.TRACK_HOST:
+        env[_CWD] = os.getcwd()
+        env[_HOST_PATH] = _host_path()
+    else:
+        env["METRICS_AGENT_FEATURES"] = ",".join(sorted(connectors))
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     return env
 
 
+def restore_cwd() -> None:
+    """Resolve the caller's relative data paths only after uv selects the plugin project."""
+    directory = os.environ.pop(_CWD, None)
+    if directory:
+        os.chdir(directory)
+
+
 FAILURES = {
+    "runtime_python": PYTHON_HELP,
     "runtime_start_failed": (
-        "BI Migration could not start its locked tools. "
-        "Prepare them again to check Python and the local packages."
+        f"{words.NAME} could not start its locked tools. {words.START_ACTION}"
     ),
     "runtime_uv_crash": (
-        "uv crashed while starting the BI Migration tools. "
+        f"uv crashed while starting the {words.NAME} tools. "
         "Update uv using your environment's approved installation method, then retry."
     ),
-    "runtime_network": "Some local tools are missing. Prepare them, then resume this task.",
+    "runtime_network": f"Some local tools are missing. {words.MISSING_ACTION}",
     "runtime_integrity": "A package did not match its locked hash. Stop setup and report the mismatch.",
     "runtime_wheel": (
         "A locked dependency has no compatible wheel for this OS, CPU architecture or Python version. "
@@ -364,6 +455,10 @@ def failure_code(stderr: str | bytes | None = None) -> str:
         return "runtime_uv_crash"
     if "hash mismatch" in detail or "does not match the expected hash" in detail:
         return "runtime_integrity"
+    if any(marker in detail for marker in (
+        "no interpreter found", "no matching python", "no python installation found",
+    )):
+        return "runtime_python"
     if any(marker in detail for marker in (
         "no wheels with a matching", "no wheel with a matching", "no compatible wheel",
         "doesn't have a source distribution or wheel for the current platform",
@@ -383,9 +478,14 @@ def failure_code(stderr: str | bytes | None = None) -> str:
 def message(code, *, features=()) -> str:
     """Describe the task without asking people to pass internal feature names."""
     if code == "runtime_network":
-        tasks = " and ".join(FEATURES[group] for group in sorted(set(features) & EXTRAS))
-        if tasks:
-            return f"Local tools are missing for {tasks}. Prepare them, then resume this task."
+        groups = set(features) & EXTRAS
+        if len(groups) > 1:
+            groups.discard(words.DEFAULT_FEATURE)
+        for group in tuple(groups):
+            groups.difference_update(words.NEEDS.get(group, ()))
+        if groups:
+            tasks = " and ".join(FEATURES[group] for group in sorted(groups))
+            return f"Local tools are missing for {tasks}. {words.MISSING_ACTION}"
     return FAILURES.get(code, FAILURES["runtime_start_failed"])
 
 

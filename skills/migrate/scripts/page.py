@@ -11,6 +11,7 @@ from pathlib import Path
 import board as boards
 import breakdowns
 import shown
+from migration_report import refusal_sentence
 
 NOTICE = "This file holds names, formulas, SQL and totals. Review it before sending it to a colleague."
 TEMPLATE = Path(__file__).with_name("page.html")
@@ -151,6 +152,7 @@ def number_row(board, n, rule):
     has_total = "value" in n and not by
     seen = n.get("seen")
     why = n.get("why") or n.get("error") or ""
+    refusal = refusal_sentence(why) if kind == "not translated" else None
     return {"id": n["id"], "key": [n["name"], n["filters"], n.get("nth")], "name": boards.label(n),
             "meaning": n.get("meaning") or rule.get("meaning") or n.get("description") or "",
             "state": STATES[kind], "verdict": verdict, "formula": n.get("formula") or "", "sql": n.get("sql", ""),
@@ -161,8 +163,8 @@ def number_row(board, n, rule):
             "difference": total_difference(n), "date": date, "exclusions": rules.get("exclusions", []),
             "filters": [boards.in_words(f["column"], f.get("op"), f.get("value"), f.get("negated")) for f in n["filters"]],
             "pages": list(dict.fromkeys(t["page"] for t in tiles)), "places": board.places(n), "charts": charts, "ways": ways,
-            "why": why, "help": {
-                "not translated": plain_reason(why),
+            "why": "" if refusal else why, "help": {
+                "not translated": refusal or plain_reason(why),
                 "fails": "The query failed. Check its table and column names, then run it again.",
                 "differs": "Check the dashboard filters and refresh date, then compare again."}.get(kind, "")}
 

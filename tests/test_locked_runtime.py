@@ -114,7 +114,7 @@ class Launcher(unittest.TestCase):
         self.enterContext(mock.patch.object(locked_runtime, 'read_summary', return_value={}))
 
     def test_project_isolated_from_the_working_directory(self, _):
-        script = SCRIPTS / 'translate.py'
+        script = SCRIPTS / 'power_bi_numbers.py'
         args = locked_runtime.command(script, ['request.json'], ['pbix', 'pbix'])
         self.assertEqual(args, ['uv', 'run', '--directory', str(PLUGIN), '--project', str(PLUGIN),
                                 '--frozen', '--isolated', '--no-dev', '--no-build', '--no-config',
@@ -161,7 +161,7 @@ class Launcher(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'bundled'):
             locked_runtime.command(SCRIPTS / 'prepare.py', ['--apply', 'pbix'])
         with self.assertRaisesRegex(ValueError, 'feature'):
-            locked_runtime.command(SCRIPTS / 'translate.py', [], ['--with'])
+            locked_runtime.command(SCRIPTS / 'power_bi_numbers.py', [], ['--with'])
 
     def test_known_uv_failures_are_named_without_their_raw_output(self, _):
         private = 'synthetic-private-detail'

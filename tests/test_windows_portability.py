@@ -1,11 +1,9 @@
 """The scripts run natively on Windows, without WSL: what would break there is found in the source."""
 import ast
 from pathlib import Path
-import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SHIPPED = ('skills/*.py',)
 UNIX_ONLY = {'fcntl', 'pty', 'termios', 'tty', 'resource', 'pwd', 'grp'}
 UNIX_FLAGS = {'O_NOFOLLOW', 'O_NONBLOCK', 'O_DIRECTORY', 'O_NOCTTY'}
 
@@ -27,12 +25,10 @@ def shipped(pattern):
 class WindowsPortabilityTests(unittest.TestCase):
     def test_helper_output_that_must_be_exact_is_read_as_bytes(self):
         # On Windows a text pipe with strict decoding gives None for unreadable output, and no error.
-        tracked = subprocess.check_output(
-            ['git', 'ls-files', '-z', '--', *SHIPPED],
-            cwd=ROOT, encoding='utf-8').split('\0')
         found = []
-        for path in filter(None, tracked):
-            for node in ast.walk(ast.parse((ROOT / path).read_text(encoding='utf-8'), filename=path)):
+        for file in shipped('*.py'):
+            path = file.relative_to(ROOT).as_posix()
+            for node in ast.walk(ast.parse(file.read_text(encoding='utf-8'), filename=path)):
                 if isinstance(node, ast.Call) and ast.unparse(node.func).startswith('subprocess.'):
                     given = {k.arg: ast.unparse(k.value) for k in node.keywords}
                     text = given.keys() & {'encoding', 'text', 'universal_newlines'}
@@ -40,7 +36,7 @@ class WindowsPortabilityTests(unittest.TestCase):
                         found.append(f'{path}:{node.lineno}')
         self.assertEqual(found, [])
 
-    def test_tracked_text_io_names_its_encoding(self):
+    def test_shipped_text_io_names_its_encoding(self):
         engine = 'src'
         allowed = {
             (f'{engine}/metrics_agent/plugs/readers/pbit.py',
@@ -58,12 +54,10 @@ class WindowsPortabilityTests(unittest.TestCase):
             (f'{engine}/metrics_agent/plugs/readers/mquery_steps.py',
              'self.open'): '_Writer opens a SQL query layer',
         }
-        tracked = subprocess.check_output(
-            ['git', 'ls-files', '-z', '--', *SHIPPED],
-            cwd=ROOT, encoding='utf-8').split('\0')
         problems = []
-        for path in filter(None, tracked):
-            tree = ast.parse((ROOT / path).read_text(encoding='utf-8'), filename=path)
+        for file in shipped('*.py'):
+            path = file.relative_to(ROOT).as_posix()
+            tree = ast.parse(file.read_text(encoding='utf-8'), filename=path)
             for call in ast.walk(tree):
                 if not isinstance(call, ast.Call):
                     continue

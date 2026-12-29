@@ -2,12 +2,14 @@
 import http.client
 import json
 import re
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from test_migrate import Case, shop
 import migrate
+import page_server
 
 
 def content(html):
@@ -72,7 +74,24 @@ class PageTest(Case):
         self.place()
         self.place({**shop(), 'dashboard': 'Second'}, 'second')
         self.bad('page')
-        first = self.good('page', '--dashboard', 'shop')['url']
+        start = subprocess.Popen
+
+        def stop(child):
+            (self.state / '.page-address').unlink(missing_ok=True)
+            try:
+                child.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+
+        def track(*args, **kwargs):
+            child = start(*args, **kwargs)
+            self.addCleanup(stop, child)
+            return child
+
+        options = migrate.parse(['page', '--dashboard', 'shop'])
+        with patch.object(page_server.subprocess, 'Popen', side_effect=track):
+            first = options.run(self.project, options)['url']
         second = self.good('page', '--dashboard', 'second')['url']
         self.assertEqual(urlsplit(first).port, urlsplit(second).port)
         self.assertTrue(first == self.good('page', '--dashboard', 'shop')['url'])
@@ -144,6 +163,20 @@ class PageTest(Case):
         display = "".join(token for token, _ in rows[-1]["sql_display"])
         self.assertGreater(len(display.splitlines()), 12)
         self.assertEqual(8, display.count("' FROM here'"))
+
+    def test_saved_page_shows_the_engines_refusal_once(self):
+        refusals = [
+            "Sales is loaded in several parts and only one could be read.",
+            "This formula needs a true/false value inside the query, and SQL Server has no true/false value.",
+            "The model does not say whether Calendar is marked as a date table on Date.",
+        ]
+        report = shop()
+        report['numbers'] = [dict(report['numbers'][4], id=f'n{index}', why=reason)
+                             for index, reason in enumerate(refusals, 1)]
+        report['tiles'] = []
+        self.place(report)
+        rows = content(Path(self.good('page', '--file')['file']).read_text(encoding='utf-8'))['numbers']
+        self.assertEqual([(reason, '') for reason in refusals], [(row['help'], row['why']) for row in rows])
 
     def test_export_reads_and_writes_only_the_project_dashboard(self):
         self.place()

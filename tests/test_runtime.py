@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -42,12 +41,12 @@ class Reading(Case):
         self.assertEqual(seen['connectors'], ['files', 'local-files', 'powerbi-fabric', 'tableau-cloud'])
         self.assertEqual(seen['more'], [])
 
-    def test_the_engine_has_every_step_that_the_plugin_runs(self):
-        steps = set(re.findall(r'step\("(\w+)"', (SCRIPTS / 'translate.py').read_text(encoding='utf-8')))
-        self.assertGreater(len(steps), 4)
-        done = run_probe('import sys\nfrom importlib.util import find_spec\nprint([name for name in sys.argv[1:] if not find_spec("metrics_agent.stages." + name)])',
-                         *sorted(steps), text=True)
-        self.assertEqual((done.returncode, done.stdout.strip()), (0, '[]'), done.stderr)
+    def test_the_locked_reader_uses_the_engines_dashboard_entry_point(self):
+        program = "import json, sys; print(json.dumps({'ok': True, 'read': sys.argv[1:]}))"
+        with mock.patch.object(runtime.locked_runtime, 'check_ready', return_value=None), \
+                mock.patch.object(runtime.locked_runtime, '_command', return_value=[sys.executable, '-c', program]):
+            command = runtime.translate({'tool': 'tableau', 'path': 'report.twb'}, self.folder)
+        self.assertEqual(command[-3:], ['-m', 'metrics_agent.dashboard', str(self.folder / 'request.json')])
 
     def test_reading_leaves_nothing_in_the_plugin_or_the_temporary_folder(self):
         files = lambda: {path: path.stat().st_mtime_ns for path in (ROOT / 'skills').rglob('*')}

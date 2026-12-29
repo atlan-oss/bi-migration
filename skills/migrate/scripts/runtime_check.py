@@ -7,10 +7,7 @@ import json
 import platform
 import sys
 
-IMPORTS = {
-    "core": ("jsonschema", "yaml", "sqlglot", "metrics_agent"),
-    "pbix": ("pbixray",),
-}
+from package_words import IMPORTS
 
 
 def main(features, *, verify=False):
@@ -18,14 +15,15 @@ def main(features, *, verify=False):
         try:
             for module in IMPORTS[feature]:
                 # Verify imports once at setup and on explicit status checks. A normal
-                # preflight need not load pandas.
-                if verify:
+                # preflight need not load pandas or start a second warehouse driver.
+                # PostgreSQL also depends on the host's libpq, which can change independently.
+                if verify or feature == "postgres":
                     importlib.import_module(module)
                 elif importlib.util.find_spec(module.partition(".")[0]) is None:
                     raise ImportError
-        except Exception:
+        except Exception as exc:
             # uv reports package resolution errors separately. Never print an import traceback.
-            print(feature)
+            print("libpq" if feature == "postgres" and "libpq" in str(exc).lower() else feature)
             return 1
     print(json.dumps({"python": platform.python_version(), "platform": sys.platform,
                       "machine": platform.machine()}))

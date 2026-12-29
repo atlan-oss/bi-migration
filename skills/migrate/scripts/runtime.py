@@ -34,8 +34,8 @@ def can_sign_in(request):
                       f"and that isn't supported here. Start the app without {name} to sign in in the browser, or give me the report's file.")
 
 
-def start(script, request, folder, aloud=False):
-    """Run a script of this plugin with its packages, offline. A sign-in says what the person has to do while it waits, on standard error."""
+def start(request, folder, *, script=None, aloud=False):
+    """Run with the locked packages. A sign-in says what the person has to do while it waits, on standard error."""
     can_sign_in(request)
     groups = groups_for(request)
     missing = locked_runtime.check_ready(groups)
@@ -43,7 +43,9 @@ def start(script, request, folder, aloud=False):
         raise Problem(f"The packages that read dashboards aren't on this computer yet. {missing}", prepare=groups or ["core"])
     given = folder / "request.json"
     given.write_text(json.dumps({**request, "folder": str(folder)}), encoding="utf-8")
-    done = subprocess.run(locked_runtime.command(HERE / script, [given], groups), env=locked_runtime.environment(["powerbi", "tableau"]),
+    command = (locked_runtime.command(HERE / script, [given], groups) if script else
+               [*locked_runtime._command(groups), "python", "-P", "-m", "metrics_agent.dashboard", str(given)])
+    done = subprocess.run(command, env=locked_runtime.environment(["powerbi", "tableau"]),
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=None if aloud else subprocess.PIPE, encoding="utf-8", errors="replace")
     try:
         reply = json.loads(done.stdout.strip().splitlines()[-1])
@@ -55,13 +57,9 @@ def start(script, request, folder, aloud=False):
 
 
 def translate(request, folder):
-    return start("translate.py", request, folder, aloud="link" in request)["read"]
+    return start(request, folder, aloud="link" in request)["read"]
 
 
 def ask_power_bi(link, queries, folder):
     """What Power BI answers to each query: its rows, or why it refused."""
-    return start("power_bi_numbers.py", {"link": link, "queries": queries}, folder, aloud=True)["answers"]
-
-
-if __name__ == "__main__":
-    sys.exit("This file is used by migrate.py.")
+    return start({"link": link, "queries": queries}, folder, script="power_bi_numbers.py", aloud=True)["answers"]

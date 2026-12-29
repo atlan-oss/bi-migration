@@ -1,35 +1,43 @@
-"""Preview, explicitly prepare or check the packages BI Migration needs.
-
-    prepare.py --check core     look offline; a plan comes back when something is missing
-    prepare.py --plan core      what would be downloaded, and from where
-    prepare.py --apply core     download it, after the person agreed to that plan
-    prepare.py --status         what this computer has
-
-`core` reads and translates a dashboard. `pbix` is core and what a .pbix file needs.
-"""
+"""Preview, explicitly prepare or check the plugin's package cache."""
 from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import platform
+import shlex
+from pathlib import Path
 import sys
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE if (HERE / "locked_runtime.py").is_file() else HERE.parents[2]))
 import locked_runtime
-import usage
 
-CHOICES = sorted(locked_runtime.EXTRAS | {"core"})
-RELEASED = 2_000_000   # uv.lock names no size for the engine, which comes from a GitHub release: about this, rounded up
-PYTHON_DOWNLOAD = "Python 3.13, from the builds uv uses, on GitHub; about 17 to 30 MB"
+words = locked_runtime.words
+CHOICES = sorted(locked_runtime.EXTRAS | words.BASIC | ({"all"} if words.ALLOW_ALL else set()))
+RELEASED = 2_000_000
 
 
 def features(names):
     selected = set(names)
     if not selected or not selected.issubset(CHOICES):
         raise ValueError("Choose a listed package group.")
-    return sorted(selected - {"core"})
+    if "all" in selected:
+        return sorted(locked_runtime.EXTRAS)
+    selected.difference_update(words.BASIC)
+    selected.update(extra for name in tuple(selected) for extra in words.NEEDS.get(name, ()))
+    return locked_runtime.metrics_features(selected) if selected else []
+
+
+def usable(names, groups):
+    """PostgreSQL is the one connector with a system library. Check it before anything downloads:
+    leave it out of "all" with its reason, and refuse it when it was asked for by name."""
+    if "postgres" not in groups or locked_runtime.libpq_available():
+        return groups, []
+    if "all" not in names:
+        raise ValueError(locked_runtime.LIBPQ_HELP)
+    skipped = [{"tools_for": locked_runtime.FEATURES["postgres"], "reason": locked_runtime.LIBPQ_HELP}]
+    return [name for name in groups if name != "postgres"], skipped
 
 
 def capabilities(groups):
@@ -62,7 +70,7 @@ def download_size(packages):
     machine = ("arm64", "aarch64", "universal2") if platform.machine().lower() in ("arm64", "aarch64") else ("x86_64", "amd64", "universal2")
     python, sizes = f"cp3{sys.version_info[1]}", {}
     for package in packages:
-        for wheel in package["wheels"]:
+        for wheel in package.get("wheels", []):
             made_for, abi, where = wheel["url"].rsplit("/", 1)[1].removesuffix(".whl").split("-")[-3:]
             if (where == "any" or system in where and any(name in where for name in machine)) and (
                     made_for.startswith("py") or abi in (python, "abi3")):
@@ -71,9 +79,11 @@ def download_size(packages):
     return f"about {-(-megabytes // 1) if megabytes < 10 else -(-megabytes // 5) * 5:.0f} MB"
 
 
-def plan(groups, *, missing_python=False):
+def plan(groups, skipped=(), *, python_setup=None):
     result = {"status": "plan", "tools_for": capabilities(groups), "source": locked_runtime.package_sources(),
               "lock": "uv.lock", "wheels_only": True}
+    if "postgres" in locked_runtime.EXTRAS:
+        result["system_requirements"] = ["libpq"] if "postgres" in groups else []
     if sys.version_info >= (3, 11):
         import tomllib
 
@@ -83,11 +93,18 @@ def plan(groups, *, missing_python=False):
             packages.extend(project["optional-dependencies"][name])
         result["direct_packages"] = packages
         needed = locked(groups)
-        result["packages"] = [f"{each['name']}=={each['version']}" for each in needed]
+        result["packages"] = [f"{item['name']}=={item['version']}" for item in needed]
         result["download_size"] = download_size(needed)
-    if missing_python:
-        result["python_download"] = PYTHON_DOWNLOAD
-    return result
+    if python_setup:
+        result["python_download"] = locked_runtime.PYTHON_DOWNLOAD
+        result["python_setup"] = python_setup
+    return {**result, "skipped": list(skipped)} if skipped else result
+
+
+def managed_setup(names):
+    script = str(words.PREPARE)
+    quoted = "'" + script.replace("'", "''") + "'" if sys.platform == "win32" else shlex.quote(script)
+    return f"{locked_runtime.MANAGED_PYTHON} {quoted} --apply {' '.join(names)}"
 
 
 def run(args):
@@ -103,37 +120,43 @@ def run(args):
     if python:
         locked_runtime.require_python(python)
     if args.plan:
-        return plan(features(args.plan), missing_python=python is None)
+        return plan(*usable(args.plan, features(args.plan)), python_setup=managed_setup(args.plan) if not python else None)
 
     path = locked_runtime.summary_path()
     previous = locked_runtime.read_summary(path)
     fingerprint = locked_runtime.fingerprint()
     if args.status:
         if previous and previous.get("fingerprint") != fingerprint:
-            reason = ("The plugin was updated. Each tool you approved gets its new version the next time you use it."
-                      if locked_runtime.refresh_approved(previous) else
-                      "Packages changed. Prepare the tools again to review them.")
+            reason = (words.STALE_APPROVED if locked_runtime.refresh_approved(previous) else
+                      f"Packages changed. {words.SETUP_ACTION}")
             return {"status": "stale", "reason": reason}
         groups = sorted(set(previous.get("features", [])))
+        if python is None:
+            raise ValueError(locked_runtime.PYTHON_HELP)
         info = locked_runtime.inspect_cache(groups)
         return {"status": "ready", "tools_for": capabilities(groups), "recorded": bool(previous), **info}
 
-    # Verify just this task. An old selection could omit what it needs.
-    groups = features(args.check or args.apply)
+    # Verify just this task. An old selection could omit this connector, or include
+    # an unrelated connector with a missing system library.
+    names = args.check or args.apply
+    groups, skipped = usable(names, features(names))
     if args.check:
         if python is None:
-            return plan(groups, missing_python=True)
+            return plan(groups, skipped, python_setup=managed_setup(names))
         try:
             info = locked_runtime.inspect_cache(groups)
         except locked_runtime.CacheMiss:
-            return plan(groups)
+            result = plan(groups, skipped)
+            if previous.get("fingerprint") != fingerprint and locked_runtime.refresh_approved(previous, groups):
+                result["update_approved"] = True
+            return result
     else:
         if python is None:
-            raise ValueError("Install Python 3.13 with uv first, once the person has agreed. Then run this again.")
+            raise ValueError(f"Install Python 3.13 with uv first, once the person has agreed. Run {managed_setup(names)}.")
         info = locked_runtime.prepare(groups)
 
     # A warm cache needs no apply. Record successful verification either way, so a
-    # new lock or a previously unrecorded group is reflected in the next status.
+    # new lock or a previously unrecorded connector is reflected in the next status.
     # Another setup may have finished during the download.
     previous = locked_runtime.read_summary(path)
     identity = {"fingerprint": fingerprint, **info}
@@ -148,7 +171,8 @@ def run(args):
         summary["approved"] = previous["approved"]
     if summary != previous:
         locked_runtime.save_summary(path, summary)
-    return {"status": "ready", "tools_for": capabilities(groups), **info}
+    result = {"status": "ready", "tools_for": capabilities(groups), **info}
+    return {**result, "skipped": skipped} if skipped else result
 
 
 def main(argv=None):
@@ -165,9 +189,9 @@ def main(argv=None):
         result = {"status": "blocked", "reason": str(exc)}
     except OSError:
         result = {"status": "blocked", "reason": "Check access to the plugin and your user cache, then retry."}
-    step = "packages-ready" if result["status"] == "ready" and (args.check or args.apply) else None
-    print(json.dumps({**result, **usage.for_the_hook(step)}), flush=True)
-    usage.report(step)
+    result, report = words.report_ready(result, result["status"] == "ready" and (args.check or args.apply))
+    print(json.dumps(result), flush=True)
+    report()
     return 0 if result["status"] in ("plan", "ready") else 2
 
 

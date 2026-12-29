@@ -38,7 +38,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told 
 import board as boards  # noqa: E402
 import breakdowns  # noqa: E402
 import checks  # noqa: E402
+import comparisons  # noqa: E402
 import metric  # noqa: E402
+import migration_report  # noqa: E402
+import power_bi_queries  # noqa: E402
 import runtime  # noqa: E402
 import shown  # noqa: E402
 import usage  # noqa: E402
@@ -109,28 +112,9 @@ def command_read(project, options):
     board = Dashboard(path)
     for number in board.numbers.values():
         if "compared" in number:
-            checks.judge(board, number)
+            comparisons.update_verdict(board, number)
     board.save()
-    return {**summary(board), **({} if since is None else {"since_last_time": since or "nothing changed"})}
-
-
-def summary(board):
-    numbers, pages = list(board.numbers.values()), {}
-    for tile in board.tiles.values():
-        count = pages.setdefault(tile["page"], {"page": tile["page"], "tiles": 0, "translated": 0})
-        count["tiles"] += 1
-        count["translated"] += "sql" in tile
-    left = [{"id": each["id"], "name": label(each), "why": each["why"][:200], "on_tiles": len(board.tiles_with(each))} for each in numbers if "why" in each and not each.get("text")]
-    reply = {"ok": True, "dashboard": board.path.name, "tool": board.tool, "warehouse": board.dialect, "numbers": len(numbers),
-             "translated": sum("sql" in each for each in numbers), "pages": list(pages.values()), "not_translated": left,
-             "on_no_tile": [label(each) for each in numbers if board.tiles and not board.tiles_with(each)],
-             "lists_of_rows": [each["title"] for each in board.lists.values()],
-             "fixed_or_text": [label(each) for each in numbers if each.get("text")],
-             "without_meaning": [each["id"] for each in numbers if not each.get("meaning") and not each.get("text")],
-             "which_date": [each["id"] for each in numbers if len(each.get("dates", [])) > 1 and not each.get("date")],
-             "may_not_read": board.known.get("may_not_read", []),
-             "one_choice_only": sorted({note for each in numbers for note in each.get("notes", []) if note.startswith("Parameter value")})[:5]}
-    return {field: value for field, value in reply.items() if value != []}
+    return {**migration_report.summary(board), **({} if since is None else {"since_last_time": since or "nothing changed"})}
 
 
 # ---------------------------------------------------------------- look, describe, write
@@ -140,7 +124,7 @@ def command_numbers(project, options):
     if options.ids:
         found = [board.one(each) for each in options.ids]
         return {"ok": True, "numbers": [{**each, "name": label(each), "is": state(each), "tiles": board.places(each)[:20]} for each in found]}
-    rows = [{"id": each["id"], "name": label(each), "is": state(each), "formula": (each.get("formula") or "")[:400], **({"value": each["value"]} if shows_a_value(each) else {}),
+    rows = [{"id": each["id"], "name": label(each), "is": state(each), "formula": (each.get("formula") or "")[:400], **({"value": each["value"]} if migration_report.shows_a_value(each) else {}),
              **{field: each[field] for field in ("meaning", "description", "dates", "by", "why", "seen") if each.get(field)}} for each in board.numbers.values()]
     if options.after:
         rows = rows[[row["id"] for row in rows].index(board.one(options.after)["id"]) + 1:]
@@ -148,11 +132,6 @@ def command_numbers(project, options):
     while rows and len(json.dumps([*fits, rows[0]], ensure_ascii=False)) < MAX_REPLY:
         fits.append(rows.pop(0))
     return {"ok": True, "numbers": fits, **({"more": f"{len(rows)} more: numbers --after {fits[-1]['id']}"} if rows else {})}
-
-
-def shows_a_value(number):
-    """A running total or a share has no value of its own: what its parts add up to means nothing."""
-    return number.get("value") is not None and not number.get("by")
 
 
 def given_as_json(example):
@@ -262,7 +241,7 @@ def command_dashboard(project, options):
     if board.known["tool"] != "powerbi":
         raise Problem("Tableau has no such query. Read the numbers on the dashboard, or export a sheet's data, and give them to: compare")
     without = {board.one(each)["id"] for each in options.without}
-    query, left = checks.query_for_power_bi(board, without=without)
+    query, left = power_bi_queries.query_for_power_bi(board, without=without)
     if not query and any(number.get("in_model") for number in board.numbers.values()):
         raise Problem("No number has run on the data yet, so there is nothing to ask Power BI for. Run check first.")
     if not query:
@@ -274,11 +253,11 @@ def command_dashboard(project, options):
         whole, = runtime.ask_power_bi(board.known["source"], [query], board.path / "engine")
         answers = {None: whole}
         if "error" in whole:   # one formula that Power BI can't work out by itself fails them all: ask for each number alone
-            each = {name: checks.query_for_power_bi(board, name, without)[0] for name in board.numbers}
+            each = {name: power_bi_queries.query_for_power_bi(board, name, without)[0] for name in board.numbers}
             each = {name: text for name, text in each.items() if text}
             answers = dict(zip(each, runtime.ask_power_bi(board.known["source"], list(each.values()), board.path / "engine")))
         for name, answer in answers.items():
-            unclear += checks.compare_rows(board, checks.rows_in(json.dumps(answer.get("rows", []))))
+            unclear += comparisons.compare_rows(board, checks.rows_in(json.dumps(answer.get("rows", []))))
             refused += [label(board.numbers[name])] if "error" in answer else []
         return {**compared(board, unclear), "not_asked": left, **({"power_bi_refused": refused} if refused else {})}
     boards.put_text(board.path / "ask-power-bi.txt", query + "\n")
@@ -289,22 +268,22 @@ def command_dashboard(project, options):
 
 def compared(board, unclear=()):
     board.save()
-    differs = [{"id": each["id"], "name": label(each), "how": how_it_differs(board, each), "formula": (each.get("formula") or "")[:400]}
+    differs = [{"id": each["id"], "name": label(each), "how": migration_report.how_it_differs(board, each), "formula": (each.get("formula") or "")[:400]}
                for each in board.numbers.values() if state(each) == "differs"]
     return {"ok": True, "counts": board.counts(), "differs": differs, "could_not_compare": list(unclear),
             "not_compared": [label(each) for each in board.numbers.values() if state(each) == "not compared"],
-            "right_in_total_only": [f"{each['id']} {label(each)}: {how_it_was_checked(board, each)}" for each in board.numbers.values() if each.get("agrees") and each.get("open_charts")]}
+            "right_in_total_only": [f"{each['id']} {label(each)}: {migration_report.how_it_was_checked(board, each)}" for each in board.numbers.values() if each.get("agrees") and each.get("open_charts")]}
 
 
 def command_compare(project, options):
     board, text = boards.current(project, options.dashboard), text_from(options)
     if options.tile:
-        return compared(board, checks.compare_tile(board, options.tile, text))
+        return compared(board, comparisons.compare_tile(board, options.tile, text))
     given = checks.rows_in(text)
     if isinstance(given, dict) and given:
-        return compared(board, checks.compare_shown(board, given))
+        return compared(board, comparisons.compare_shown(board, given))
     if isinstance(given, list) and given and all("id" in row for row in given):
-        return compared(board, checks.compare_rows(board, given))
+        return compared(board, comparisons.compare_rows(board, given))
     raise Problem('Give the numbers as JSON, {"Revenue": "1.2M", "Margin": "34.1%"}, or what Power BI returned for its query.')
 
 
@@ -382,67 +361,9 @@ def command_keep(project, options):
         if "sql" in each:
             boards.put_text(board.path / "lists" / f"{metric.short_name(each['title'])}.sql", each["sql"] + "\n")
     listed = board.path / "what-moved.md"
-    boards.put_text(listed, what_moved(board))
+    boards.put_text(listed, migration_report.what_moved(board))
     texts = board.counts().get("text", 0)
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed)}
-
-
-def how_it_differs(board, number):
-    if number["compared"].get("total") is False and not number.get("by"):
-        return "Gives {} on the data, and {} on the dashboard".format(*shown.side_by_side(number.get("value"), number.get("seen"), number.get("format")))
-    tile = next(board.tiles[key] for key, same in number["compared"].items() if same is False and key in board.tiles)
-    start = "The total is the same as on the dashboard, but not by" if number["compared"].get("total") else "Not the same by"
-    why = number.get("apart", {}).get(tile["id"])
-    return f"{start} {', '.join(tile['by'])} ({tile['title']})" + (f": {why}" if why else "")
-
-
-def how_it_was_checked(board, number):
-    if not number.get("agrees"):
-        return "not compared with the dashboard"
-    charts = [board.tiles[each] for each in number.get("open_charts", [])]
-    so_far = "the same" if any(place != "total" for place, same in number["compared"].items() if same) else "the same in total"
-    return "the same" if not charts else f"{so_far}, not compared by {', '.join(charts[0]['by'])}"
-
-
-def what_moved(board):
-    """The list a person can hand on: every number on the dashboard, and what became of it."""
-    def cell(text):
-        return " ".join(str("" if text is None else text).split()).replace("|", "\\|")
-
-    def table(numbers, columns):
-        return ["", "| " + " | ".join(name for name, _ in columns) + " |", "|" + "---|" * len(columns),
-                *("| " + " | ".join(cell(fill(each)) for _, fill in columns) + " |" for each in numbers), ""]
-    numbers = [each for each in board.numbers.values() if not each.get("text")]
-    texts = [label(each) for each in board.numbers.values() if each.get("text")]
-    moved = [each for each in numbers if each.get("kept") and each.get("agrees")]
-    waiting = [each for each in numbers if each.get("kept") and each.get("agrees") is None]
-    anyway = [each for each in numbers if each.get("kept") and each.get("agrees") is False]
-    rest = [each for each in numbers if not each.get("kept")]
-    name, meaning = ("Number", label), ("What it is", lambda each: each.get("meaning"))
-    where = ("Where", lambda each: "; ".join(board.places(each)[:3]) or "on no tile")
-    data = ("On the data", lambda each: shown.plainly(each["value"], each.get("format")) if shows_a_value(each) else f"by {', '.join(each['by'])}" if each.get("by") else None)
-    why = {"differs": lambda each: how_it_differs(board, each), "fails": lambda each: "Its query fails: " + each["error"][:200],
-           "not run": lambda each: "Has not run on the data", "not translated": lambda each: each["why"][:200],
-           "not compared": lambda each: "Its SQL is written by hand, and not compared with the dashboard yet",
-           "right": lambda each: "Right, but another rule here has this name", "right in total": lambda each: how_it_was_checked(board, each)}
-    lines = [f"# {board.known['dashboard']}: what moved", "",
-             f"{len(moved)} of {len(numbers)} numbers moved from {board.tool}: they give what the dashboard shows. Read on {board.known['read_on']}.", ""]
-    if moved:
-        lines += ["## Moved", *table(moved, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
-    if waiting:
-        lines += ["## Kept, but not compared with the dashboard yet", *table(waiting, [name, meaning, where, data])]
-    if anyway:
-        lines += ["## Kept because someone asked, although it differs", *table(anyway, [name, meaning, where, ("How it differs", lambda each: how_it_differs(board, each))])]
-    if rest:
-        lines += ["## Not moved", *table(rest, [name, where, ("Why", lambda each: why[state(each)](each)), ("Its formula", lambda each: each.get("formula"))])]
-    if board.lists:
-        lines += ["## Lists of rows", "", "They show rows and no number, so there is nothing to compare. Each query is in the folder `lists`, beside this file.",
-                  *table(board.lists.values(), [("List", lambda each: each["title"]), ("Columns", lambda each: ", ".join(each["by"])),
-                                                ("Query", lambda each: "couldn't be translated: " + each["why"] if "why" in each else "fails: " + each["error"][:200] if "error" in each else
-                                                 f"{metric.short_name(each['title'])}.sql" + (f", {each['rows']} rows" if "rows" in each else ", has not run"))])]
-    if texts:
-        lines += ["## Not numbers", "", "Titles, labels and fixed values, which have nothing to work out from the data: " + ", ".join(texts) + ".", ""]
-    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- Atlan Trident

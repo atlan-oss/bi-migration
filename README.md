@@ -112,7 +112,7 @@ If a tool asks for a branch, choose `stable`: it holds the released version. `ma
 **What you need:** an AI tool that can run commands on your computer, Python 3.9 or later, and
 [uv](https://docs.astral.sh/uv/getting-started/installation/), which runs the packages that read a dashboard on Python 3.11, 3.12
 or 3.13. The first time, it says which packages those are and asks before it downloads them: 9 small ones, 4 to 5 MB, or 30 to
-45 MB for a `.pbix` file.
+45 MB for a `.pbix` file. When none of these Pythons is there, uv can get Python 3.13 from GitHub (about 17 to 30 MB), after you agree.
 
 ## Try it
 

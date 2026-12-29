@@ -329,7 +329,7 @@ class Update(unittest.TestCase):
         self.setup("--apply", "pbix")
         self.update()
         with contextlib.redirect_stderr(io.StringIO()):
-            argv = runtime.command(SCRIPTS / "translate.py", ["request.json"], ["pbix"])
+            argv = runtime.command(SCRIPTS / "power_bi_numbers.py", ["request.json"], ["pbix"])
         self.assertEqual(self.downloads(), [["core", "pbix"]])
         self.assertIn("--offline", argv)
 
@@ -389,7 +389,7 @@ class Update(unittest.TestCase):
         self.assertIn("locked hash", self.launch("pbix")[0])
         with mock.patch.object(runtime, "_refresh_tried", set()), contextlib.redirect_stderr(io.StringIO()), \
                 self.assertRaisesRegex(ValueError, "locked hash"):
-            runtime.command(SCRIPTS / "translate.py", ["request.json"], ["pbix"])
+            runtime.command(SCRIPTS / "power_bi_numbers.py", ["request.json"], ["pbix"])
 
     def test_a_damaged_or_older_record_approves_nothing(self):
         good = {"features": ["pbix"], "fingerprint": "first",
