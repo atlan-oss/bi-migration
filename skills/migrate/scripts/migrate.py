@@ -174,11 +174,11 @@ def given_as_json(example):
 def command_describe(project, options):
     board = boards.current(project, options.dashboard)
     given = given_as_json('{"n1": {"name": "Net revenue", "meaning": "...", "other_names": ["net sales"], "unit": "EUR"}}')
-    kinds = {"name": str, "meaning": str, "other_names": list, "unit": str, "date": str, "text": bool}
+    kinds = {"name": str, "meaning": str, "other_names": list, "unit": str, "date": str, "text": bool, "note": str}
     for name, about in given.items():
         number = board.one(name)
         if not isinstance(about, dict) or any(type(value) is not kinds.get(field) or not value for field, value in about.items()):
-            raise Problem(f"{name}: give name, meaning, unit and date as text, other_names as a list, and text as true for what isn't a number.")
+            raise Problem(f"{name}: give name, meaning, unit, date and note as text, other_names as a list, and text as true for what isn't a number.")
         if about.get("date") and about["date"] not in number.get("dates", []):
             raise Problem(f"{name}: its date is one of these.", dates=number.get("dates", []))
         number.update({"called" if field == "name" else field: value for field, value in about.items()})
@@ -452,7 +452,7 @@ def command_keep(project, options):
     if to_share and not offered_lately(project / STATE, by_name.values()):
         reply["offer_to_share"] = True
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed),
-            "next": "Step 7 of the migrate skill: check for the offer, then answer."}
+            "next": "Step 8 of the migrate skill: check for the offer, then answer."}
 
 
 # ---------------------------------------------------------------- Atlan Trident
@@ -600,6 +600,42 @@ def command_shared(project, options):
     return {"ok": True, "shared": list(given)}
 
 
+def command_rebuild(project, options):
+    """The page that stands in for the dashboard, written into the project. The reply counts and names, and holds none of the data."""
+    import drawn
+    import rebuild
+    board = boards.current(project, options.dashboard)
+    if not any("value" in number for number in board.numbers.values()):
+        raise Problem("No number has run on the data yet. Run check first.")
+    database = Path(options.database).expanduser().resolve() if options.database else None
+    if database and options.command_line:
+        raise Problem("Give either --database or --with.")
+    given = None
+    if options.file:
+        given = json.loads(text_from(options))
+        given = {name: checks.rows_in(json.dumps(rows)) for name, rows in given.items()}
+    if not (database or options.command_line or given is not None):
+        run, given = rebuild.to_run(board), {}
+        if run:
+            return {"ok": True, "run": run, "next": "Run each query as it is, and save what they returned as one JSON file, {id: rows}. Then: rebuild FILE"}
+    made, missing = rebuild.spec(board, rebuild.parts_of(board, database=database, command=options.command_line, given=given))
+    words = [{"id": number["id"], "title": tile["title"], "says": tile["subtitle"], "counts": number["meaning"]}
+             for tile in board.tiles.values() if tile.get("subtitle") for number in (board.numbers[name] for name in tile["numbers"])
+             if number.get("meaning") and not number.get("note")]
+    file = project / f"{board.path.name}-dashboard.html"
+    if file.is_symlink() or file.exists() and board.known.get("rebuilt") != file.name:
+        raise Problem(f"{file.name} is in this folder already and isn't from here. Move or rename it, then run this again.")
+    boards.put_text(file, drawn.page(made))
+    board.known["rebuilt"] = file.name
+    board.save()
+    tiles, charts = ([each for page in made["pages"] for each in page[kind]] for kind in ("tiles", "charts"))
+    empty = [each["title"] for each in charts if not each["parts"]]
+    return {"ok": True, "file": str(file), "tiles": len(tiles), "charts": len(charts), "left_out": missing,
+            **({"charts_without_data": empty} if empty else {}), **({"words_to_check": words} if words else {}),
+            "still_to_compare": sum(each["status"].startswith("Not compared") for each in (*tiles, *charts)),
+            "next": "Link the file. After comparing more, or changing a note, run rebuild again: it writes the same file."}
+
+
 def command_list(project, options):
     rows = []
     for path in boards.dashboards(project).values():
@@ -646,6 +682,7 @@ def parse(arguments):
     add("mention-trident", command_sharing)
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
     add("shared", command_shared, (("workspace",), {}))
+    add("rebuild", command_rebuild, file, (("--database",), {}), (("--with",), {"dest": "command_line"}))
     add("list", command_list)
     return parser.parse_args(arguments)
 

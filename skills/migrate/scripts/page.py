@@ -197,6 +197,12 @@ def finished_steps(board, numbers, rules, counts):
     return done
 
 
+def name_of(board):
+    """What people call the dashboard. A Tableau file's name is often its page's name in another spelling."""
+    name = board.known.get("dashboard") or Path(board.known["source"]).name
+    return next((tile["page"] for tile in board.tiles.values() if re.sub(r"[^a-z0-9]+", "-", tile["page"].lower()).strip("-") == name), name)
+
+
 def snapshot(board):
     numbers = [n for n in board.numbers.values() if not n.get("text")]
     definitions = boards.load(board.path.parents[1] / "definitions.json", {"definitions": []})
@@ -208,12 +214,7 @@ def snapshot(board):
     parsed, counts = {}, board.counts()
     rows = [number_row(board, n, rules.get(n.get("kept"), {}), parsed) for n in numbers]
     rows.sort(key=lambda row: ORDER[row["verdict"]])
-    name = board.known.get("dashboard") or Path(board.known["source"]).name
-    for tile in board.tiles.values():
-        if re.sub(r"[^a-z0-9]+", "-", tile["page"].lower()).strip("-") == name:
-            name = tile["page"]
-            break
-    return {"name": name, "tool": board.tool, "step": board.known.get("step", step),
+    return {"name": name_of(board), "tool": board.tool, "step": board.known.get("step", step),
             "done": finished_steps(board, numbers, rules, counts), "comparison_scope": comparison_scope(counts), "numbers": rows,
             "chart_comparison": CHART_COMPARISON if any(tile["by"] for tile in board.tiles.values()) else "",
             "lists": [{k: row[k] for k in ("page", "title", "by", "rows", "why", "error") if k in row} for row in board.lists.values()]}

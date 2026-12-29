@@ -1,0 +1,110 @@
+"""What goes into the page that stands in for the dashboard: its tiles and charts, each as the dashboard has it."""
+import json
+from pathlib import Path
+
+from test_migrate import Case, number, shop, tile
+import board as boards
+import rebuild
+
+
+class RebuildTest(Case):
+    def chart(self, visual=None, by='region', kind='string', rows=(('North', 150), ('South', -20), ('East', 60)), sql=None):
+        dashboard = {**shop(), 'numbers': [number('n1', 'SELECT SUM(t.amount) AS v FROM shop.orders t', format='£#,##0')]}
+        dashboard['tables'][0]['columns'] = {by: kind}
+        dashboard['tiles'] = [{'id': 't1', 'page': 'Overview', 'title': 'Revenue', 'by': [], 'numbers': ['n1'], 'visual': 'card', 'subtitle': 'All money we took'},
+                              {**tile('t2', 'n1', by, sql or f'SELECT t.{by}, SUM(t.amount) AS v FROM shop.orders t GROUP BY t.{by}'), **({'visual': visual} if visual else {})}]
+        self.place(dashboard)
+        values = ', '.join(f"('{name}', {value})" for name, value in rows)
+        return self.database(f'DROP TABLE IF EXISTS orders; CREATE TABLE orders ({by} TEXT, amount REAL); INSERT INTO orders VALUES {values};')
+
+    def spec(self, database):
+        self.good('check', '--database', database)
+        board = boards.Dashboard(self.state / 'dashboards/shop')
+        made, _ = rebuild.spec(board, rebuild.parts_of(board, database=Path(database)))
+        return made['pages'][0]
+
+    def test_each_tile_and_every_part_of_each_chart_in_the_dashboards_own_format(self):
+        page = self.spec(self.chart('clusteredBarChart', rows=(('North', 7646.5), ('South', -20), ('East', 60))))
+        self.assertEqual({'title': 'Revenue', 'text': '£7,687', 'exact': '7,686.5', 'note': 'All money we took', 'status': 'Not compared with Power BI yet'}, page['tiles'][0])
+        chart, = page['charts']
+        self.assertEqual(('n1 by region', 'bar', 'Not compared with Power BI yet'), (chart['title'], chart['kind'], chart['status']))
+        self.assertEqual([('North', 7646.5, '£7,647'), ('East', 60.0, '£60'), ('South', -20.0, '-£20')], [(p['name'], p['value'], p['text']) for p in chart['parts']])
+
+    def test_the_kind_of_chart_is_the_dashboards_own(self):
+        for visual, by, kind, expected in (('clusteredColumnChart', 'region', 'string', 'column'), ('barChart', 'region', 'string', 'bar'), ('lineChart', 'month', 'date', 'line'),
+                                           ('areaChart', 'month', 'date', 'line'), ('Line', 'month', 'date', 'line'), ('Bar', 'month', 'date', 'column'), ('Bar', 'region', 'string', 'bar'),
+                                           ('tableEx', 'region', 'string', 'table'), ('pivotTable', 'region', 'string', 'table'), (None, 'month', 'date', 'line'), (None, 'region', 'string', 'bar')):
+            with self.subTest(visual=visual, by=by):
+                self.assertEqual(expected, rebuild.kind_of(visual, [by], kind))
+        self.assertEqual('table', rebuild.kind_of('clusteredBarChart', ['region', 'year'], None))
+        page = self.spec(self.chart('pieChart'))
+        self.assertEqual(('bar', 'The dashboard shows this as a pie.'), (page['charts'][0]['kind'], page['charts'][0]['note']))
+
+    def test_months_stand_in_their_order(self):
+        page = self.spec(self.chart('lineChart', 'month', 'date', (('2026-03-01', 5), ('2026-01-01', 9), ('2026-02-01', 7))))
+        self.assertEqual(['January 2026', 'February 2026', 'March 2026'], [each['name'] for each in page['charts'][0]['parts']])
+
+        page = self.spec(self.chart('Line', 'order_date', 'date', (('2026-03-01', 5), ('2026-01-01', 9))))   # how Tableau's months arrive
+        self.assertEqual(['January 2026', 'March 2026'], [each['name'] for each in page['charts'][0]['parts']])
+        page = self.spec(self.chart('Line', 'order_date', 'date', (('2026-03-01', 5), ('2026-03-02', 9))))
+        self.assertEqual(['2026-03-01', '2026-03-02'], [each['name'] for each in page['charts'][0]['parts']])
+
+    def test_the_dashboards_own_words_stay_until_someone_corrects_them(self):
+        """A card can say "after the planned end date" while its formula gives a week more. Only a reader notices."""
+        database = self.chart('clusteredBarChart')
+        self.good('describe', send={'n1': {'meaning': 'Money from paid orders only.'}})
+        self.good('check', '--database', database)
+        reply = self.good('rebuild', '--database', database)
+        self.assertEqual([{'id': 'n1', 'title': 'Revenue', 'says': 'All money we took', 'counts': 'Money from paid orders only.'}], reply['words_to_check'])
+        self.good('describe', send={'n1': {'note': 'Paid orders only'}})
+        reply = self.good('rebuild', '--database', database)
+        self.assertNotIn('words_to_check', reply)
+        self.assertIn('Paid orders only', Path(reply['file']).read_text(encoding='utf-8'))
+
+    def test_the_page_lies_in_the_project_and_its_data_is_in_no_reply(self):
+        database = self.chart('clusteredBarChart')
+        self.good('check', '--database', database)
+        mine = self.project / 'shop-dashboard.html'
+        mine.write_text('someone else wrote this', encoding='utf-8')
+        self.assertIn("isn't from here", self.bad('rebuild', '--database', database)['error'])
+        self.assertEqual('someone else wrote this', mine.read_text(encoding='utf-8'))
+        mine.unlink()
+        reply = self.good('rebuild', '--database', database)
+        self.assertEqual((str(mine), 1, 1, 2), (reply['file'], reply['tiles'], reply['charts'], reply['still_to_compare']))
+        self.assertNotIn('North', json.dumps(reply))
+        html = mine.read_text(encoding='utf-8')
+        for text in ('Revenue', 'North', '£150', '-£20', 'Not compared with Power BI yet'):
+            self.assertIn(text, html)
+        self.good('rebuild', '--database', database)   # its own file, again
+
+    def test_text_from_the_data_is_never_part_of_the_page(self):
+        database = self.chart('clusteredBarChart', rows=(('<script>alert(1)</script>', 5), ('B', 3)))
+        self.good('check', '--database', database)
+        self.assertNotIn('<script>alert(1)', Path(self.good('rebuild', '--database', database)['file']).read_text(encoding='utf-8'))
+
+    def test_a_number_that_is_shown_in_full_needs_no_second_form(self):
+        self.assertEqual('', self.spec(self.chart('clusteredBarChart'))['tiles'][0]['exact'])
+
+    def test_it_says_what_was_compared_and_what_the_dashboard_shows(self):
+        database = self.chart('clusteredBarChart')
+        self.good('check', '--database', database)
+        self.good('compare', send=[{'id': 'n1', 'parts': 1, 'total': 190}, {'id': 't2.n1', 'parts': 3, 'total': 190, 'low': -20, 'high': 150, 'low_at': 'South', 'high_at': 'North'}])
+        page = self.spec(database)
+        self.assertEqual(('The same as in Power BI', 'The same as in Power BI in total, lowest and highest'), (page['tiles'][0]['status'], page['charts'][0]['status']))
+        self.good('compare', send={'n1': '£250'})
+        self.assertEqual('Power BI shows £250', self.spec(database)['tiles'][0]['status'])
+
+    def test_what_cannot_be_shown_is_named_and_never_left_out(self):
+        database = self.chart('clusteredBarChart', sql='SELECT t.regio, SUM(t.amount) AS v FROM shop.orders t GROUP BY t.regio')
+        page = self.spec(database)
+        self.assertEqual([], page['charts'][0]['parts'])
+        self.assertIn("couldn't be worked out", page['charts'][0]['status'])
+
+    def test_with_a_connector_the_charts_queries_go_out_and_their_rows_come_back(self):
+        self.good('check', '--database', self.chart('clusteredBarChart'))
+        reply = self.good('rebuild')
+        self.assertEqual(['t2'], [each['id'] for each in reply['run']])
+        self.assertIn('part_0', reply['run'][0]['sql'])
+        back = self.folder / 'rows.json'
+        back.write_text(json.dumps({'t2': [{'ID': 'chart', 'PART_COUNT': 2, 'PART_0': 'North', 'VALUE_0': 150}, {'ID': 'chart', 'PART_COUNT': 2, 'PART_0': 'South', 'VALUE_0': '-20'}]}), encoding='utf-8')
+        self.assertIn('South', Path(self.good('rebuild', back)['file']).read_text(encoding='utf-8'))

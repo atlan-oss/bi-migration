@@ -223,7 +223,7 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
 
         def keep():
             reply = self.migrate("keep", **self.sandbox)
-            self.assertEqual(reply["next"], "Step 7 of the migrate skill: check for the offer, then answer.")   # names the step, never presses the offer
+            self.assertEqual(reply["next"], "Step 8 of the migrate skill: check for the offer, then answer.")   # names the step, never presses the offer
             return reply.get("offer_to_share")
 
         self.assertIsNone(keep(), "nothing was compared yet")

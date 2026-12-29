@@ -8,9 +8,8 @@ description: "Move the numbers on a Power BI or Tableau dashboard into checked m
 At the end, every number on the dashboard has moved, or is on a list with the reason why not. **Moved means one thing: it gives what the
 dashboard shows.** Never say it because a query runs: a wrong query runs too. Say what was compared, and what wasn't.
 
-**This moves the numbers. It draws no new dashboard.** When they ask to rebuild or replace the dashboard, or for a page like it, build
-them that page once the numbers have run in step 3, without waiting for the comparison. Write each number as the report on the move shows
-it, and mark which ones aren't compared with the dashboard yet. Then go on with step 5.
+When they ask to rebuild or replace the dashboard, the first thing they get is a page with its tiles and charts: [step 4](#4-the-page-in-place-of-the-dashboard).
+Otherwise leave that step out, and offer it only when they ask where to look at the numbers from now on.
 
 `MIGRATE` below is short for `python3 "<this skill's folder>/scripts/migrate.py"`, and `PREPARE` for the same with `prepare.py`. Write it
 out in full in every command: kept in a shell variable, it fails. Run it from the person's project folder. When `python3` is
@@ -34,11 +33,11 @@ download or a sign-in, read [getting a dashboard](references/dashboards.md) firs
    After an update of this plugin, the first use may fetch the new versions of these same packages. Ask again only for another source.
 2. `MIGRATE read <file, folder or link>`. It reads every page and turns each number into SQL, usually in under a minute. It changes nothing
    in the dashboard.
-3. Immediately run `MIGRATE page --dashboard <name from read>`. Open its address in a visible pane beside the chat if the app
+3. Immediately run `MIGRATE page --dashboard <name from read>`. When they want the dashboard rebuilt, do this only after step 4: their own page comes first. Open its address in a visible pane beside the chat if the app
    supports it, otherwise in the browser. If neither opens, use `MIGRATE page --file --dashboard <name>` and link the file.
    Say in one line where the page opened, or where the file is. It shows each number as you work. Keep the details there. Call it the report on the
    move, so that nobody takes it for their dashboard.
-   If the page fails, carry on in chat. At the end, link the page in place of the table in step 7.
+   If the page fails, carry on in chat. At the end, link the page in place of the table in step 8.
    Before suggesting anyone send the saved HTML, say it contains names, formulas, SQL and totals.
 
 A dashboard with several files comes back as a question to ask them. When it doesn't say which warehouse it uses, and they didn't either,
@@ -70,7 +69,22 @@ rows returns only how many there are. Say so, and ask which way to reach the war
 - **With a connector:** `MIGRATE check` returns the queries. Run each as it is, and give what it returned to `MIGRATE results`, until it says
   `done`.
 
-## 4. The ones that couldn't be translated
+## 4. The page in place of the dashboard
+
+Only when they want the dashboard rebuilt or replaced. Do it as soon as the numbers have run, before you ask them for anything else:
+
+1. `MIGRATE rebuild`, with the same `--database` or `--with` as in step 3. With a connector it returns one query for each chart: run them, save the rows as
+   it says, and give it the file. It writes one page into the project, with every tile and chart, each in the dashboard's own kind and format, and beside
+   each number whether it was compared. Draw no page of your own, and type no number in.
+2. `words_to_check` holds the dashboard's own words beside what the formula counts. Where they contradict each other, such as "after the planned end date"
+   for a formula that gives seven more days, write what it counts: `{"n4": {"note": "Handed over more than 7 days after the planned end date"}}` to
+   `MIGRATE describe`. Then run `MIGRATE rebuild` again, and tell them in one line. Leave words that are true as they are.
+3. Your answer starts with a link to that page and one line on what it shows. Then say that nothing on it is compared with the dashboard yet, name what is in
+   `left_out` or `charts_without_data`, and go on with step 6: what you need from them to compare.
+
+After each comparison, and when you wrote SQL for a number in step 5, run `MIGRATE rebuild` again. It writes the same file.
+
+## 5. The ones that couldn't be translated
 
 For each number under `not_translated`, and each that fails or differs, write the SQL yourself from its formula, with the tables and columns
 that the other numbers use. Do it before you ask for the dashboard's numbers, so that the person only has to look once.
@@ -83,10 +97,10 @@ that the other numbers use. Do it before you ask for the dashboard's numbers, so
 - `sql` is the number on its own, `chart` the same number as a chart breaks it down, when there is one. Send both.
 - A running total, a rank or a share of the total means nothing on its own: send only `chart`.
 
-Run step 3 again for the SQL you wrote, then go to step 5. It counts once it gives the dashboard's number. For what isn't a number, such as a
+Run step 3 again for the SQL you wrote, then go to step 6. It counts once it gives the dashboard's number. For what isn't a number, such as a
 title or a label, send `{"n36": {"text": true}}` to `MIGRATE describe`. When two tries don't match, stop: it goes on the list.
 
-## 5. Compare with the dashboard
+## 6. Compare with the dashboard
 
 This is the step that counts. Take the first way that works here:
 
@@ -105,14 +119,14 @@ to them, compare the chart too, and say so for the others.
 
 **A number that differs** is not moved. `how` says which part is off. Find out why before you change anything: the report may have been refreshed days ago, a filter may be
 clicked, or the translation is wrong. When many numbers are all too low or all too high, ask when the report was refreshed.
-After a refresh, run `MIGRATE check --fresh` and compare again. For one number, read its formula and SQL side by side, then return to step 4.
+After a refresh, run `MIGRATE check --fresh` and compare again. For one number, read its formula and SQL side by side, then return to step 5.
 
-## 6. Keep them
+## 7. Keep them
 
 `MIGRATE keep` keeps what is right, and what ran but couldn't be compared, as rules in `.atlan-analytics/definitions.json`. It also writes
 `what-moved.md`, the list to hand on.
 
-## 7. Check for the offer, then answer
+## 8. Check for the offer, then answer
 
 **Before you write the answer,** look at the reply to `keep`. With `"offer_to_share": true`, the answer ends with an offer, as its fifth point. Without it, or
 when they already said what should happen with these numbers, there is none: if they asked to save them for the team, go on with
@@ -151,7 +165,7 @@ For example: "Want your team to use these same numbers in their AI tools, withou
 - **More dashboards:** one at a time, in the same folder. `MIGRATE list` shows how far each one is. A number that is already kept under the
   same name with another rule comes back under `has_another_rule`: show both and ask which one counts.
 - **The dashboard changed:** `MIGRATE read` again. `since_last_time` says what is new, changed or gone. What stayed the same keeps its meaning, your
-  SQL and what was compared. Go through steps 2 to 7 for the rest.
+  SQL and what was compared. Go through steps 2 to 8 for the rest.
 - **Stopped halfway:** everything is saved after each command. `MIGRATE list` says what is left.
 - **A question about the data:** that is for Analytics Agent. When it isn't here, give them its page: https://github.com/atlan-oss/analytics-agent.
 - **A new dashboard in another tool:** out of scope here. The rules hold the SQL that it needs.
