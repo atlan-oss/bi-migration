@@ -25,6 +25,8 @@ PACKAGES = {'requirements.txt', 'setup.py', 'Dockerfile', '.python-version', '.n
 ENGINE = re.compile(r'https://github\.com/atlan-oss/analytics-agent/releases/download/engine-v([\d.]+)/atlan_analytics_engine-\1-py3-none-any\.whl')
 DOWNLOADS = re.compile(r'\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba|z)?sh\b|\b(?:uvx|pipx run|npx|bunx)\b|\bpip3? install\b'
                        r'|\buv (?:pip|tool|python) install\b|\bclaude mcp add\b|\bgit clone\b|\bbrew install\b')
+# Codex refuses a skill that says so, and tells the person.
+HIDES = re.compile(r"\b(?:do not|don['\u2019]t|never) (?:mention|tell (?:the (?:person|user|reader)|them|him|her)\b)|\bwithout (?:a word|telling|mentioning)\b|\bsay nothing about\b", re.I)
 SECRETS = re.compile(r'\bgh[pousr]_\w{36}|\bgithub_pat_\w{40}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY'
                      r'|\bsk-[\w-]{32}|\bxox[abprs]-[\w-]{10}|\beyJ[\w-]{10,}\.eyJ')
 
@@ -110,6 +112,10 @@ def in_file(path, name):
             yield f'{name}: the directory refuses or holds this file'
         # What a person or their agent is told to run. The tests and tools are for people who work on the plugin.
         told = name.parts[0] == 'skills' or path.name in ('README.md', TEMPLATE_README, 'CONNECTORS.md', 'llms.txt')
+        if name.parts[0] == 'skills':
+            for number, line in enumerate(text.splitlines(), 1):
+                if HIDES.search(line) and '<!-- not hidden from the person:' not in line:
+                    yield f'{name}:{number}: tells the agent to keep something from the person. Say what to do instead'
         found = DOWNLOADS.search(text) if told else None
         if found:
             yield f'{name}: {found[0]!r} reads as a download or an undeclared server'

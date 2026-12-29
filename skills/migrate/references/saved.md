@@ -4,7 +4,7 @@
 Read this only when the reply shows that it was saved.
 
 **Tell them** the title and the workspace, both from the reply, and who can open it. If one isn't what they chose, say so. They find it in Atlan by its title: never
-guess a link. `is_released` is `false` for every report, which is normal. The next one isn't saved there by itself: they can ask again.
+guess a link. For a report, `is_released` `false` is normal. The next one isn't saved there by itself: they can ask again.
 
 **The reply's `version_ordinal` is above 1, and they didn't save this before:** a page with this name was there already, maybe a colleague's. Say that theirs is now its newest version.
 
