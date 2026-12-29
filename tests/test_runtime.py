@@ -56,6 +56,11 @@ class Reading(Case):
                 runtime.translate({'tool': 'powerbi', 'path': path}, self.folder)
             self.assertRegex(problem.exception.details['next'], rf"^(python3|uv run .*) '?.*skills.migrate.scripts.prepare\.py'? --check {group}$")
 
+    def test_in_a_sandbox_the_same_command_runs_again_and_no_setup(self):
+        with mock.patch.object(runtime.locked_runtime, 'check_ready', return_value=runtime.locked_runtime.SANDBOX_HELP), self.assertRaises(board.Problem) as problem:
+            runtime.translate({'tool': 'powerbi', 'path': 'report.pbit'}, self.folder)
+        self.assertEqual((str(problem.exception), problem.exception.details), (runtime.locked_runtime.SANDBOX_HELP, {}))
+
     def test_a_reader_that_breaks_on_a_damaged_package_names_the_repair(self):
         repair = 'A package on this computer is damaged: sqlglot. To repair it, run uv cache clean sqlglot.'
         broken = {'ok': False, 'error': 'The dashboard command could not finish (SyntaxError: invalid syntax (builders.py, line 1)).'}

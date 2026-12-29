@@ -163,7 +163,7 @@ What it made stays in your project, in `.atlan-analytics/`, until you delete tha
 | Nearly all numbers are a little off | The dashboard's data is older than the warehouse. Refresh the report, then compare again |
 | One number is off | Its rule is not moved. Ask to see its formula and its SQL side by side |
 | Every query fails | The dashboard may point to an old database. Say where its tables are now |
-| Codex says that the tools can't start | Its sandbox blocks the packages. Let it run the command outside the sandbox |
+| Codex asks to run a command outside its sandbox | The packages are outside your project, where the sandbox can't reach them. Setting them up and reading a dashboard need it |
 | "uv" is missing | [Install uv](https://docs.astral.sh/uv/getting-started/installation/), then ask again |
 
 ## Take part

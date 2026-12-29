@@ -31,6 +31,9 @@ download or a sign-in, read [getting a dashboard](references/dashboards.md) firs
    On a yes, run `PREPARE --apply` with the
    same word. On a no, stop. When the plan lists `python_download`, [without Python](references/without-python.md) says what to ask instead.
    After an update of this plugin, the first use may fetch the new versions of these same packages. Ask again only for another source.
+   Leave the packages in their usual folder, and never set `UV_CACHE_DIR` or `XDG_CACHE_HOME` yourself: the next chat looks for them there. When
+   `PREPARE` or `MIGRATE read` says that the app's sandbox keeps the tools from starting, as in Codex, ask for your app's permission to run that one
+   command outside it. The steps after that mostly run inside.
 2. `MIGRATE read <file, folder or link>`. It reads every page and turns each number into SQL, usually in under a minute. It changes nothing
    in the dashboard.
 3. Immediately run `MIGRATE page --dashboard <name from read>`. When they want the dashboard rebuilt, do this only after step 4: their own page comes first. Open its address in a visible pane beside the chat if the app

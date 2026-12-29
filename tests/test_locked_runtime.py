@@ -163,6 +163,46 @@ class Launcher(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'feature'):
             locked_runtime.command(SCRIPTS / 'power_bi_numbers.py', [], ['--with'])
 
+    NO_WRITE = 'error: failed to open file `/private-detail/uv/sdists-v9/.git`: {} (os error 1)'
+    NO_NETWORK = ("thread 'main2' panicked at /private-detail/system-configuration-0.6.1/src/dynamic_store.rs:154:1:\nAttempted to create a NULL object.\n\n"
+                  "thread 'main' panicked at /private-detail/uv/crates/uv/src/lib.rs:2409:10:\nTokio executor failed, was there a panic?: Any { .. }")
+
+    def said(self, stderr, env=None, *, setup=False):
+        plain = {key: value for key, value in os.environ.items() if not key.startswith('CODEX_SANDBOX')}
+        done = subprocess.CompletedProcess([], 2, stdout='', stderr=stderr)
+        with mock.patch.dict(os.environ, {**plain, **(env or {})}, clear=True), mock.patch.object(subprocess, 'run', return_value=done):
+            if not setup:
+                return locked_runtime.check_ready([])
+            with self.assertRaises(ValueError) as refused:
+                locked_runtime.prepare([])
+            return str(refused.exception)
+
+    def test_a_sandbox_is_named_and_only_this_command_goes_outside_it(self, _):
+        """What uv says in Codex's own sandbox on a Mac, without its folder and without the network."""
+        inside = {'CODEX_SANDBOX_NETWORK_DISABLED': '1'}
+        for stderr, env in ((self.NO_WRITE.format('Operation not permitted'), None), (self.NO_NETWORK, None), (self.NO_WRITE.format('Permission denied'), inside),
+                            (self.NO_WRITE.format('Read-only file system'), inside), ("thread 'main' panicked at uv/src/lib.rs:1:1:\nTokio executor failed", {'CODEX_SANDBOX': 'seatbelt'})):
+            for setup in (False, True):
+                with self.subTest(stderr=stderr[-60:], setup=setup):
+                    said = self.said(stderr, env, setup=setup)
+                    self.assertEqual(said, locked_runtime.SANDBOX_HELP)
+        for word in ('sandbox', 'this one command', 'Ask'):
+            self.assertIn(word, locked_runtime.SANDBOX_HELP)
+        for word in ('Update uv', 'Prepare', 'turn off', 'private-detail'):
+            self.assertNotIn(word, locked_runtime.SANDBOX_HELP)
+
+    def test_a_download_that_a_sandbox_blocks_is_no_missing_network(self, _):
+        failed = 'error: Failed to download a wheel: dns error: private-detail'
+        self.assertEqual(self.said(failed, {'CODEX_SANDBOX_NETWORK_DISABLED': '1'}, setup=True), locked_runtime.SANDBOX_HELP)
+        self.assertIn('Check network access', self.said(failed, setup=True))
+        self.assertIn('Some local tools are missing', self.said(failed, {'CODEX_SANDBOX_NETWORK_DISABLED': '1'}), 'without a download, only the packages can be missing')
+
+    def test_outside_a_sandbox_the_old_advice_stays_where_it_is_true(self, _):
+        self.assertIn('Update uv', self.said("thread 'main' panicked at uv/src/lib.rs:1:1:\nTokio executor failed"))
+        said = self.said(self.NO_WRITE.format('Permission denied'))
+        self.assertIn('who owns', said)
+        self.assertNotIn('private-detail', said)
+
     def test_known_uv_failures_are_named_without_their_raw_output(self, _):
         private = 'synthetic-private-detail'
         for code, diagnostic, reason in (
