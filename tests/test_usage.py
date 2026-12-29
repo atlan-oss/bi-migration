@@ -122,7 +122,7 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 import migrate
 def translate(request, folder):
-    return dict(dashboard='Sample', tool=request['tool'], dialect='sqlite', numbers=[], tiles=[])
+    return dict(dashboard='Sample', tool=request['tool'], dialect='sqlite', numbers=[], tiles=[], tables=[])
 sys.argv = ['migrate.py', 'read', sys.argv[2]]
 with patch.object(migrate.runtime, 'translate', side_effect=translate):
     raise SystemExit(migrate.main())
