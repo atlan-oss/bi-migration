@@ -1,6 +1,8 @@
 """What the dashboard showed, for a page that stands in for it: its tiles and charts with every part, from the person's data.
 
 This says what goes on the page and draws nothing. Every number carries whether it was compared with the dashboard."""
+import re
+
 from board import Problem, label, state
 from checks import axis, chart_rows
 from comparisons import ordered_places, place_text, say_place, tile_queries
@@ -48,8 +50,12 @@ def to_run(board):
     return [{"id": names[sql], "sql": query} for each in queries.values() for sql, (query, _) in each.items()]
 
 
+def tool_of(board):
+    return TOOLS.get(board.known.get("tool"), "the dashboard")
+
+
 def says(board, number, place):
-    tool = TOOLS.get(board.known.get("tool"), "the dashboard")
+    tool = tool_of(board)
     kind, same = state(number), number.get("compared", {}).get(place)
     if place == "total":
         if kind in ("not translated", "fails"):
@@ -64,11 +70,27 @@ def says(board, number, place):
     return f"Not compared with {tool} yet"
 
 
+def exact(value, pattern):
+    """The number with the decimals it has, in the dashboard's own form, or nothing when the dashboard shows it in full."""
+    text, plain = formatted(value, pattern), shown.plainly(value)
+    if not pattern or shown.is_share(pattern) or shown.as_number(value) is None:
+        return ""
+    decimals = len(plain.partition(".")[2])
+    masks = re.sub(r"^[cnp](?=[^a-z])", "", pattern).split(";")
+    if decimals and re.search(r"[$€£¥₹]", pattern):
+        decimals = max(decimals, 2)
+    for at, mask in enumerate(masks):
+        found = re.fullmatch(r"([^#0]*)[#,]*0(?:\.[0#]+)?(,*)([^#0]*)", mask)
+        if found:
+            masks[at] = f"{found[1]}#,##0{'.' * bool(decimals)}{'0' * decimals}{'' if found[2] else found[3]}"
+    full = formatted(value, ";".join(masks))
+    return "" if full == text else full
+
+
 def drawn_tile(board, tile, number):
     value = number.get("value")
     text = formatted(value, number.get("format")) if "value" in number else ""
-    exact = shown.plainly(value) if "value" in number and not shown.is_share(number.get("format")) else ""
-    return {"title": tile["title"] if len(tile["numbers"]) == 1 else label(number), "text": text or "–", "exact": "" if exact in text else exact,
+    return {"title": tile["title"] if len(tile["numbers"]) == 1 else label(number), "text": text or "–", "exact": exact(value, number.get("format")) if text else "",
             "note": number.get("note") or tile.get("subtitle") or "", "status": says(board, number, "total")}
 
 
@@ -108,7 +130,7 @@ def drawn_chart(board, tile, number, found):
 
 
 def spec(board, parts):
-    """The whole page, and what of the dashboard isn't on it."""
+    """The whole page, what of the dashboard isn't on it, and how many of its parts still have to be compared."""
     pages, missing = {}, []
     for tile in board.tiles.values():
         page = pages.setdefault(tile["page"], {"title": tile["page"], "tiles": [], "charts": []})
@@ -122,4 +144,11 @@ def spec(board, parts):
     missing += [{"title": each["title"], "why": "a list of rows"} for each in board.lists.values()]
     if not any(page["tiles"] or page["charts"] for page in pages.values()):
         raise Problem("There is no number on this dashboard to put on a page.")
-    return {"title": name_of(board), "pages": list(pages.values()), "missing": missing}, missing
+    everything = [each for page in pages.values() for each in (*page["tiles"], *page["charts"])]
+    tool, states = tool_of(board), {each["status"] for each in everything}
+    waiting = sum(each["status"].startswith("Not compared") for each in everything)
+    once = {f"Not compared with {tool} yet": f"None of these numbers is compared with {tool} yet.", f"The same as in {tool}": f"Every number here is the same as in {tool}."}
+    shared = {"subtitle": once[min(states)]} if len(states) == 1 and states <= once.keys() else {}
+    for each in everything if shared else ():
+        each["status"] = ""   # what every part shares stands once, under the title
+    return {"title": name_of(board), **shared, "pages": list(pages.values()), "missing": missing}, missing, waiting

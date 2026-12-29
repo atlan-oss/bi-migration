@@ -78,7 +78,8 @@ Only when they want the dashboard rebuilt or replaced. Do it as soon as the numb
    each number whether it was compared. Draw no page of your own, and type no number in.
 2. `words_to_check` holds the dashboard's own words beside what the formula counts. Where they contradict each other, such as "after the planned end date"
    for a formula that gives seven more days, write what it counts: `{"n4": {"note": "Handed over more than 7 days after the planned end date"}}` to
-   `MIGRATE describe`. Then run `MIGRATE rebuild` again, and tell them in one line. Leave words that are true as they are.
+   `MIGRATE describe`. Write it for someone who never saw the old words: "Labour spent fixing snags, at hourly rates", without "not hours". What was wrong
+   belongs in your answer, in one line. Then run `MIGRATE rebuild` again. Leave words that are true as they are.
 3. Your answer starts with a link to that page and one line on what it shows. Then say that nothing on it is compared with the dashboard yet, name what is in
    `left_out` or `charts_without_data`, and go on with step 6: what you need from them to compare.
 

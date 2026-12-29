@@ -618,7 +618,7 @@ def command_rebuild(project, options):
         run, given = rebuild.to_run(board), {}
         if run:
             return {"ok": True, "run": run, "next": "Run each query as it is, and save what they returned as one JSON file, {id: rows}. Then: rebuild FILE"}
-    made, missing = rebuild.spec(board, rebuild.parts_of(board, database=database, command=options.command_line, given=given))
+    made, missing, waiting = rebuild.spec(board, rebuild.parts_of(board, database=database, command=options.command_line, given=given))
     words = [{"id": number["id"], "title": tile["title"], "says": tile["subtitle"], "counts": number["meaning"]}
              for tile in board.tiles.values() if tile.get("subtitle") for number in (board.numbers[name] for name in tile["numbers"])
              if number.get("meaning") and not number.get("note")]
@@ -632,7 +632,7 @@ def command_rebuild(project, options):
     empty = [each["title"] for each in charts if not each["parts"]]
     return {"ok": True, "file": str(file), "tiles": len(tiles), "charts": len(charts), "left_out": missing,
             **({"charts_without_data": empty} if empty else {}), **({"words_to_check": words} if words else {}),
-            "still_to_compare": sum(each["status"].startswith("Not compared") for each in (*tiles, *charts)),
+            "still_to_compare": waiting,
             "next": "Link the file. After comparing more, or changing a note, run rebuild again: it writes the same file."}
 
 

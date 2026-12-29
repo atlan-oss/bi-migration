@@ -20,14 +20,14 @@ class RebuildTest(Case):
     def spec(self, database):
         self.good('check', '--database', database)
         board = boards.Dashboard(self.state / 'dashboards/shop')
-        made, _ = rebuild.spec(board, rebuild.parts_of(board, database=Path(database)))
+        made, *_ = rebuild.spec(board, rebuild.parts_of(board, database=Path(database)))
         return made['pages'][0]
 
     def test_each_tile_and_every_part_of_each_chart_in_the_dashboards_own_format(self):
         page = self.spec(self.chart('clusteredBarChart', rows=(('North', 7646.5), ('South', -20), ('East', 60))))
-        self.assertEqual({'title': 'Revenue', 'text': '£7,687', 'exact': '7,686.5', 'note': 'All money we took', 'status': 'Not compared with Power BI yet'}, page['tiles'][0])
+        self.assertEqual({'title': 'Revenue', 'text': '£7,687', 'exact': '£7,686.50', 'note': 'All money we took', 'status': ''}, page['tiles'][0])
         chart, = page['charts']
-        self.assertEqual(('n1 by region', 'bar', 'Not compared with Power BI yet'), (chart['title'], chart['kind'], chart['status']))
+        self.assertEqual(('n1 by region', 'bar'), (chart['title'], chart['kind']))
         self.assertEqual([('North', 7646.5, '£7,647'), ('East', 60.0, '£60'), ('South', -20.0, '-£20')], [(p['name'], p['value'], p['text']) for p in chart['parts']])
 
     def test_the_kind_of_chart_is_the_dashboards_own(self):
@@ -39,6 +39,26 @@ class RebuildTest(Case):
         self.assertEqual('table', rebuild.kind_of('clusteredBarChart', ['region', 'year'], None))
         page = self.spec(self.chart('pieChart'))
         self.assertEqual(('bar', 'The dashboard shows this as a pie.'), (page['charts'][0]['kind'], page['charts'][0]['note']))
+
+    def test_the_exact_number_keeps_the_dashboards_own_form(self):
+        for value, pattern, expected in ((7646.5, '£#,##0', '£7,646.50'), (1550066.18, 'c"$"#,##0;-"$"#,##0', '$1,550,066.18'), (-1550066.18, 'c"$"#,##0;-"$"#,##0', '-$1,550,066.18'),
+                                         (1234567, '$0.0,,"M"', '$1,234,567'), (2.297, 'n#,##0.0', ''), (12.5, '0 "days"', '12.5 days'), (118681.0, '£#,##0', ''), (0.8150, 'p0%', ''), (7.5, None, '')):
+            with self.subTest(value=value, pattern=pattern):
+                self.assertEqual(expected, rebuild.exact(value, pattern))
+
+    def test_a_state_that_everything_shares_is_said_once(self):
+        database = self.chart('clusteredBarChart')
+        self.good('check', '--database', database)
+        def made():
+            board = boards.Dashboard(self.state / 'dashboards/shop')
+            spec, *_ = rebuild.spec(board, rebuild.parts_of(board, database=Path(database)))
+            return spec.get('subtitle'), [each['status'] for kind in ('tiles', 'charts') for each in spec['pages'][0][kind]]
+        self.assertEqual(('None of these numbers is compared with Power BI yet.', ['', '']), made())
+        self.assertEqual(2, self.good('rebuild', '--database', database)['still_to_compare'])
+        self.good('compare', send={'n1': '£190'})
+        self.assertEqual((None, ['The same as in Power BI', 'Not compared with Power BI yet']), made())
+        self.good('compare', '--tile', 't2', '--database', database, send='region,N1\nNorth,150\nEast,60\nSouth,-20')
+        self.assertEqual(('Every number here is the same as in Power BI.', ['', '']), made())
 
     def test_months_stand_in_their_order(self):
         page = self.spec(self.chart('lineChart', 'month', 'date', (('2026-03-01', 5), ('2026-01-01', 9), ('2026-02-01', 7))))
@@ -73,7 +93,7 @@ class RebuildTest(Case):
         self.assertEqual((str(mine), 1, 1, 2), (reply['file'], reply['tiles'], reply['charts'], reply['still_to_compare']))
         self.assertNotIn('North', json.dumps(reply))
         html = mine.read_text(encoding='utf-8')
-        for text in ('Revenue', 'North', '£150', '-£20', 'Not compared with Power BI yet'):
+        for text in ('Revenue', 'North', '£150', '-£20', 'None of these numbers is compared with Power BI yet.'):
             self.assertIn(text, html)
         self.good('rebuild', '--database', database)   # its own file, again
 
