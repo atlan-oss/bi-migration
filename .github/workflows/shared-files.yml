@@ -1,0 +1,35 @@
+# Stops a new version that carries an old copy of what every Atlan plugin shares, and names the command that updates it.
+# The files and the command are in https://github.com/atlan-oss/plugin-template, folder kit.
+name: Shared files
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  shared-files:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: A new version carries the newest of what every Atlan plugin shares
+        if: hashFiles('kit/kit.py') == ''   # plugin-template has them itself, and tests the command in CI
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          template="$RUNNER_TEMP/plugin-template" why="plugin-template can't be read"
+          if git clone -q https://github.com/atlan-oss/plugin-template "$template"; then why="plugin-template has no kit/kit.py"; fi
+          if [ -f "$template/kit/kit.py" ]; then
+            python3 "$template/kit/kit.py" release . "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif git diff --quiet "$BASE_SHA" -- ':(glob)**/.claude-plugin/plugin.json'; then
+            echo "::warning::$why, so nobody checked whether the shared files are the newest. This sets no new version, so it can go on."
+          else
+            echo "::error::$why, so nobody checked whether this new version carries the newest shared files. Run this again when that is solved."
+            exit 1
+          fi
+        shell: bash

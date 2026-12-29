@@ -2,10 +2,10 @@
 
 Each kept number becomes a metric that the team, and their AI tools, can look up. Do this only after a yes.
 
-Read [Connect to Atlan Trident](connect.md) first: how the person signs in, and how to choose a workspace. `TRIDENT` below is
+Read [the workspace page](workspace.md) first, or [Connect to Atlan Trident](connect.md) when they aren't signed in. `TRIDENT` below is
 `python3 "<this skill's folder>/scripts/trident.py"`. For `objective` and `rationale`, write only "Save a dashboard's metrics".
 
-1. **Ask once, for all of it,** as [the page](connect.md) says: which workspace, who can open it there, and which numbers, by name. In the same
+1. **Ask once, for all of it,** as [the workspace page](workspace.md) says: which workspace, who can open it there, and which numbers, by name. In the same
    question, name the numbers that aren't compared with the dashboard yet, and propose to leave out those that already hold a period or a place
    in a list, such as "previous month" or a rank: they match the dashboard, and mislead a team that asks for them without a month. The number
    underneath, such as revenue, answers those questions better. Their pick is the yes.
@@ -30,7 +30,7 @@ Read [Connect to Atlan Trident](connect.md) first: how the person signs in, and 
 8. **Can people use them yet?** List the metrics as in step 2, with `items[].is_released` in `select`. Where ours say `false`, that workspace
    releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
    them in Atlan." When only some do, name those.
-9. **Say so** in two lines: how many, where, and what a colleague can do now, such as ask their AI tool for "<one of the numbers>". Name each one
+9. **Say so,** as [after a save](saved.md) says, with step 8 for whether people can use them yet. In two lines: how many, where, and what a colleague can do now, such as ask their AI tool for "<one of the numbers>". Name each one
    that wasn't saved, with its reason. The ids are there when they ask.
 
 Without a shell or `curl`, call `registry__create_artifacts` with `items` instead, ten at a time.
