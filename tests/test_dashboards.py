@@ -56,8 +56,10 @@ class Dashboards(unittest.TestCase):
             self.skipTest(problem)
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder).resolve()
-            got = runtime.translate({'path': str(dashboard(folder)), 'tool': vendor, 'dialect': 'sqlite'}, folder)
-            report = json.loads((folder / 'a3_compile_report.json').read_text(encoding='utf-8'))
+            read = folder / 'read'
+            read.mkdir()
+            got = runtime.translate({'path': str(dashboard(folder)), 'tool': vendor, 'dialect': 'sqlite'}, read)
+            report = json.loads((read / 'a3_compile_report.json').read_text(encoding='utf-8'))
             self.assertEqual((report['partial'], report['gaps']), (0, []))
             # The numbers are also asked without their breakdown. Those are number::1 and so on, and are not tiles.
             self.assertEqual({tile['grade'] for tile in report['quality']['widgets'] if '::number::' not in tile['unit_id']}, {'exact'})
