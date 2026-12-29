@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.due.outputs.plugin }}
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/release.py publish "$SHA" | tee -a "$GITHUB_STEP_SUMMARY"
