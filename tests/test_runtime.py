@@ -49,6 +49,13 @@ class Reading(Case):
         self.assertEqual(command[-3:], ['-m', 'metrics_agent.dashboard', str(self.folder.with_name(f'{self.folder.name}-request.json'))])
         self.assertFalse(Path(command[-1]).exists())   # it holds the report's address
 
+    def test_missing_packages_come_with_the_exact_command(self):
+        for path, group in (('report.twb', 'core'), ('report.pbix', 'pbix')):
+            with mock.patch.object(runtime.locked_runtime, 'check_ready', return_value='Some local tools are missing.'), \
+                    self.assertRaises(board.Problem) as problem:
+                runtime.translate({'tool': 'powerbi', 'path': path}, self.folder)
+            self.assertRegex(problem.exception.details['next'], rf"^(python3|uv run .*) '?.*skills.migrate.scripts.prepare\.py'? --check {group}$")
+
     def test_a_reader_that_breaks_on_a_damaged_package_names_the_repair(self):
         repair = 'A package on this computer is damaged: sqlglot. To repair it, run uv cache clean sqlglot.'
         broken = {'ok': False, 'error': 'The dashboard command could not finish (SyntaxError: invalid syntax (builders.py, line 1)).'}
@@ -66,7 +73,7 @@ class Reading(Case):
         temporary.mkdir()
         with mock.patch.dict(os.environ, {name: str(temporary) for name in ('TMPDIR', 'TEMP', 'TMP')}):
             reply = self.run_it('read', ROOT / 'tests/fixtures/tableau/box-office-pulse.twb', '--dialect', 'sqlite')
-        if 'prepare' in reply:
+        if '--check' in reply.get('next', ''):
             self.skipTest(reply['error'])
         self.assertTrue(reply['ok'], reply)
         self.assertEqual(files(), before)

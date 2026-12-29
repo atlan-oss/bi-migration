@@ -1,6 +1,7 @@
 """Start the parts that need packages: reading a dashboard, and asking Power BI for its own numbers. Everything else here needs only Python."""
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,13 @@ def can_sign_in(request):
                       f"and that isn't supported here. Start the app without {name} to sign in in the browser, or give me the report's file.")
 
 
+def setup_check(groups):
+    """The command to run next. It downloads nothing, and prints what to ask the person."""
+    script = str(locked_runtime.words.PREPARE)
+    quoted = "'" + script.replace("'", "''") + "'" if os.name == "nt" else shlex.quote(script)
+    return f"{locked_runtime.python_launcher()} {quoted} --check {' '.join(groups or ['core'])}"
+
+
 def say_what_repairs(groups):
     """A damaged package breaks the reader in any way at all, so look for one before blaming the dashboard."""
     try:
@@ -48,7 +56,7 @@ def start(request, folder, *, script=None, aloud=False):
     groups = groups_for(request)
     missing = locked_runtime.check_ready(groups)
     if missing:
-        raise Problem(f"The packages that read dashboards aren't on this computer yet. {missing}", prepare=groups or ["core"])
+        raise Problem(f"The packages that read dashboards aren't ready on this computer. {missing}", next=setup_check(groups))
     given = folder.with_name(f"{folder.name}-request.json")   # beside it: the engine reads into an empty folder
     given.write_text(json.dumps({**request, "folder": str(folder)}), encoding="utf-8")
     command = (locked_runtime.command(HERE / script, [given], groups) if script else
