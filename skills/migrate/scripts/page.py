@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 from contextlib import nullcontext
+from decimal import ROUND_HALF_UP, Context, Decimal
 from pathlib import Path
 
 import board as boards
@@ -79,8 +80,8 @@ def formatted(value, pattern):
     prefix, whole, fraction, scale, suffix = match.groups()
     fraction = fraction or ''
     places = min(18, len(fraction))
-    amount = abs(amount) * (100 if shown.is_share(mask) else 1) / (1000 ** min(6, len(scale)))
-    digits = format(amount, (',' if ',' in whole else '') + f'.{places}f')
+    amount = abs(Decimal(repr(amount))) * (100 if shown.is_share(mask) else 1) / (1000 ** min(6, len(scale)))
+    digits = format(amount.quantize(Decimal(1).scaleb(-places), ROUND_HALF_UP, Context(prec=400)), (',' if ',' in whole else '') + 'f')
     if '#' in fraction and '.' in digits:
         integer, decimal = digits.split('.')
         decimal = decimal.rstrip('0').ljust(min(places, fraction.count('0')), '0')

@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from test_migrate import Case, shop
 import migrate
+import page
 import page_server
 
 
@@ -28,6 +29,21 @@ def get(address, path=None, host=None):
 
 
 class PageTest(Case):
+    def test_half_a_unit_is_rounded_as_the_dashboard_rounds_it(self):
+        """Power BI and Tableau show 7646.5 as 7,647, and 0.125 as 12.5% or 13%. Rounding to the even digit would look like a difference."""
+        for value, pattern, text in ((7646.5, '£#,##0', '£7,647'), ('2.5', '0', '3'), (-2.5, '0', '-3'), (0.125, '0%', '13%'), (1.005, '0.00', '1.01'),
+                                     (1500, '#,##0,', '2'), (118681, '£#,##0', '£118,681')):
+            self.assertEqual(text, page.formatted(value, pattern), (value, pattern))
+
+    def test_a_number_that_power_bi_returned_looks_like_the_dashboards(self):
+        report = shop()
+        report['numbers'][0]['format'] = 'c"$"#,##0.00'
+        self.place(report)
+        self.good('check', '--database', self.database())
+        self.good('compare', send='[id]\t[parts]\t[total]\t[low]\t[high]\nn1\t1\t260\t\t\n')
+        shown = {row['id']: row for row in content(Path(self.good('page', '--file')['file']).read_text(encoding='utf-8'))['numbers']}['n1']
+        self.assertEqual(('$260.00', '$260.00'), (shown['ours'], shown['dashboard']))
+
     def test_kept_file_shows_the_checks_and_treats_dashboard_text_as_text(self):
         report = shop()
         hostile = '</script><b title="sample">&'

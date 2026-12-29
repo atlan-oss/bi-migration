@@ -174,7 +174,9 @@ def compare_rows(board, rows):
             compare_facts(board, tile, number, row, {fact: same(ours.get(fact), row.get(fact), parts if fact == "total" else 1)
                                                     for fact in SUMMARY_FACTS}, order, readable)
         else:
-            compare_total(board, number, row.get("total"), same(number["value"], row.get("total")))
+            total = row.get("total")
+            can_be = shown.readings(total, mark) if isinstance(total, str) else []   # pasted text, for what Power BI returned as a number
+            compare_total(board, number, can_be[0][0] if len(can_be) == 1 else total, same(number["value"], total))
     return unclear
 
 
