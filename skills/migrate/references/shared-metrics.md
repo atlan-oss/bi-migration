@@ -23,13 +23,13 @@ Read [Connect to Atlan Trident](connect.md) first: how the person signs in, and 
    app isn't installed in your Atlan organization, which can be so even when your plan includes it, or your role can't add metrics to that
    workspace. An admin can check both, and can install Metric from the Store in Atlan. Then I can save them." In their personal workspace the
    first is more likely. Don't try again, and don't suggest another workspace. If they name one themselves, try it once.
-7. `MIGRATE shared` with the name and id of each one that was saved: `{"Revenue": "metric_..."}`. The next save then updates the same metrics.
+7. `MIGRATE shared`, with the name and id of each one that was saved on standard input: `{"Revenue": "metric_..."}`. The next save then updates the
+   same metrics. It also deletes the file.
    **No reply?** It may have been saved all the same: list the metrics as in step 2. Take the ids of ours from there. Only when some are missing, do
    steps 4 to 6 again with the same file. It never makes a second metric.
-8. **Can people use them yet?** Read one back with `registry__get_artifact` and `properties` `[]`. When `is_released` is `false`, that workspace
-   releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
+8. **Can people use them yet?** Read one back with `registry__get_artifact`, its id as `artifact_id` and `properties` `[]`. When `is_released` is
+   `false`, that workspace releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
    them in Atlan."
-9. **Say so** in two lines: how many, where, and who can use them now. Name each one that wasn't saved, with its reason. No ids. Then delete
-    the file.
+9. **Say so** in two lines: how many, where, and who can use them now. Name each one that wasn't saved, with its reason. No ids.
 
 Without a shell or `curl`, call `registry__create_artifacts` with `items` instead, ten at a time.

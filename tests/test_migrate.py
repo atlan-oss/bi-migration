@@ -395,6 +395,7 @@ class CheckingTest(Case):
         self.good('keep')
         self.good('metrics', 'workspace_01team')
         self.good('shared', send={'N1': 'metric_01a', 'N2': 'metric_01b', 'N6 (status is paid)': 'metric_01c'})
+        self.assertFalse((self.project / '.atlan-analytics/upload.json').exists(), 'nobody has to tidy up')
         self.assertIn('all of them already', self.bad('metrics', 'workspace_01team')['error'])
         self.assertEqual(3, len(self.good('metrics', 'workspace_01other')['items']))
 

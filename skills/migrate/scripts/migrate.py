@@ -515,6 +515,7 @@ def command_shared(project, options):
                 rule["trident"] = there
     save(path, kept)
     board.save()
+    (project / STATE / "upload.json").unlink(missing_ok=True)
     return {"ok": True, "shared": list(given)}
 
 
