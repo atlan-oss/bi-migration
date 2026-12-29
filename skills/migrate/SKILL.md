@@ -91,7 +91,7 @@ This is the step that counts. Take the first way that works here:
    only the total, the lowest and the highest. A share, a rank or a running total can only be compared with an export.
 4. **They can't look now:** go on, and say that these numbers aren't compared yet. They can be later.
 
-What comes back under `could_not_compare` says what it needs. `right_in_total_only` can still be wrong in a chart: for the numbers that matter most
+What comes back under `could_not_compare` says what it needs, and `charts_not_compared` names the charts for `--tile`. `right_in_total_only` can still be wrong in a chart: for the numbers that matter most
 to them, compare the chart too, and say so for the others.
 
 **A number that differs** is not moved. `how` says which part is off. Find out why before you change anything: the report may have been refreshed days ago, a filter may be

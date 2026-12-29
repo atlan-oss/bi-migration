@@ -319,6 +319,8 @@ def compared(board, unclear=()):
                for each in board.numbers.values() if state(each) == "differs"]
     return {"ok": True, "counts": board.counts(), "differs": differs, "could_not_compare": list(unclear),
             "not_compared": [label(each) for each in board.numbers.values() if state(each) == "not compared"],
+            "charts_not_compared": [f"{tile['id']} {tile['page']}: {tile['title']}" for tile in board.tiles.values() if tile["by"] and any(
+                "error" not in found and board.numbers[name].get("compared", {}).get(tile["id"]) is None for name, found in tile.get("checked", {}).items())],
             "right_in_total_only": [f"{each['id']} {label(each)}: {migration_report.how_it_was_checked(board, each)}" for each in board.numbers.values() if state(each) == "right in total"]}
 
 

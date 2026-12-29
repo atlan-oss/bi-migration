@@ -107,6 +107,15 @@ class VerdictTest(Case):
             self.assertEqual(100, build.call_count)
         self.bad('shared', 'workspace_team', send={'N102': 'metric_abc'})
 
+    def test_a_comparison_names_the_charts_that_are_still_open(self):
+        """--tile wants their id, and nothing else in the conversation says it."""
+        self.good('check', '--database', self.database())
+        reply = self.good('compare', send={'n1': '260.00'})
+        board = json.loads((self.state / 'dashboards/shop/dashboard.json').read_text(encoding='utf-8'))
+        charts = [f"{tile['id']} {tile['page']}: {tile['title']}" for tile in board['tiles'] if tile['by'] and 'error' not in tile['checked'].get('n1', {'error': 1})]
+        self.assertTrue(charts)
+        self.assertLessEqual(set(charts), set(reply['charts_not_compared']))
+
     def test_currency_conflicts_need_clarification(self):
         self.good('check', '--database', self.database())
         self.good('describe', send={'n1': {'unit': 'USD'}})
