@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,13 @@ from board import Dashboard, Problem, STATE
 from page import document, project_files, snapshot
 
 IDLE_SECONDS = 20 * 60
+
+
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # http.server asks the network for this computer's name here, which takes many seconds behind some VPNs.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -85,7 +93,7 @@ def serve(home):
             lock(handle)
         except (BlockingIOError, PermissionError):
             return  # Another start owns the lock and will publish the address.
-        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        with Server(("127.0.0.1", 0), Handler) as server:
             server.home = home
             server.key = secrets.token_urlsafe(24)
             fd, tmp = tempfile.mkstemp(dir=home, prefix=".page-")

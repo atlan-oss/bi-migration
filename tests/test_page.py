@@ -86,6 +86,12 @@ class PageTest(Case):
         data = content(Path(self.good('page', '--file')['file']).read_text(encoding='utf-8'))
         self.assertEqual([row['id'] for row in data['numbers']], ['n3', 'n8', 'n5', 'n6', 'n7', 'n2', 'n1'])
 
+    def test_the_page_starts_without_asking_the_network_for_this_computers_name(self):
+        """Behind some VPNs that question takes many seconds, and nobody waits that long for the page."""
+        with patch('socket.getfqdn', side_effect=AssertionError('asked for the name')), \
+                page_server.Server(('127.0.0.1', 0), page_server.Handler) as server:
+            self.assertEqual(('127.0.0.1', server.socket.getsockname()[1]), (server.server_name, server.server_port))
+
     def test_live_and_saved_pages_follow_the_selected_dashboard_through_a_reread(self):
         self.place()
         self.place({**shop(), 'dashboard': 'Second'}, 'second')
