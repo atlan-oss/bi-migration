@@ -107,8 +107,10 @@ def _host_path() -> str:
     if _HOST_PATH in os.environ:
         return os.environ[_HOST_PATH]
     paths = os.get_exec_path()
-    if os.environ.get("UV_RUN_RECURSION_DEPTH") and paths and Path(paths[0]) == Path(sys.executable).parent:
-        paths = paths[1:]
+    if os.environ.get("UV_RUN_RECURSION_DEPTH") and paths:
+        own = Path(sys.executable)   # by its file: Homebrew's Python calls itself by another folder than the one uv adds
+        if any(os.path.realpath(Path(paths[0]) / name) == os.path.realpath(own) for name in (own.name, "python3")):
+            paths = paths[1:]
     return os.pathsep.join(paths)
 
 
