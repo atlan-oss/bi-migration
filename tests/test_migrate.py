@@ -591,7 +591,7 @@ class WholeCase(Case):
 
     def read(self, *arguments, **options):
         reply = self.run_it('read', *arguments, '--dialect', 'sqlite', **options)
-        if 'prepare' in reply:
+        if '--check' in reply.get('next', ''):
             self.skipTest(reply['error'])
         self.assertTrue(reply['ok'], reply)
         return reply
@@ -632,7 +632,7 @@ class WholeDashboardTest(WholeCase):
              'Paid': 'CALCULATE([Revenue], ALL(Orders[status]), Orders[status] = "paid")'},
             dates={'date': 'dateTime', 'month': 'string'}, typed=False)
         reply = self.run_it('read', report, '--dialect', 'snowflake')
-        if 'prepare' in reply:
+        if '--check' in reply.get('next', ''):
             self.skipTest(reply['error'])
         numbers = {each['name']: each for each in self.good('numbers')['numbers']}
         self.assertEqual({'Revenue': None, 'Running': ['month'], 'Rank': ['month'], 'Paid': None, 'To date': None}, {name: each.get('by') for name, each in numbers.items()}, reply)
