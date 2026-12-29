@@ -79,11 +79,11 @@ here, this repository.
 **OpenAI Codex:** add this to `~/.codex/config.toml`, then start Codex again.
 
 ```toml
-[marketplaces.bi-migration]
+[marketplaces.atlan-bi-migration]
 source_type = "git"
 source = "https://github.com/atlan-oss/bi-migration.git"
 
-[plugins."bi-migration@bi-migration"]
+[plugins."bi-migration@atlan-bi-migration"]
 enabled = true
 ```
 
@@ -92,9 +92,9 @@ enabled = true
 ```json
 {
   "extraKnownMarketplaces": {
-    "bi-migration": { "source": { "source": "github", "repo": "atlan-oss/bi-migration" } }
+    "atlan-bi-migration": { "source": { "source": "github", "repo": "atlan-oss/bi-migration" } }
   },
-  "enabledPlugins": { "bi-migration@bi-migration": true }
+  "enabledPlugins": { "bi-migration@atlan-bi-migration": true }
 }
 ```
 
@@ -149,13 +149,9 @@ It sends only SELECT statements to your warehouse. Your connector may be able to
 
 ## Update or remove it
 
-In Claude Code, an update comes with `claude plugin marketplace update bi-migration`, then
-`claude plugin update bi-migration@bi-migration`. To remove it: `claude plugin uninstall bi-migration@bi-migration`. In
+In Claude Code, an update comes with `claude plugin marketplace update atlan-bi-migration`, then
+`claude plugin update bi-migration@atlan-bi-migration`. To remove it: `claude plugin uninstall bi-migration@atlan-bi-migration`. In
 Codex, `codex plugin marketplace upgrade`, or delete the lines you added. In other tools, use their plugin screen.
-
-**Installed 1.0.0?** Its marketplace was called `atlan-bi-migration`. In Claude Code everything keeps working: use
-`atlan-bi-migration` after the `@` and as the marketplace's name in the commands above. In Codex and in settings files, write
-`bi-migration` in its place, in the marketplace's name and after the `@`. Without that, Codex gets no updates.
 
 What it made stays in your project, in `.atlan-analytics/`, until you delete that folder. The packages stay in uv's cache.
 

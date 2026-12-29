@@ -173,27 +173,6 @@ class EveryPullRequest(Copy):
                    'evals/loose/graders/any.md: say when it passes and when it fails', 'evals/bare: no grader')
 
 
-class ItsName(unittest.TestCase):
-    def test_no_list_or_plugin_carries_the_company_in_its_name(self):
-        """People look for what it does. Who made it is the author."""
-        for name in (*check.CATALOGUES, *check.OTHERS, check.MANIFEST):
-            whole = check.read(ROOT / name)
-            named = [whole, whole.get('interface', {}), *whole.get('plugins', []), whole.get('extensions', {}).get('com.openai', {}).get('interface', {})]
-            for text in (each[key] for each in named for key in ('name', 'displayName') if key in each):
-                with self.subTest(name, text=text):
-                    self.assertFalse(text.lower().startswith('atlan'))
-
-    def test_every_list_is_named_like_the_plugin_and_the_readme_says_so(self):
-        plugin = check.read(ROOT / check.MANIFEST)['name']
-        for name in check.CATALOGUES:
-            self.assertEqual(check.read(ROOT / name)['name'], plugin, name)
-        page = (ROOT / 'README.md').read_text(encoding='utf-8')
-        self.assertEqual(page.count(f'{plugin}@{plugin}'), 4)
-        self.assertIn(f'[marketplaces.{plugin}]', page)
-        old = [part for part in page.split('\n\n') if f'atlan-{plugin}' in part]
-        self.assertEqual([part[:20] for part in old], ['**Installed 1.0.0?**'])
-
-
 class WhatPeopleGet(Copy):
     """The released files, as the release tool picks them."""
 
