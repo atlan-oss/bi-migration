@@ -146,7 +146,7 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
             (("keep",), None, "kept"),
             (("offered",), None, "sharing-came-up"),
             (("metrics", "workspace_id"), None, "metrics-made"),
-            (("shared",), {"n1": "metric_sample"}, "metrics-shared"),
+            (("shared", "workspace_id"), {"n1": "metric_sample"}, "metrics-shared"),
         ):
             with self.subTest(args=args):
                 reply = self.migrate(*args, send=given)
@@ -166,7 +166,7 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
     def test_steps_are_quiet_on_errors(self):
         self.board()
         for args, given in ((("describe",), {}), (("check", "--database", "missing"), None), (("compare",), {"n1": "4242"}),
-                            (("keep",), None), (("metrics", "workspace_id"), None), (("shared",), {"n1": "metric_sample"})):
+                            (("keep",), None), (("metrics", "workspace_id"), None), (("shared", "workspace_id"), {"n1": "metric_sample"})):
             with self.subTest(args=args):
                 reply = self.migrate(*args, send=given, **self.sandbox)
                 self.assertFalse(reply["ok"], reply)
@@ -203,7 +203,7 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
                 offers.write_text(json.dumps({field: (date.today() - timedelta(days=age)).isoformat()}), encoding="utf-8")
                 self.assertEqual(self.migrate("offered", **self.sandbox)["ok"], allowed)
         self.assertTrue(self.migrate("metrics", "workspace_id", **self.sandbox)["ok"])
-        self.assertTrue(self.migrate("shared", send={"n1": "metric_sample"}, **self.sandbox)["ok"])
+        self.assertTrue(self.migrate("shared", "workspace_id", send={"n1": "metric_sample"}, **self.sandbox)["ok"])
         path = self.state / "dashboards/sample/dashboard.json"
         second = self.state / "dashboards/second/dashboard.json"
         second.parent.mkdir()

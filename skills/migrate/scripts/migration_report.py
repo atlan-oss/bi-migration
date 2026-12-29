@@ -3,8 +3,9 @@ import metric
 import shown
 from board import MOVED, label, state
 
-CHART_COMPARISON = ("For each chart we compare how many parts it has, their total, the lowest and highest and where they are, "
-                    "and for dates and numbers we check whether each value stands in its place.")
+CHART_COMPARISON = ("For each chart we compare how many parts it has, their total, the lowest and highest and where they are. "
+                    "For dates and numbers a check of their order finds most values that stand in the wrong place. "
+                    "With an exported chart, every value can be compared.")
 
 
 def refusal_sentence(why):
@@ -48,14 +49,22 @@ def how_it_differs(board, number):
     return f"{start} {', '.join(tile['by'])} ({tile['title']})" + (f": {why}" if why else "")
 
 
+def chart_match(number, place):
+    return "every value matches" if place in number.get("every_part", []) else "the total, lowest and highest match"
+
+
 def how_it_was_checked(board, number):
     if not number.get("agrees"):
         return "not compared with the dashboard"
-    charts = [board.tiles[each] for each in number.get("open_charts", [])]
-    if state(number) == "right where compared" and not number.get("by"):
-        return "the same in the charts compared, total wasn't compared"
-    so_far = "the same" if any(place != "total" for place, same in number["compared"].items() if same) else "the same in total"
-    return "the same" if not charts else f"{so_far}, not compared by {', '.join(charts[0]['by'])}"
+    compared = number["compared"]
+    checked = [f"{board.tiles[place]['title']}: {chart_match(number, place)}" for place, same in compared.items() if place in board.tiles and same]
+    if compared.get("total"):
+        checked.insert(0, "the same in total" if checked or number.get("open_charts") else "the same")
+    if number.get("open_total"):
+        checked.append("total wasn't compared")
+    if number.get("open_charts"):
+        checked.append(f"not compared by {', '.join(board.tiles[number['open_charts'][0]]['by'])}")
+    return ", ".join(checked)
 
 
 def comparison_scope(counts):

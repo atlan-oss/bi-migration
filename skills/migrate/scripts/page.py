@@ -13,7 +13,7 @@ from pathlib import Path
 import board as boards
 import breakdowns
 import shown
-from migration_report import CHART_COMPARISON, comparison_scope, refusal_sentence
+from migration_report import CHART_COMPARISON, chart_match, comparison_scope, refusal_sentence
 
 NOTICE = "This file holds names, formulas, SQL and totals. Review it before sending it to a colleague."
 TEMPLATE = Path(__file__).with_name("page.html")
@@ -128,6 +128,8 @@ def number_row(board, n, rule, parsed):
         facts = tile.get("checked", {}).get(n["id"], {})
         chart = {"place": tile["title"], "by": ", ".join(tile["by"]),
                  "state": {True: "Matches", False: "Differs", None: "Not compared"}[compared.get(tile["id"])]}
+        if chart["state"] == "Matches":
+            chart["match"] = chart_match(n, tile["id"])
         for edge in ("low", "high"):
             if edge in facts:
                 where = facts.get(edge + "_at")

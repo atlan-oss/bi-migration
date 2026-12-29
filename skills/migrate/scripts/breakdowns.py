@@ -4,9 +4,11 @@ metric takes them all, so that a team can ask for revenue by region, and not onl
 Nothing here guesses. A column counts when a query that shows it has run, and a join when a chart that uses it gave the number's own
 total, or the dashboard's own parts: one that finds two rows for an order counts that order twice, and gives neither."""
 import re
+from decimal import Decimal, InvalidOperation
 
 import metric
 import shown
+from board import unwrapped, without_null_tests
 
 MOST = 40
 HOW = {"LEFT", "RIGHT", "FULL", "OUTER", "INNER", "CROSS", "NATURAL", "ASOF"}
@@ -62,7 +64,9 @@ class Tables:
     def names_in(self, other):
         """What the tables of another query are called here, with its joins added where they are missing."""
         if squeezed(other.first) != squeezed(self.first):
-            raise Odd
+            first, another = metric.TABLE.fullmatch(self.first), metric.TABLE.fullmatch(other.first)
+            if not first or not another or squeezed(first[1]) != squeezed(another[1]):
+                raise Odd
         names, added = {other.alias: self.alias}, []
         for join in other.joins:
             on = renamed(join["on"], {**names, join["alias"]: "?"})
@@ -94,6 +98,17 @@ def without_folding(text):
     return text
 
 
+def folded_part(selected, group, part=None):
+    groups = metric.pieces(group, ",")
+    if len(groups) == 1:
+        column = re.fullmatch(rf"UPPER\s*\(\s*RTRIM\s*\(\s*({metric.NAME}(?:\s*\.\s*{metric.NAME})?)\s*\)\s*\)", groups[0], re.I)
+        if column:
+            for item, name in selected:
+                if name and (part is None or metric.bare(part).casefold() == metric.bare(name).casefold()):
+                    if squeezed(item) == squeezed(f"MIN(RTRIM({column[1]}))"):
+                        return column[1], name, groups[0]
+
+
 class Query:
     """A chart or a list: what it shows, broken down by which columns, and from which tables."""
 
@@ -103,7 +118,8 @@ class Query:
         if not found or "FROM" not in parts:
             raise Odd
         self.tables = Tables(parts["FROM"])
-        shows = [(item, metric.bare(name or item)) for item, name in map(metric.without_alias, metric.pieces(parts["SELECT"], ","))]
+        selected = list(map(metric.without_alias, metric.pieces(parts["SELECT"], ",")))
+        shows = [(item, metric.bare(name or item)) for item, name in selected]
         values = {metric.bare(called): number for number, called in tile.get("values", {}).items()}
         self.formulas = {values[name]: item for item, name in shows if name in values}
         columns = [without_folding(item) for item, name in shows if name not in values]
@@ -112,6 +128,44 @@ class Query:
         self.columns = list(zip(tile.get("by_tables") or [None] * len(columns), tile["by"], columns))
         self.one_select = [name for name, _ in found].count("SELECT") == 1
         self.where = parts.get("WHERE", "")
+        self.folded = folded_part(selected, parts.get("GROUP BY", "")) if self.one_select else None
+        self.counts = []
+        if self.one_select and not set(parts) - {"SELECT", "FROM", "GROUP BY", "ORDER BY", "HAVING"} and not without_null_tests(parts.get("HAVING", "")):
+            if metric.TABLE.fullmatch(self.tables.first) and all(join["how"] in ("LEFT", "LEFT OUTER") for join in self.tables.joins):
+                self.counts = [name for name, formula in self.formulas.items() if squeezed(unwrapped(formula)) == "count(*)"]
+
+
+def count_proves_join(board, tile, query, tables, counts):
+    if not counts or not query.counts or squeezed(metric.main_table(tables.first)[0]) != squeezed(metric.main_table(query.tables.first)[0]):
+        return False
+    for name in query.counts:
+        if name in counts and adds_up(board, tile, name):
+            try:
+                whole = board.numbers[name].get("value")
+                total = tile["checked"][name].get("total")
+                if Decimal(str(total)) == Decimal(str(whole)):
+                    return True
+            except InvalidOperation:
+                continue
+    return False
+
+
+def plain_counts(board, tables, parsed):
+    table = metric.main_table(tables.first)[0]
+    key = ("counts", squeezed(table))
+    if key not in parsed:
+        counts = set()
+        for number in board.numbers.values():
+            sql = number.get("sql")
+            if not sql or number.get("filters") or number.get("by") or not re.match(r"\s*SELECT\s+[(\s]*COUNT\s*\(\s*\*\s*\)", sql, re.I):
+                continue
+            parts = dict(metric.clauses(sql))
+            first = metric.TABLE.fullmatch(parts.get("FROM", ""))
+            if first and set(parts) <= {"SELECT", "FROM", "ORDER BY"} and squeezed(first[1]) == squeezed(table) and (
+                    squeezed(unwrapped(metric.without_alias(parts["SELECT"])[0])) == "count(*)"):
+                counts.add(number["id"])
+        parsed[key] = counts
+    return parsed[key]
 
 
 def query_of(tile):
@@ -171,7 +225,10 @@ def ways(board, number, parsed=None):
 
     queries = [(tile, query) for tile in [*board.tiles.values(), *board.known.get("lists", [])] if tile["by"] and has_run(tile) and (query := chart_query(tile))]
     queries.sort(key=lambda each: number["id"] not in each[0].get("numbers", []))   # its own charts first
-    trusted = {meaning(join) for tile, query in queries if adds_up(board, tile) for join in query.tables.joins} | {meaning(join) for join in tables.joins}
+    counts = plain_counts(board, tables, parsed)
+    trusted = {meaning(join) for tile, query in queries if query.tables.joins
+               and (adds_up(board, tile, number["id"]) or count_proves_join(board, tile, query, tables, counts))
+               for join in query.tables.joins} | {meaning(join) for join in tables.joins}
     otherwise = set()
     for tile in board.tiles.values():
         if number["id"] in tile.get("numbers", []) and tile["by"] and not tile.get("some_parts") and "sql" in tile:
@@ -196,7 +253,12 @@ def ways(board, number, parsed=None):
             kind, datatype = kind_of(types.get(table, {}).get(name))
             in_a_list = "rows" in tile and datatype in ("integer", "decimal")   # an amount in a list of orders is nothing to group by
             if (table, name) not in otherwise and not in_a_list and len(found) < MOST:
-                found.setdefault(squeezed(renamed(column, names)), {"name": name, "table": table, "sql": renamed(column, names), "kind": kind, "datatype": datatype})
+                raw = renamed(column, names)
+                mixed = query.folded and squeezed(column) == squeezed(query.folded[0]) and any(
+                    (shown.as_number(facts.get("mixed")) or 0) > 0 for facts in tile.get("checked", {}).values())
+                key = squeezed(raw)
+                if key not in found or mixed and found[key]["sql"] == raw:
+                    found[key] = {"name": name, "table": table, "sql": renamed(query.folded[2], names) if mixed else raw, "kind": kind, "datatype": datatype}
     names, named = [each["name"].casefold() for each in found.values()], {}
     for each in found.values():
         name = each["name"] if names.count(each["name"].casefold()) == 1 or not each["table"] else f"{each['table']} {each['name']}"

@@ -10,6 +10,7 @@ sys.path.insert(0, str(SCRIPTS))
 sys.dont_write_bytecode = True
 import board as boards  # noqa: E402
 import breakdowns  # noqa: E402
+import checks  # noqa: E402
 
 DATA = """
     CREATE TABLE orders (id INTEGER, product_id INTEGER, place_id INTEGER, status TEXT, amount REAL);
@@ -117,6 +118,43 @@ class BreakdownsTest(unittest.TestCase):
     def test_a_join_that_counts_rows_twice_is_left_out(self):
         board = Board().chart(('Twice', 'Label'), 'j1.label', [TWICE]).chart(('Orders', 'Status'), 't.status')
         self.assertEqual({'Status'}, set(board.ways()))
+
+    def test_a_filtered_count_does_not_prove_a_join_for_other_rows(self):
+        board = Board()
+        board.numbers['n2'].update(sql='SELECT COUNT(*) AS v FROM orders t WHERE t.product_id = 2', value=1)
+        board.chart(('Twice', 'Label'), 'j1.label', [TWICE], number='n2', formula='COUNT(*)', where='t.product_id = 2')
+        tables, ways = breakdowns.ways(board, board.number)
+        parts = breakdowns.metric.split(board.number['sql'])
+        total = board.con.execute(breakdowns.metric.statement({**parts, 'tables': tables})).fetchone()[0]
+        self.assertEqual(board.number['value'], total)
+        self.assertEqual([], ways)
+
+    def test_a_count_chart_must_add_up_to_the_unfiltered_count(self):
+        board = Board().chart(('Twice', 'Label'), 'j1.label', [TWICE], number='n2', formula='COUNT(*)')
+        board.numbers['n2']['compared'] = {'t1': True}
+        self.assertEqual({}, board.ways())
+
+    def test_a_chart_with_mixed_spellings_uses_its_grouping_key(self):
+        board = Board()
+        board.con.execute("UPDATE orders SET status = 'PAID ' WHERE id = 3")
+        board.chart(('Orders', 'Status'), 't.status')
+        chart = board.tiles['t1']
+        query = checks.query_for_chart('t1.n1', chart['sql'], 'v', 'part', 'sqlite')
+        cursor = board.con.execute(query)
+        facts = dict(zip((each[0] for each in cursor.description), cursor.fetchone()))
+        self.assertEqual('1', facts.get('mixed'))
+        chart['checked']['n1'].update(facts)
+        self.assertEqual({'PAID': 210, 'OPEN': 50}, board.by('Status'))
+
+    def test_removing_empty_rows_test_preserves_other_having_conditions(self):
+        board = Board()
+        start = 'SELECT status, SUM(amount) FROM orders GROUP BY status HAVING '
+        for having in ('SUM(amount) > 100 AND SUM(amount) IS NOT NULL',
+                       '((SUM(amount) > 100) AND (SUM(amount) IS NOT NULL OR MAX(amount) IS NOT NULL))',
+                       'SUM(amount) > 100 OR SUM(amount) IS NOT NULL AND SUM(amount) < 100'):
+            with self.subTest(having=having):
+                sql = start + having
+                self.assertEqual(board.con.execute(sql).fetchall(), board.con.execute(boards.without_empty_rows_clause(sql)).fetchall())
 
     def test_a_join_that_only_a_rate_uses_needs_the_dashboards_own_parts(self):
         rate = dict(formula='AVG(t.amount)')

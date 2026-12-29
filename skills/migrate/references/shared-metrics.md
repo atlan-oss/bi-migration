@@ -17,19 +17,20 @@ Read [Connect to Atlan Trident](connect.md) first: how the person signs in, and 
    Never write or change one by hand.
 4. `TRIDENT prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.
 5. `TRIDENT send <upload> <token_upload_url>`, with the link as Trident returned it. It works once, for 15 minutes.
-6. `registry__create_artifacts` with the kind `metric` and the `upload_key` as `items_upload_key`. Each item has its own result.
+6. `registry__create_artifacts` with `kind` `metric` and the `upload_key` as `items_upload_key`, and nothing else. Each item has its own result.
    When all of them are refused with "You do not have permission to perform this action", there are two possible causes, and the reply doesn't
    say which. Say: "Atlan refused to save them in <workspace>, so nothing was written, and your numbers are still kept here. Either the Metric
    app isn't installed in your Atlan organization, which can be so even when your plan includes it, or your role can't add metrics to that
    workspace. An admin can check both, and can install Metric from the Store in Atlan. Then I can save them." In their personal workspace the
-   first is more likely. Don't try again, and don't suggest another workspace. If they name one themselves, try it once.
-7. `MIGRATE shared`, with the name and id of each one that was saved on standard input: `{"Revenue": "metric_..."}`. The next save then updates the
-   same metrics. It also deletes the file.
+   first is more likely. Trying again gives the same answer. If they name another workspace, try it once.
+7. `MIGRATE shared <workspace id>`, with the name and id of each one that was saved on standard input: `{"Revenue": "metric_..."}`. The next save
+   then updates the same metrics. It also deletes the file.
    **No reply?** It may have been saved all the same: list the metrics as in step 2. Take the ids of ours from there. Only when some are missing, do
    steps 4 to 6 again with the same file. It never makes a second metric.
-8. **Can people use them yet?** Read one back with `registry__get_artifact`, its id as `artifact_id` and `properties` `[]`. When `is_released` is
-   `false`, that workspace releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
-   them in Atlan."
-9. **Say so** in two lines: how many, where, and who can use them now. Name each one that wasn't saved, with its reason. No ids.
+8. **Can people use them yet?** List the metrics as in step 2, with `items[].is_released` in `select`. Where ours say `false`, that workspace
+   releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
+   them in Atlan." When only some do, name those.
+9. **Say so** in two lines: how many, where, and what a colleague can do now, such as ask their AI tool for "<one of the numbers>". Name each one
+   that wasn't saved, with its reason. The ids are there when they ask.
 
 Without a shell or `curl`, call `registry__create_artifacts` with `items` instead, ten at a time.

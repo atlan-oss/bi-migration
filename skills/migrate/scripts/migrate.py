@@ -14,11 +14,12 @@
     migrate.py results [FILE]                           what they returned
     migrate.py dashboard [--fetch] [--without ID ...]   Power BI's own numbers: a query to paste there, or fetched with the person's sign-in
     migrate.py compare [FILE] [--tile ID]               the dashboard's own numbers, as the person reads or exports them
+                                                        With --tile and --with COMMAND or --database FILE: compare each part
     migrate.py keep [--also ID ...] [--drop NAME ...]    keep what is right as rules, or drop rules gone from the dashboard
     migrate.py offered                                  remember that sharing was offered in this project
     migrate.py mention-trident                          remember that the link to request access was shown in this project
     migrate.py metrics WORKSPACE_ID [--without ID ...]  the kept rules as metrics for Atlan Trident, in a file
-    migrate.py shared                                   which metric each one became there: {"Revenue": "metric_..."}
+    migrate.py shared WORKSPACE_ID                      which metric each one became there: {"Revenue": "metric_..."}
     migrate.py list                                     every dashboard in this project, and how far it is
 
 Add --dashboard NAME when there are several. Every command prints one JSON object. It writes to .atlan-analytics/ in the project folder,
@@ -26,6 +27,7 @@ never to the dashboard or the data. Reading a dashboard needs a few packages, wh
 Python 3.9.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -100,6 +102,7 @@ def command_read(project, options):
     if not all(re.fullmatch(r"[^=]+=[^=]+", each) for each in options.moved):
         raise Problem("Give each as OLD=NEW, such as --moved OLD_DB.SALES=NEW_DB.MART")
     home = project / STATE / "dashboards"
+    boards.inside_state(project, home)
     home.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=home, prefix=".reading-") as name:
         work = Path(name) / "engine"
@@ -109,6 +112,9 @@ def command_read(project, options):
         boards.with_their_breakdown(known)
         known.update(source=request.get("link") or request["path"], read_on=date.today().isoformat())
         path = home / metric.short_name(options.dashboard or known["dashboard"])
+        boards.inside_state(project, path)
+        boards.inside_state(project, path / "engine")
+        boards.inside_state(project, path / "dashboard.json")
         before = load(path / "dashboard.json")
         if before and not options.dashboard and before["source"] != known["source"]:
             names, had = ({number["name"] for number in each["numbers"]} for each in (known, before))
@@ -230,24 +236,37 @@ def text_from(options):
 
 def command_check(project, options):
     board = boards.current(project, options.dashboard)
-    if options.fresh:
+    database = Path(options.database).expanduser().resolve() if options.database else None
+    ran_on = hashlib.sha256(options.command_line.encode("utf-8")).hexdigest() if options.command_line else str(database) if database else None
+    before = board.known.get("ran_on")
+    changed = bool(ran_on and before and ran_on != before)
+    fresh = options.fresh or changed
+    if ran_on:
+        board.known["ran_on"] = ran_on
+    if fresh:
         board.known["recheck"] = [
             *(n["id"] for n in board.numbers.values() if ("value" in n or "error" in n) and not n.get("by") and not n.get("declared_text") and "sql" in n),
             *(f"{t['id']}.{name}" for t in board.tiles.values() for name in t.get("checked", {}))]
-    for number in board.numbers.values() if options.again and not options.fresh else ():
+    for number in board.numbers.values() if options.again and not fresh else ():
         if "error" in number:
             for field in boards.RESULTS:
                 number.pop(field, None)
-    for tile in board.tiles.values() if options.again and not options.fresh else ():
+    for tile in board.tiles.values() if options.again and not fresh else ():
         tile["checked"] = {name: found for name, found in tile.get("checked", {}).items() if "error" not in found}
     for each in board.lists.values():
-        each.pop("error" if options.again else "rows", None) if options.again or options.fresh else None
-        each.pop("error", None) if options.fresh else None
+        if fresh:
+            each.pop("rows", None)
+        if fresh or options.again:
+            each.pop("error", None)
     if options.command_line:
-        return checks.with_a_tool(board, options.command_line)
-    if options.database:
-        return checks.on_a_file(board, Path(os.path.abspath(os.path.expanduser(options.database))))
-    return checks.what_is_left(board)
+        reply = checks.with_a_tool(board, options.command_line)
+    elif database:
+        reply = checks.on_a_file(board, database)
+    else:
+        reply = checks.what_is_left(board)
+    if changed:
+        reply["note"] = "This is another database than last time, so everything runs again."
+    return reply
 
 
 def command_results(project, options):
@@ -305,7 +324,12 @@ def compared(board, unclear=()):
 def command_compare(project, options):
     board, text = boards.current(project, options.dashboard), text_from(options)
     if options.tile:
-        return compared(board, comparisons.compare_tile(board, options.tile, text))
+        database = Path(options.database).expanduser().resolve() if options.database else None
+        if database and options.command_line:
+            raise Problem("Give either --database or --with.")
+        return compared(board, comparisons.compare_tile(board, options.tile, text, database, options.command_line))
+    if options.database or options.command_line:
+        raise Problem("Use --tile to compare every value in an exported chart.")
     given = checks.rows_in(text)
     if isinstance(given, dict) and given:
         return compared(board, comparisons.compare_shown(board, given))
@@ -364,6 +388,8 @@ def together(was, rule, number):
 
 def command_keep(project, options):
     board = boards.current(project, options.dashboard)
+    if any("sql" in each for each in board.lists.values()):
+        boards.inside_state(project, board.path / "lists")
     ran = any("value" in each for each in board.numbers.values())
     also = {board.one(each)["id"] for each in options.also}
     path = project / STATE / "definitions.json"
@@ -392,6 +418,8 @@ def command_keep(project, options):
         if not rule:
             continue
         was = by_name.get(rule["name"].casefold(), {})
+        if rule["name"].casefold() in gone and its_sql(was) == rule["sql"]:   # saved here before, and then keep was stopped
+            del gone[rule["name"].casefold()]
         if rule["name"].casefold() in gone or was and its_sql(was) != rule["sql"] and was.get("dashboard") != board.path.name:
             reply["has_another_rule"].append({"name": rule["name"], "came_from": was.get("came_from"), "sql": its_sql(was)})
             continue
@@ -453,32 +481,51 @@ def command_sharing(project, options):
     return {"ok": True}
 
 
+def upload_file(project, workspace):
+    if not re.fullmatch(r"workspace_[a-z0-9_]{1,80}", workspace):
+        raise Problem("Give the workspace id, such as workspace_01abc.")
+    return project / STATE / f"upload-{workspace}.json"
+
+
+def item_hash(item):
+    definition = {field: value for field, value in item["definition"].items() if field != "version"}
+    return hashlib.sha256(json.dumps({**item, "definition": definition}, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def command_metrics(project, options):
+    workspace = options.workspace
+    file = upload_file(project, workspace)
     board = boards.current(project, options.dashboard)
-    items, left, same, elsewhere = [], [], [], {}
+    items, left, same, elsewhere, parsed = [], [], [], {}, {}
     without = {board.one(each)["id"] for each in options.without}
     rules = {each["name"]: each for each in load(project / STATE / "definitions.json", {"definitions": []})["definitions"]}
-    for number in (each for each in board.numbers.values() if each.get("kept") and each["id"] not in without):
+    candidates = [each for each in board.numbers.values() if each.get("kept") and each["id"] not in without]
+    pending = []
+    for number in candidates:
+        if len(items) == 100:
+            break
+        kept = rules.get(number["kept"], {})
+        sql = its_sql(kept)
+        if state(number) in ("not run", "not translated") or not sql or sql != rule_for(board, number)["sql"]:
+            left.append({"name": number["kept"], "why": "It changed since it was kept. Check, compare and keep it again."})
+            continue
         if state(number) == "differs" and not number.get("accepted_difference"):
             left.append({"name": number["kept"], "why": "It differs from the dashboard."})
             continue
-        rule = {**rule_for(board, number), **{field: rules[number["kept"]][field] for field in ("meaning", "trident") if field in rules.get(number["kept"], {})}}
+        rule = {**kept, "sql": sql}
         if number.get("in_another_way"):
             by = ", ".join(board.tiles[number["in_another_way"]]["by"])
             rule["meaning"] = f"{rule['meaning'].rstrip('. ')}. This is its value on its own: by {by} the dashboard works it out in another way, so don't group it."
-        there = number.get("in_trident", {}).get(options.workspace, {})
-        if there and there["rule"] == [rule["sql"], rule["meaning"]]:
-            same.append(rule["name"])
-            continue
+        there = number.get("in_trident", {}).get(workspace, {})
         try:
             if number.get("by"):
                 raise metric.NotAMetric(f"It only means something broken down by {', '.join(number['by'])}, so it stays a rule in the project.")
             if rule.get("trident", "no") != "no" and not number.get("in_trident"):
                 raise metric.NotAMetric("It is in Trident already: someone shared this rule from here.")
-            tables, ways = (None, []) if number.get("in_another_way") else breakdowns.ways(board, {**number, "sql": rule["sql"]})
+            tables, ways = (None, []) if number.get("in_another_way") else breakdowns.ways(board, {**number, "sql": sql}, parsed)
             parts, unit = metric.split(rule["sql"]), number.get("unit") or shown.unit_of(number.get("format"))
             made = metric.build(rule, {**parts, "tables": tables or parts["tables"]}, {
-                "workspace_id": options.workspace, "dialect": board.dialect, "dates": metric.fixed_dates(rule["sql"]),
+                "workspace_id": workspace, "dialect": board.dialect, "dates": metric.fixed_dates(sql),
                 **({"unit": unit} if unit else {}), **({"other_names": number["other_names"]} if number.get("other_names") else {}),
                 "dimensions": {each["name"]: {field: each[field] for field in ("kind", "sql", "datatype")} for each in ways}}, maker=f"bi-migration/{board.path.name}")
             if made["name"] in elsewhere:
@@ -486,36 +533,59 @@ def command_metrics(project, options):
         except metric.NotAMetric as error:
             left.append({"name": rule["name"], "why": str(error)})
             continue
+        digest = item_hash(made)
+        if there.get("digest") == digest:
+            same.append(rule["name"])
+            continue
         elsewhere[made["name"]] = rule["name"]
         made["definition"]["version"] = there.get("version", 0) + 1
-        number["trident_next"] = {"workspace": options.workspace, "version": made["definition"]["version"], "rule": [rule["sql"], rule["meaning"]]}
+        pending.append((number, {"version": made["definition"]["version"], "digest": digest}))
         items.append(made)
     if not items:
         raise Problem("There is nothing new to save there. Run keep first." if not same else "Trident has all of them already.", left_out=left)
-    file = project / STATE / "upload.json"
-    save(file, {"items": items[:100]})
+    save(file, {"items": items})
+    clear_upload(board, workspace)
+    for number, marker in pending:
+        number.setdefault("trident_next", {})[workspace] = marker
     board.save()
-    return {"ok": True, "file": str(file), "items": [each["display_name"] for each in items[:100]], "left_out": left, "there_already": same,
-            **({"note": "The first 100. Run this again for the others once these are saved."} if len(items) > 100 else {})}
+    return {"ok": True, "file": str(file), "items": [each["display_name"] for each in items], "left_out": left, "there_already": same,
+            **({"note": "The first 100. Run this again for the others once these are saved."} if len(items) + len(left) + len(same) < len(candidates) else {})}
+
+
+def clear_upload(board, workspace):
+    for number in board.numbers.values():
+        if "trident_next" in number:
+            number["trident_next"].pop(workspace, None)
+            if not number["trident_next"] or "workspace" in number["trident_next"]:
+                number.pop("trident_next")
 
 
 def command_shared(project, options):
+    workspace = options.workspace
+    file = upload_file(project, workspace)
+    boards.inside_state(project, file)
     board, given = boards.current(project, options.dashboard), given_as_json('{"Revenue": "metric_01abc"}')
+    maker = f"bi-migration/{board.path.name}/"
+    items = {each["display_name"]: each for each in load(file, {"items": []})["items"]
+             if each["workspace_id"] == workspace and each["source_id"] == maker + each["name"]}
     path = project / STATE / "definitions.json"
     kept = load(path, {"definitions": []})
     for name, there in given.items():
         number = board.one(name)
-        if not re.fullmatch(r"metric_[a-z0-9]{1,60}", str(there)) or "trident_next" not in number:
+        saved = number.get("trident_next", {}).get(workspace, {})
+        item = items.get(number.get("kept"))
+        if not re.fullmatch(r"metric_[a-z0-9]{1,60}", str(there)) or not item or saved != {
+                "version": item["definition"]["version"], "digest": item_hash(item)}:
             raise Problem(f"{name}: give the id that Trident returned for it, such as metric_01abc.")
-        saved = number.pop("trident_next")
-        number.setdefault("in_trident", {})[saved.pop("workspace")] = {**saved, "id": there}
+        number.setdefault("in_trident", {})[workspace] = {**saved, "id": there}
         number["trident"] = there
         for rule in kept["definitions"]:
             if rule["name"] == number.get("kept"):
                 rule["trident"] = there
     save(path, kept)
+    clear_upload(board, workspace)
     board.save()
-    (project / STATE / "upload.json").unlink(missing_ok=True)
+    file.unlink(missing_ok=True)
     return {"ok": True, "shared": list(given)}
 
 
@@ -559,12 +629,12 @@ def parse(arguments):
         (("--with",), {"dest": "command_line"}))
     add("results", command_results, file)
     add("dashboard", command_dashboard, (("--fetch",), {"action": "store_true"}), (("--without",), {"nargs": "+", "default": []}))
-    add("compare", command_compare, file, (("--tile",), {}))
+    add("compare", command_compare, file, (("--tile",), {}), (("--database",), {}), (("--with",), {"dest": "command_line"}))
     add("keep", command_keep, (("--also",), {"nargs": "+", "default": []}), (("--drop",), {"nargs": "+", "default": []}))
     add("offered", command_sharing)
     add("mention-trident", command_sharing)
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
-    add("shared", command_shared)
+    add("shared", command_shared, (("workspace",), {}))
     add("list", command_list)
     return parser.parse_args(arguments)
 

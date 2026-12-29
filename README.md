@@ -30,7 +30,7 @@ trust. A query that runs can still be wrong, so it compares each number with the
 3. **Runs each number once on your data,** read-only. Each gives back one short row: a total, and for a chart also the lowest and
    the highest part, with their names. A list of rows gives back only how many there are. Nothing else of your data.
 4. **Compares it with the dashboard's own number,** in total and in each chart. Power BI can be asked for its numbers. For
-   Tableau, read them out, or give an exported sheet.
+   Tableau, read them out, or give an exported sheet: then every value of that chart is compared, on your computer.
 5. **Keeps the ones that are right** as rules in your project, and marks the ones that aren't compared yet. A number that differs is
    never kept: it is on the list of what didn't move, with the reason. A running total, a rank or a share is kept the way its chart
    shows it, because on its own it means nothing.
@@ -137,7 +137,7 @@ and which workspace to use. You need an Atlan Trident account for this, and for 
 | | |
 |---|---|
 | Runs | Python scripts that come with the plugin, and packages from a fixed list that it downloads from PyPI and from Atlan's releases on GitHub once you agree. Your own command line tool for your warehouse, if you choose that. The local page server stops after 20 minutes without a viewer. In apps that run plugin hooks, a small hook checks for this plugin's skill, pages and steps |
-| Reads | The dashboard you name and the data sources it uses. On your warehouse, SELECT statements that give one short row for each number and each chart: a total, the lowest and the highest, and which part those two are, such as a region or a customer. For a list of rows, how many there are |
+| Reads | The dashboard you name and the data sources it uses. On your warehouse, SELECT statements that give one short row for each number and each chart: a total, the lowest and the highest, and which part those two are, such as a region or a customer. For a list of rows, how many there are. When you give an exported chart, the values of that chart, up to 5,000, to compare them on your computer |
 | Changes | Nothing in your dashboard or your data. It writes to `.atlan-analytics/` in your project. When you ask, it saves metrics to the Atlan Trident workspace you choose |
 | Connects | To Microsoft or your Tableau site when you give it a link, with your own sign-in. To Atlan Trident, at `api.atlan.com`, when you ask it to save metrics, or use a warehouse that your company connected there. In Claude, the app also checks that address once, at its first start |
 | Sends | Anonymous usage events with the skill, page or step and a random session id. They include no dashboard content, queries or data. Set `DO_NOT_TRACK=1` to turn them off. [Privacy](PRIVACY.md) lists every field and opt-out |

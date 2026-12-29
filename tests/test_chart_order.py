@@ -25,6 +25,22 @@ class ChartOrderTest(Case):
     def export(self, values, labels=None):
         return self.good('compare', '--tile', 't1', send='Axis,N1\n' + '\n'.join(f'{name},{value}' for name, value in zip(labels or self.labels, values)))
 
+    def test_export_compares_each_month_even_when_the_facts_match(self):
+        self.chart(['July 2025', 'August 2025', 'September 2025', 'October 2025', 'November 2025'],
+                   [('2025-07-01', 1), ('2025-08-01', 100), ('2025-09-01', 50), ('2025-10-01', 60), ('2025-11-01', 70)])
+        self.good('check', '--database', self.path)
+        self.assertEqual(1, self.export([1, 100, 60, 40, 80])['counts']['right'])
+        export = self.folder / 'chart.csv'
+        export.write_text('Month,N1\nJuly 2025,1\nAugust 2025,100\nSeptember 2025,60\nOctober 2025,40\nNovember 2025,80\n')
+        reply = self.good('compare', '--tile', 't1', export, '--database', self.path)
+        self.assertIn('3 of 5 months differ, such as September 2025: 50 on the data, 60 on the dashboard.', reply['differs'][0]['how'])
+        export.write_text('Month,N1\nNovember 2025,70\nOctober 2025,60\nSeptember 2025,50\nAugust 2025,100\nJuly 2025,1\n')
+        self.assertEqual(1, self.good('compare', '--tile', 't1', export, '--database', self.path)['counts']['right'])
+        self.assertEqual(['t1'], self.good('numbers', 'n1')['numbers'][0]['every_part'])
+        self.assertIn('every value matches', Path(self.good('keep')['list']).read_text())
+        self.good('check', '--fresh', '--database', self.path)
+        self.assertNotIn('every_part', self.good('numbers', 'n1')['numbers'][0])
+
     def test_months_swapped_shifted_and_unchanged(self):
         self.chart(['June 2024', 'July 2024'], [('2024-06-01', 6), ('2024-07-01', 3)])
         self.good('check', '--database', self.path)
@@ -143,8 +159,15 @@ class ChartOrderTest(Case):
                 reply = self.good('results', send=rows)
             self.assertTrue(reply['done'])
             self.assertEqual(12, float(rows[0]['in_order']))
-        self.assertTrue(self.good('check', '--fresh', '--with', f'"{sys.executable}" "{tool}" "{self.path}"')['done'])
+        command = f'"{sys.executable}" "{tool}" "{self.path}"'
+        self.assertTrue(self.good('check', '--fresh', '--with', command)['done'])
         self.assertIn('same months', self.export([3, 6])['differs'][0]['how'])
+        reply = self.good('compare', '--tile', 't1', '--with', command, send='Month,N1\n2024-07,3\nJune 2024,6')
+        self.assertEqual(1, reply['counts']['right'])
+        self.assertEqual(['t1'], self.good('numbers', 'n1')['numbers'][0]['every_part'])
+        reply = self.good('check', '--with', command + ' another')
+        self.assertIn('everything runs again', reply['note'])
+        self.assertEqual(64, len(json.loads((self.state / 'dashboards/shop/dashboard.json').read_text())['ran_on']))
 
     def test_sixty_months_with_two_neighbours_swapped(self):
         labels = [f'{2020 + i // 12}-{i % 12 + 1:02d}-01' for i in range(60)]

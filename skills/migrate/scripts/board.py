@@ -19,7 +19,7 @@ else:
 STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference")   # what checking adds to a number
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part")
 DECIDED = ("called", "other_names", "unit", "date", "declared_text", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
@@ -46,6 +46,15 @@ class Problem(Exception):
     def __init__(self, message, **details):
         super().__init__(message)
         self.details = details
+
+
+def inside_state(project, folder):
+    try:
+        if folder.resolve().is_relative_to((project / STATE).resolve()):
+            return
+    except (OSError, RuntimeError):
+        pass
+    raise Problem("A migration folder points outside the project's .atlan-analytics folder.")
 
 
 def load(path, otherwise=None):
@@ -268,7 +277,9 @@ def current_path(project, name):
 
 
 def current(project, name):
-    return Dashboard(current_path(project, name))
+    path = current_path(project, name)
+    inside_state(project, path / "dashboard.json")
+    return Dashboard(path)
 
 
 def renamed(sql, was, now, tables):
@@ -359,6 +370,8 @@ def carry_over(known, before):
     def key(number):
         return number["name"], json.dumps(number["filters"], sort_keys=True)
 
+    if "ran_on" in before:
+        known["ran_on"] = before["ran_on"]
     old, pairs = {key(each): each for each in before["numbers"]}, {}
     since = {"new": [], "changed": [], "translated_anew": [], "charts": [], "gone": []}
     for number in known["numbers"]:
@@ -403,6 +416,12 @@ def carry_over(known, before):
         for field in ("compared", "apart", "seen_in_charts"):
             if field in was:
                 number[field] = {still.get(place, place): found for place, found in was[field].items() if place == "total" or place in still}
+        if "every_part" in was:
+            places = [still[place] for place in was["every_part"] if place in still]
+            if places:
+                number["every_part"] = places
+            else:
+                number.pop("every_part", None)
         if any(place != "total" and place not in still and verdict is False for place, verdict in was.get("compared", {}).items()):
             number.pop("accepted_difference", None)
     ran = {(each["title"], each.get("sql")): each for each in before.get("lists", [])}
@@ -416,8 +435,26 @@ def carry_over(known, before):
 def without_empty_rows_clause(sql):
     """A tile leaves out the rows where its number is empty, with HAVING ... IS NOT NULL. A metric has no rows to leave out."""
     found = metric.clauses(sql)
-    kept = [(name, text) for name, text in found if not (name == "HAVING" and hides_empty_rows(text))]
-    return "\n".join(f"{name} {text}" for name, text in kept) if len(kept) < len(found) else sql
+    kept = []
+    for name, text in found:
+        if name == "HAVING":
+            text = without_null_tests(text)
+        if text or name != "HAVING":
+            kept.append((name, text))
+    return "\n".join(f"{name} {text}" for name, text in kept) if kept != found else sql
+
+
+def without_null_tests(text):
+    whole = unwrapped(text)
+    if hides_empty_rows(whole):
+        return ""
+    if len(metric.pieces(whole, "OR")) > 1:
+        return text
+    parts = metric.pieces(whole, "AND")
+    if len(parts) == 1:
+        return text
+    kept = list(map(without_null_tests, parts))
+    return " AND ".join(filter(None, kept)) if kept != parts else text
 
 
 def unwrapped(text):
@@ -428,7 +465,11 @@ def unwrapped(text):
 
 
 def hides_empty_rows(having):
-    return all([token[0].upper() for token in metric.tokens(each)][-3:] == ["IS", "NOT", "NULL"] for each in metric.pieces(unwrapped(having), "OR"))
+    for part in metric.pieces(unwrapped(having), "OR"):
+        words = [token[0].upper() for token in metric.tokens(unwrapped(part))]
+        if words[-3:] != ["IS", "NOT", "NULL"] or set(words[:-3]) & {"AND", "OR", "NOT", "IS", "BETWEEN", "IN", "LIKE", "=", "<", ">"}:
+            return False
+    return True
 
 
 def parts_of(sql):

@@ -1,7 +1,8 @@
 # Running the queries
 
 Every query is one SELECT that returns a short row for each number: its id, how many parts it has, their total, lowest and highest, and what the lowest
-and the highest part are called. No other data comes back. Use a read-only role when there is one. Never ask for, print or store a password, key or token.
+and the highest part are called. No other data comes back, except for `compare --tile` with an exported chart: its values are read and compared by the script,
+and stay out of the conversation. Use a read-only role when there is one. Never ask for, print or store a password, key or token.
 
 ## With a command line tool
 

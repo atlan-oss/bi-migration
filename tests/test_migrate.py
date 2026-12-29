@@ -393,11 +393,34 @@ class CheckingTest(Case):
     def test_a_second_workspace(self):
         self.good('check', '--database', self.database())
         self.good('keep')
-        self.good('metrics', 'workspace_01team')
-        self.good('shared', send={'N1': 'metric_01a', 'N2': 'metric_01b', 'N6 (status is paid)': 'metric_01c'})
-        self.assertFalse((self.project / '.atlan-analytics/upload.json').exists(), 'nobody has to tidy up')
+        made = self.good('metrics', 'workspace_01team')
+        self.good('shared', 'workspace_01team', send={'N1': 'metric_01a', 'N2': 'metric_01b', 'N6 (status is paid)': 'metric_01c'})
+        self.assertFalse(Path(made['file']).exists(), 'nobody has to tidy up')
         self.assertIn('all of them already', self.bad('metrics', 'workspace_01team')['error'])
         self.assertEqual(3, len(self.good('metrics', 'workspace_01other')['items']))
+
+    def test_receipts_belong_to_the_workspace_that_prepared_them(self):
+        self.good('check', '--database', self.database())
+        self.good('keep')
+        first = Path(self.good('metrics', 'workspace_first')['file'])
+        second = Path(self.good('metrics', 'workspace_second', '--without', 'n2')['file'])
+        self.assertEqual(('upload-workspace_first.json', 'upload-workspace_second.json'), (first.name, second.name))
+        self.bad('shared', 'workspace_second', send={'N2': 'metric_01b'})
+        self.bad('shared', '../other', send={'N1': 'metric_01a'})
+        self.good('shared', 'workspace_first', send={'N1': 'metric_01a'})
+        self.assertFalse(first.exists())
+        self.assertTrue(second.exists())
+        self.good('shared', 'workspace_second', send={'N1': 'metric_01c'})
+
+    def test_changed_metadata_is_sent_as_another_version(self):
+        self.good('check', '--database', self.database())
+        self.good('keep')
+        self.good('metrics', 'workspace_team')
+        self.good('shared', 'workspace_team', send={'N1': 'metric_01a'})
+        self.good('describe', send={'n1': {'unit': 'USD', 'other_names': ['Sales']}})
+        file = Path(self.good('metrics', 'workspace_team', '--without', 'n2', 'n6')['file'])
+        item, = json.loads(file.read_text())['items']
+        self.assertEqual(('Sales', 'USD', 2), (item['search_text'], item['definition']['output']['unit'], item['definition']['version']))
 
     def test_a_link_in_a_project_from_someone_else(self):
         outside = self.folder / 'outside.txt'
@@ -617,7 +640,7 @@ class WholeDashboardTest(WholeCase):
         self.assertEqual([{'name': 'crew_name', 'kind': 'categorical', 'datatype': 'string', 'sql': 't.crew_name'}], items['rework'].get('dimensions'))
         self.assertEqual(('GBP', None), (items['gross-margin']['output'].get('unit'), items['late-jobs']['output'].get('unit')), 'what the format says')
         self.assertEqual('t.work_date', rework['definition']['source']['timeframe_column'])
-        self.good('shared', send={'Rework': 'metric_01abc', 'Late Jobs': 'metric_01abd'})
+        self.good('shared', 'workspace_01team', send={'Rework': 'metric_01abc', 'Late Jobs': 'metric_01abd'})
         self.assertEqual('metric_01abc', self.rules()['Rework']['trident'])
         self.assertEqual({'Rework', 'Late Jobs'}, set(self.good('metrics', 'workspace_01team')['there_already']))
 

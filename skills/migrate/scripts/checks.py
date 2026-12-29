@@ -13,20 +13,22 @@ import shutil
 import sqlite3
 import subprocess
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import metric
 import shown
-from board import Problem, by_itself, label, state, warehouse_message
+from board import Problem, by_itself, inside_state, label, put_text, state, warehouse_message
+from breakdowns import folded_part
 
 SUMMARY_FACTS = ("parts", "total", "low", "high")
-FACTS, PLACES = (*SUMMARY_FACTS, "in_order"), ("low_at", "high_at")
+FACTS, PLACES = (*SUMMARY_FACTS, "in_order", "mixed"), ("low_at", "high_at")
 TEXT = {"bigquery": "STRING", "databricks": "STRING", "sqlite": "TEXT", "tsql": "NVARCHAR(200)"}
 MOST_IN_ONE, LONGEST, MOST_SHOWN = 25, 12_000, 18_000
 LONGEST_WAIT, PAUSE = 600, 2   # seconds
+MOST_PARTS = 5_000
 
 
 # ---------------------------------------------------------------- on the data
@@ -61,6 +63,20 @@ def query_for_chart(name, sql, value, part, dialect, order=None):
     """The facts of one chart. Two parts that share the lowest have no name for it."""
     kind = TEXT.get(dialect, "VARCHAR")
     facts = ["COUNT(v) parts", *(f"CAST({how}(v) AS {kind}) {fact}" for how, fact in zip(("SUM", "MIN", "MAX"), SUMMARY_FACTS[1:]))]
+    parts = metric.clauses(sql) if part else []
+    folded = folded_part(list(map(metric.without_alias, metric.pieces(parts[0][1], ","))), dict(parts).get("GROUP BY", ""), part) if (
+        parts and parts[0][0] == "SELECT" and len(parts) == len(dict(parts))) else None
+    sql = sql.strip().rstrip(";")
+    mixed = f"CAST(NULL AS {kind})"
+    if folded:
+        column, _, _ = folded
+        collation = {"sqlite": " COLLATE BINARY", "tsql": " COLLATE Latin1_General_100_BIN2"}.get(dialect, "")
+        trimmed = f"RTRIM({column}){collation}"
+        used = {metric.bare(alias or item).casefold() for item, alias in map(metric.without_alias, metric.pieces(parts[0][1], ","))}
+        low, high = (next(f"{edge}_{at}" for at in range(len(used) + 1) if f"{edge}_{at}" not in used) for edge in ("bi_min_spelling", "bi_max_spelling"))
+        parts[0] = "SELECT", f"{parts[0][1]}, MIN({trimmed}) AS {low}, MAX({trimmed}) AS {high}"
+        sql = "\n".join(f"{clause} {text}" for clause, text in parts)
+        mixed = f"CAST(COUNT(CASE WHEN different_spelling=1 THEN 1 END) AS {kind})"
     part = f"p.{part}" if part else None
     ordered = bool(order and part)
     # Warehouses don't agree on where a blank part sorts, so those are ranked apart, and left out.
@@ -69,6 +85,7 @@ def query_for_chart(name, sql, value, part, dialect, order=None):
     if ordered and dialect == "tsql":
         total_in_order = f"CONVERT({kind},SUM(v*r),3)"
     facts.append(f"{total_in_order} in_order")
+    facts.append(f"{mixed} mixed")
     for edge, fact in zip(("lo", "hi"), PLACES):
         there = f"(CASE WHEN v={edge} THEN b END)"
         place = f"CASE WHEN MIN{there}=MAX{there} THEN MIN{there} END" if part else f"CAST(NULL AS {kind})"
@@ -78,8 +95,8 @@ def query_for_chart(name, sql, value, part, dialect, order=None):
         place_text = {"sqlite": f"DATE({part})", "tsql": f"CONVERT(CHAR(10),{part},23)"}.get(dialect, f"CAST(CAST({part} AS DATE) AS {kind})")
     edges = f",{place_text} b,MIN(p.{value}) OVER() lo,MAX(p.{value}) OVER() hi" if part else ""
     shown_parts = f" WHERE p.{value} IS NOT NULL" if ordered else ""
-    return (f"SELECT '{name}' id,{','.join(facts)} FROM (SELECT p.{value} v{edges}{rank} FROM (\n"
-            f"{sql.strip().rstrip(';')}\n) p{shown_parts}) q")
+    spellings = f",CASE WHEN p.{low}{collation}<>p.{high}{collation} THEN 1 END different_spelling" if folded else ""
+    return f"SELECT '{name}' id,{','.join(facts)} FROM (SELECT p.{value} v{edges}{rank}{spellings} FROM (\n{sql}\n) p{shown_parts}) q"
 
 
 def query_for_list(name, sql, dialect):
@@ -127,10 +144,12 @@ def in_files(board, queries):
             groups.append([])
         groups[-1].append(name)
     asked, run = board.known.setdefault("asked", {}), []
-    (board.path / "check").mkdir(exist_ok=True)
+    folder = board.path / "check"
+    inside_state(board.path.parents[2], folder)
+    folder.mkdir(exist_ok=True)
     for group in filter(None, groups):
-        file = board.path / "check" / f"{len(asked) + 1}.sql"
-        file.write_text("\nUNION ALL\n".join(queries[name] for name in group) + "\n", encoding="utf-8")
+        file = folder / f"{len(asked) + 1}.sql"
+        put_text(file, "\nUNION ALL\n".join(queries[name] for name in group) + "\n")
         asked[file.name] = group
         run.append({"file": str(file), "holds": len(group)})
     if sum(Path(each["file"]).stat().st_size for each in run) < MOST_SHOWN:
@@ -178,8 +197,8 @@ def record(board, row):
         checked = tile.setdefault("checked", {})
         before = checked.get(number["id"], {})
         result = {"error": row["error"]} if "error" in row else {fact: row.get(fact) for fact in (*FACTS, *PLACES)}
-        if ("error" in before or "error" in result or number["id"] not in checked
-                or any(not same_value(before.get(fact), result[fact]) for fact in FACTS if fact != "in_order" or fact in before)
+        if ("error" in before or "error" in result or number["id"] not in checked or tile["id"] in number.get("every_part", [])
+                or any(not same_value(before.get(fact), result[fact]) for fact in FACTS if fact not in ("in_order", "mixed") or before.get(fact) is not None)
                 or any(before.get(place) != result[place]
                        and not (result[place] and axis(board, tile)[0] == "date" and str(before.get(place))[:10] == result[place])
                        for place in PLACES)):
@@ -219,6 +238,10 @@ def forget_comparison(number, place):
         number.pop("accepted_difference", None)
     for field in ("apart", "seen_in_charts"):
         number.get(field, {}).pop(place, None)
+    if place in number.get("every_part", []):
+        number["every_part"].remove(place)
+        if not number["every_part"]:
+            number.pop("every_part")
     if place == "total":
         number.pop("seen", None)
 
@@ -254,7 +277,7 @@ def failed(board, given):
     return {"ok": True, "run": run, "next": "One of these fails and the rest is fine. Run them, and give each result to: results"}
 
 
-def one_run(words, sql, folder):
+def one_run(words, sql, folder, *, allow_empty=False):
     """Send one query to the person's own command line tool: on standard input, or in a file for a tool that wants one."""
     asks = re.search(r"\{request:([\w-]+)\}", " ".join(words))   # Databricks takes a JSON request with the warehouse's id
     file = folder / ("request.json" if asks else "query.sql")
@@ -272,7 +295,7 @@ def one_run(words, sql, folder):
         raise Problem(f"The command could not run: {warehouse_message(error)}") from None
     finally:
         file.unlink()
-    if isinstance(rows, list) and rows and all("id" in row for row in rows):
+    if isinstance(rows, list) and (rows or allow_empty) and all("id" in row for row in rows):
         return rows, None
     return None, TOO_LONG if isinstance(rows, dict) and rows.get("waiting") else warehouse_message(rows["error"]) if isinstance(rows, dict) and "error" in rows else said
 
@@ -295,10 +318,17 @@ def words_of(command):
 
 
 def with_a_tool(board, command):
+    with tool_queries(board, command) as (words, folder):
+        return run_with_tool(board, words, folder)
+
+
+@contextmanager
+def tool_queries(board, command):
     folder = board.path / "check"
+    inside_state(board.path.parents[2], folder)
     folder.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=folder) as name:
-        return run_with_tool(board, words_of(command), Path(name))
+        yield words_of(command), Path(name)
 
 
 def run_with_tool(board, words, folder):
@@ -332,6 +362,20 @@ def run_with_tool(board, words, folder):
 
 def on_a_file(board, path):
     """Run what is left on a local SQLite file, which is opened to read only."""
+    with file_queries(board, path) as con:
+        while queries := to_run(board):
+            for count, (name, query) in enumerate(queries.items(), 1):
+                try:
+                    record(board, dict(zip(("id", *FACTS, *PLACES), con.execute(query).fetchone() or (name, 0))))
+                except sqlite3.Error as error:
+                    record(board, {"id": name, "error": str(error)})
+                if count % MOST_IN_ONE == 0 or count == len(queries):
+                    board.save()
+    return what_is_left(board)
+
+
+@contextmanager
+def file_queries(board, path):
     not_sqlite = f"{path.name} is not a SQLite database. For a warehouse, leave --database out."
     if not path.is_file():
         raise Problem(not_sqlite)
@@ -345,15 +389,26 @@ def on_a_file(board, path):
         for schema in sorted(schemas):
             con.execute(f'ATTACH ? AS "{schema}"', (path.as_uri() + "?mode=ro",))
         con.execute("PRAGMA query_only = ON")
-        while queries := to_run(board):
-            for count, (name, query) in enumerate(queries.items(), 1):
+        yield con
+
+
+def chart_rows(board, queries, database=None, command=None):
+    found = {}
+    if not queries:
+        return found
+    if database:
+        with file_queries(board, database) as con:
+            for sql, query in queries.items():
                 try:
-                    record(board, dict(zip(("id", *FACTS, *PLACES), con.execute(query).fetchone() or (name, 0))))
-                except sqlite3.Error as error:
-                    record(board, {"id": name, "error": str(error)})
-                if count % MOST_IN_ONE == 0 or count == len(queries):
-                    board.save()
-    return what_is_left(board)
+                    cursor = con.execute(query)
+                    found[sql] = [dict(zip((column[0] for column in cursor.description), row)) for row in cursor.fetchmany(MOST_PARTS)]
+                except sqlite3.Error:
+                    found[sql] = None
+    else:
+        with tool_queries(board, command) as (words, folder):
+            for sql, query in queries.items():
+                found[sql], _ = one_run(words, query, folder, allow_empty=True)
+    return found
 
 
 # ---------------------------------------------------------------- what came back

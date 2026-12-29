@@ -5,12 +5,22 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from math import fsum
 
+import metric
 import shown
 from board import Problem, label
-from checks import PLACES, SUMMARY_FACTS, axis, find, table_in
+from checks import MOST_PARTS, PLACES, SUMMARY_FACTS, axis, chart_rows, find, forget_comparison, table_in
 
 SLACK = {"tsql": 1e-5}   # SQL Server writes a float with six digits
 TOTALS = re.compile(r"\b(?:grand total|total(?: g[eé]n[eé]ral)?|totals|gesamt\w*|summe|totaal|totale|итого)\b|総計|合計|总计", re.I)
+DOLLARS = {"USD", "AUD", "CAD", "NZD", "SGD", "HKD", "MXN"}
+CURRENCIES = set(("AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC "
+                  "CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR "
+                  "ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK "
+                  "MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE "
+                  "SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XOF XPF "
+                  "YER ZAR ZMW ZWG").split())
+SYMBOLS = {"$": DOLLARS, "€": {"EUR"}, "£": {"GBP"}, "₹": {"INR"}, "¥": {"JPY", "CNY"}}
+CURRENCY_AT = re.compile(r"^[ (+\-−]*([a-z]{3})\s*\d|\d\s*([a-z]{3})[ )]*$", re.I)
 
 
 def compare_total(board, number, seen, same):
@@ -91,6 +101,8 @@ def another_place(ours, theirs, kind, places):
 
 def compare_facts(board, tile, number, seen, found, order=None, places_read=True):
     """One chart against the dashboard: its facts, and then which part is the lowest and the highest."""
+    if tile["id"] in number.get("every_part", []):
+        forget_comparison(number, tile["id"])
     ours = tile["checked"][number["id"]]
     names = {"parts": "{} parts on the data, and {} on the dashboard", "total": "a total of {} on the data, and {} on the dashboard",
              "low": "the lowest is {} on the data, and {} on the dashboard", "high": "the highest is {} on the data, and {} on the dashboard"}
@@ -148,6 +160,19 @@ def only_money_rounding(ours, seen, parts):
     return abs(ours - seen) <= min(0.0000501 * parts, abs(seen) / 1000)
 
 
+def currency_conflict(number, seen):
+    unit = (number.get("unit") or shown.unit_of(number.get("format")) or "").upper()
+    text = str(seen).strip()
+    found = CURRENCY_AT.search(text)
+    named = (found[1] or found[2]).upper() if found else ""
+    if named not in CURRENCIES:
+        named = next((sign for sign in SYMBOLS if sign in text), "")
+    theirs = SYMBOLS.get(named, {named})
+    ours = SYMBOLS.get(unit, {unit})
+    if named and (unit in CURRENCIES or unit in SYMBOLS) and not theirs & ours:
+        return f"This is in {named} on the dashboard and in {unit} here. Which one is it?"
+
+
 def compare_rows(board, rows):
     """The dashboard's own answers to the queries above. Returns what could not be compared, and why."""
     mark = shown.decimal_mark(str(value) for row in rows for fact, value in row.items() if fact in SUMMARY_FACTS)
@@ -162,6 +187,12 @@ def compare_rows(board, rows):
         if not ran:
             unclear.append(f"{label(number)}{' in ' + tile['title'] if tile else ''}: it hasn't run on the data. Run check first.")
         elif tile:
+            warning = next((warning for fact in SUMMARY_FACTS[1:] if (warning := currency_conflict(number, row.get(fact)))), None)
+            if warning:
+                forget_comparison(number, tile["id"])
+                board.update_verdict(number)
+                unclear.append(f"{label(number)}: {warning}")
+                continue
             ours = tile["checked"][number["id"]]
             parts = shown.as_number(row.get("parts")) or 1
             kind, places = axis(board, tile)
@@ -175,6 +206,10 @@ def compare_rows(board, rows):
                                                     for fact in SUMMARY_FACTS}, order, readable)
         else:
             total = row.get("total")
+            if warning := currency_conflict(number, total):
+                compare_total(board, number, total, None)
+                unclear.append(f"{label(number)}: {warning}")
+                continue
             can_be = shown.readings(total, mark) if isinstance(total, str) else []   # pasted text, for what Power BI returned as a number
             compare_total(board, number, can_be[0][0] if len(can_be) == 1 else total, same(number["value"], total))
     return unclear
@@ -196,10 +231,13 @@ def compare_shown(board, given):
         elif "value" not in number:
             unclear.append(f"{label(number)} hasn't run on the data yet. Run check first.")
         else:
-            same = shown.agrees(number["value"], seen, mark, shown.is_share(number.get("format")), SLACK.get(board.dialect, 1e-9))
+            warning = currency_conflict(number, seen)
+            same = None if warning else shown.agrees(number["value"], seen, mark, shown.is_share(number.get("format")), SLACK.get(board.dialect, 1e-9))
             compare_total(board, number, seen, same)
             done += 1
-            if same is None:
+            if warning:
+                unclear.append(f"{label(number)}: {warning}")
+            elif same is None:
                 can_be = sorted({value for value, *_ in shown.readings(seen, mark)}, reverse=True)
                 unclear.append(f"{label(number)}: " + (
                     f"{seen} can't be compared with {number['value']} for certain. Ask for it with more digits, or without the percent sign."
@@ -210,13 +248,18 @@ def compare_shown(board, given):
     return unclear
 
 
-def compare_tile(board, name, text):
+def compare_tile(board, name, text, database=None, command=None):
     """A tile's own data, as Tableau and Power BI export it: what it is broken down by, and then its numbers."""
     tile = board.tiles.get(name)
     if not tile or not tile["by"]:
         raise Problem("Say which chart.", tiles=[f"{each['id']} {each['page']}: {each['title']}" for each in board.tiles.values() if each["by"]][:80])
     lines = table_in(text.lstrip("\ufeff").strip())
     header, lines = [cell.strip().casefold() for cell in lines[0]] if lines else [], lines[1:]
+    detailed = database or command
+    queries = tile_queries(board, tile) if detailed else {}
+    rows = chart_rows(board, {sql: query for sql, (query, _) in queries.items()}, database, command)
+    values = value_columns(board, tile, header)
+    axes = [column for column in range(len(header)) if column not in values]
     unclear, done = [], 0
     for number in (board.numbers[each] for each in tile["numbers"]):
         ours = tile.get("checked", {}).get(number["id"])
@@ -227,13 +270,153 @@ def compare_tile(board, name, text):
         elif at is None:
             unclear.append(f"{label(number)}: no column has its name. The columns are {', '.join(header)}.")
         else:
-            compared, warning = compare_column(board, tile, number, [(line[:at] + line[at + 1:], line[at]) for line in lines if len(line) > at])
+            cells = [([line[column] for column in axes], line[at]) for line in lines if all(column < len(line) for column in [at, *axes])]
+            if warning := next((warning for _, value in cells if (warning := currency_conflict(number, value))), None):
+                forget_comparison(number, tile["id"])
+                board.update_verdict(number)
+                unclear.append(f"{label(number)}: {warning}")
+                done += 1
+                continue
+            sql = board.queries(tile).get(number["id"], (None, None))[0]
+            if detailed:
+                found = rows.get(sql)
+                reason = "the chart's parts couldn't be read on the data."
+                if found is not None:
+                    if found and shown.as_number(found[0].get("part_count")) != len(found):
+                        reason = f"the chart has more than {MOST_PARTS:,} parts."
+                    elif compare_parts(board, tile, number, cells, found, queries[sql][1][number["id"]]):
+                        done += 1
+                        continue
+                    else:
+                        reason = "the parts in the export couldn't be read separately."
+                unclear.append(f"{label(number)}: {reason} Compared the chart's facts.")
+            compared, warning = compare_column(board, tile, number, cells)
             done += compared
             if warning:
                 unclear.append(warning)
     if not done:
         raise Problem(" ".join(unclear))
     return unclear
+
+
+def value_columns(board, tile, header):
+    names = {name.casefold() for key in tile["numbers"] for name in (board.numbers[key]["name"], label(board.numbers[key]))}
+    if len(tile["numbers"]) == 1:
+        return {next((at for at, cell in enumerate(header) if cell in names), len(header) - 1)}
+    return {at for at, cell in enumerate(header) if cell in names}
+
+
+def tile_queries(board, tile):
+    sources, found = {}, {}
+    for name, (sql, value) in board.queries(tile).items():
+        sources.setdefault(sql, {})[name] = value
+    for sql, values in sources.items():
+        if not metric.only_reads(sql):
+            continue
+        parts = metric.clauses(sql)
+        selected = metric.pieces(parts[0][1], ",") if parts and parts[0][0] == "SELECT" else []
+        columns = [alias or item.rsplit(".", 1)[-1] for item, alias in map(metric.without_alias, selected)] if selected else [tile.get("part", ""), *values.values()]
+        by = [column for column in columns if metric.bare(column).casefold() not in {metric.bare(value).casefold() for value in values.values()}]
+        if len(by) != len(tile["by"]) or not all(re.fullmatch(metric.NAME, column) for column in [*by, *values.values()]):
+            continue
+        keys = {name: f"value_{at}" for at, name in enumerate(values)}
+        projection = [*(f"p.{column} AS part_{at}" for at, column in enumerate(by)),
+                      *(f"p.{column} AS {keys[name]}" for name, column in values.items())]
+        top, limit = (f"TOP ({MOST_PARTS}) ", "") if board.dialect == "tsql" else ("", f" LIMIT {MOST_PARTS}")
+        query = f"SELECT {top}'chart' AS id, COUNT(*) OVER() AS part_count, {', '.join(projection)} FROM (\n{sql.strip().rstrip(';')}\n) p{limit}"
+        if metric.only_reads(query):
+            found[sql] = query, keys
+    return found
+
+
+def part_key(value, kind, places, mark=None):
+    text = str("" if value is None else value).strip()
+    if text.casefold() in shown.EMPTY:
+        return ("",)
+    return ordered_places(text, kind, places, mark) if kind else (text.casefold(),)
+
+
+def keyed_parts(cells, axes, marks, way):
+    found = {}
+    for labels, value in cells:
+        if len(labels) != len(axes):
+            return None
+        options = [part_key(text, kind, places, mark) for text, (kind, places), mark in zip(labels, axes, marks)]
+        if not all(options):
+            return None
+        key = tuple(parts[min(way, len(parts) - 1)] for parts in options)
+        if key in found:
+            return None
+        found[key] = value
+    return found
+
+
+def same_part(raw, seen, way):
+    if seen is None:
+        return raw is None or str(raw).strip().casefold() in shown.EMPTY
+    value, near, _ = seen[min(way, len(seen) - 1)]
+    number = shown.as_number(raw)
+    return number is not None and shown.within(raw, number, value, near * 1.0001)
+
+
+def compare_parts(board, tile, number, cells, rows, value_key):
+    axes = [axis(board, {"part": True, "by": [name], "by_tables": [table]}) for name, table in
+            zip(tile["by"], tile.get("by_tables") or [None] * len(tile["by"]))]
+    columns = [f"part_{at}" for at in range(len(axes))]
+    needed = {*columns, value_key}
+    if any(not needed <= row.keys() for row in rows):
+        return False
+    source = [([row[column] for column in columns], row[value_key]) for row in rows]
+    ours = keyed_parts(source, axes, [None] * len(axes), 0)
+    if ours is None or not cells or len(cells) > MOST_PARTS + 1:
+        return False
+    if len(cells) == len(rows) + 1:
+        for at in (0, -1):
+            labels, _ = cells[at]
+            keyed = keyed_parts([cells[at]], axes, [None] * len(axes), 0)
+            if any(TOTALS.fullmatch(part.strip()) for part in labels) and not set(keyed or {}) & ours.keys():
+                cells = cells[1:] if at == 0 else cells[:-1]
+                break
+    mark = shown.decimal_mark(value for _, value in cells)
+    share = shown.is_share(number.get("format"))
+    read = [(labels, None if value.strip().casefold() in shown.EMPTY else shown.readings(value, mark, share)) for labels, value in cells]
+    if any(found == [] for _, found in read):
+        return False
+    marks = [shown.decimal_mark(labels[at] for labels, _ in read) if kind == "number" else None for at, (kind, _) in enumerate(axes)]
+    tried = []
+    for way in range(2 if any(kind for kind, _ in axes) else 1):
+        theirs = keyed_parts(read, axes, marks, way)
+        if theirs is None:
+            continue
+        keys = dict.fromkeys([*theirs, *ours])
+        for reading in range(max((len(found) for found in theirs.values() if found), default=1)):
+            different = [key for key in keys if key not in ours or key not in theirs or not same_part(ours[key], theirs[key], reading)]
+            tried.append((different, keys, theirs, reading))
+    if not tried:
+        return False
+    different, keys, theirs, reading = min(tried, key=lambda trial: len(trial[0]))
+    how = None
+    if different:
+        key = different[0]
+        name = ", ".join(say_place(part, places) if part != "" else "the blank part" for part, (_, places) in zip(key, axes))
+        seen = theirs.get(key)
+        value = seen[min(reading, len(seen) - 1)][0] if seen else None
+        mine, theirs_text = shown.side_by_side(ours.get(key), value, number.get("format"))
+        mine = mine if key in ours else "missing"
+        theirs_text = theirs_text if key in theirs else "missing"
+        places = axes[0][1] if len(axes) == 1 else "parts"
+        how = (f"{len(different)} of {len(keys)} {places} {'differs' if len(different) == 1 else 'differ'}, "
+               f"such as {name}: {mine} on the data, {theirs_text} on the dashboard.")
+    place = tile["id"]
+    if place not in number.get("every_part", []) or number.get("apart", {}).get(place) != how:
+        forget_comparison(number, place)
+    if place not in number.setdefault("every_part", []):
+        number["every_part"].append(place)
+    if how:
+        number.setdefault("apart", {})[place] = how
+    number.setdefault("compared", {})[place] = not different
+    board.update_verdict(number)
+    return True
 
 
 def export_orders(labels, kind, places):

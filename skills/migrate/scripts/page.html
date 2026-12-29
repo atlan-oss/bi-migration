@@ -222,7 +222,8 @@ function detail(n) {
       if (n.difference) comparison.append(el("p", n.difference));
     }
     for (const c of n.charts.filter(c => c.state !== "Not compared")) {
-      comparison.append(el("p", c.place + ": " + (c.difference || c.state.toLowerCase()) + "."));
+      const finding = c.difference || c.match || c.state.toLowerCase();
+      comparison.append(el("p", c.place + ": " + finding + (finding.endsWith(".") ? "" : ".")));
     }
     box.append(comparison);
   } else if (n.state === "Not compared") {

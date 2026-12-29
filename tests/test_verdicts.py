@@ -35,6 +35,87 @@ class VerdictTest(Case):
         with patch.object(migrate.runtime, 'translate', return_value=dashboard):
             return self.through_main('read', copy)
 
+    def test_keep_goes_on_after_it_was_stopped_between_its_two_files(self):
+        """The rules were saved and the dashboard's own file wasn't. They are still this dashboard's rules, and nobody else's."""
+        self.good('check', '--database', self.database())
+        kept, path = self.good('keep'), self.state / 'dashboards/shop/dashboard.json'
+        board = json.loads(path.read_text(encoding='utf-8'))
+        for each in board['numbers']:
+            each.pop('kept', None)
+        path.write_text(json.dumps(board), encoding='utf-8')
+        self.assertEqual(kept, self.good('keep'))
+
+    def test_a_changed_kept_number_is_not_exported(self):
+        self.good('check', '--database', self.database())
+        self.good('keep')
+        changed = shop()
+        changed['numbers'][0].update(formula='[Revenue] * 2', sql='SELECT SUM(t.amount) * 2 AS v FROM shop.orders t')
+        self.assertTrue(self.read_copy(changed)['ok'])
+        for when in ('before running', 'before keeping'):
+            with self.subTest(when=when):
+                reply = self.bad('metrics', 'workspace_team', '--without', 'n2', 'n6')
+                self.assertEqual([{'name': 'N1', 'why': 'It changed since it was kept. Check, compare and keep it again.'}], reply['left_out'])
+            if when == 'before running':
+                self.good('check', '--database', self.folder / 'data.sqlite')
+
+    def test_a_check_runs_again_on_another_database(self):
+        data = self.database()
+        self.good('check', '--database', data)
+        other = data.rename(self.folder / 'other.sqlite')
+        with sqlite3.connect(other) as con:
+            con.execute('UPDATE orders SET amount = amount * 2')
+        reply = self.good('check', '--database', other)
+        self.assertEqual('This is another database than last time, so everything runs again.', reply.get('note'))
+        self.assertEqual(520, float(self.good('numbers', 'n1')['numbers'][0]['value']))
+        self.assertEqual(str(other), json.loads((self.state / 'dashboards/shop/dashboard.json').read_text())['ran_on'])
+
+    def test_state_writes_require_a_directory_inside_the_project(self):
+        destination = self.project / 'other'
+        destination.mkdir()
+        dashboard = self.state / 'dashboards/shop'
+        (dashboard / 'check').symlink_to(destination, target_is_directory=True)
+        self.bad('check')
+        self.assertEqual([], list(destination.iterdir()))
+        self.good('check', '--database', self.database())
+        (dashboard / 'lists').symlink_to(destination, target_is_directory=True)
+        known = shop()
+        known['numbers'][0]['value'] = 260
+        known['lists'] = [{'id': 'l1', 'title': 'Orders', 'sql': 'SELECT id FROM shop.orders'}]
+        (dashboard / 'dashboard.json').write_text(json.dumps(known))
+        self.bad('keep')
+        self.assertEqual([], list(destination.iterdir()))
+        (dashboard / 'engine').symlink_to(destination, target_is_directory=True)
+        with patch.object(migrate.runtime, 'empty', side_effect=AssertionError('engine replacement started')) as empty:
+            self.assertFalse(self.read_copy(shop())['ok'])
+            empty.assert_not_called()
+
+    def test_metrics_parses_each_chart_once_and_only_marks_the_items_in_the_file(self):
+        dashboard = shop()
+        sql = dashboard['numbers'][0]['sql']
+        dashboard['numbers'] = [number(f'n{i}', sql, value=260) for i in range(1, 103)]
+        dashboard['tiles'] = dashboard['tiles'][:1]
+        dashboard['tiles'][0]['checked'] = {'n1': {'parts': 2, 'total': 260}}
+        self.place(dashboard)
+        self.good('keep')
+        with patch.object(breakdowns, 'query_of', wraps=breakdowns.query_of) as parse, \
+                patch.object(migrate.metric, 'build', wraps=migrate.metric.build) as build:
+            reply = self.through_main('metrics', 'workspace_team')
+            self.assertTrue(reply['ok'], reply)
+            self.assertEqual(100, len(reply['items']))
+            self.assertIn('Run this again', reply['note'])
+            self.assertEqual(1, parse.call_count)
+            self.assertEqual(100, build.call_count)
+        self.bad('shared', 'workspace_team', send={'N102': 'metric_abc'})
+
+    def test_currency_conflicts_need_clarification(self):
+        self.good('check', '--database', self.database())
+        self.good('describe', send={'n1': {'unit': 'USD'}})
+        reply = self.good('compare', send={'n1': 'EUR 260.00'})
+        self.assertEqual(['N1: This is in EUR on the dashboard and in USD here. Which one is it?'], reply['could_not_compare'])
+        self.assertEqual('not compared', self.states()['n1'])
+        self.good('compare', send={'n1': '$260.00'})
+        self.assertEqual('right in total', self.states()['n1'])
+
     def report(self):
         return content(Path(self.good('page', '--file')['file']).read_text(encoding='utf-8'))
 
