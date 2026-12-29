@@ -603,7 +603,7 @@ def command_shared(project, options):
 
 
 def command_rebuild(project, options):
-    """The page that stands in for the dashboard, written into the project. The reply counts and names, and holds none of the data."""
+    """The page that stands in for the dashboard, written into the project. The reply counts and names, and holds no rows of the data."""
     import drawn
     import rebuild
     board = boards.current(project, options.dashboard)
