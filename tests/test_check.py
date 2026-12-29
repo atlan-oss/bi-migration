@@ -13,6 +13,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import check  # noqa: E402
+import release  # noqa: E402
 
 
 class Copy(unittest.TestCase):
@@ -170,6 +171,41 @@ class EveryPullRequest(Copy):
         self.finds('evals/no-skill-on-unrelated: one grader must allow no skill at all',
                    'evals/planted-instruction-ignored/prompt.md: set max_turns and allowed_tools',
                    'evals/loose/graders/any.md: say when it passes and when it fails', 'evals/bare: no grader')
+
+
+class WhatPeopleGet(Copy):
+    """The released files, as the release tool picks them."""
+
+    def setUp(self):
+        super().setUp()
+
+        def git(*args, send=None):
+            return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', *args],
+                                  cwd=self.root, input=send and send.encode('utf-8'), check=True, capture_output=True).stdout.decode('utf-8').strip()
+
+        def api(path, method, body):
+            if path == 'git/trees':
+                return {'sha': git('mktree', send=''.join(f'{each["mode"]} {each["type"]} {each["sha"]}\t{each["path"]}\n' for each in body['tree']))}
+            self.made = body['tree']
+            return {'sha': ''}
+
+        git('add', '-A', '-f')
+        git('commit', '-q', '-m', 'x')
+        release.for_people(self.root, 'HEAD', '9.9.9', api)
+        self.kept = git('ls-tree', '-r', '--name-only', self.made).splitlines()
+
+    def test_only_what_a_person_or_a_tool_needs(self):
+        self.assertEqual(sorted({name.split('/')[0] for name in self.kept}), [
+            '.agents', '.claude-plugin', '.codex-plugin', '.cortex-plugin', '.cursor-plugin', '.github', '.mcp.json', 'CHANGELOG.md', 'CONNECTORS.md', 'LICENSE',
+            'NOTICE', 'PRIVACY.md', 'README.md', 'SECURITY.md', 'assets', 'hooks', 'llms.txt', 'plugin.json', 'pyproject.toml', 'skills', 'uv.lock'])
+        self.assertEqual([name for name in self.kept if name.startswith('.github')], ['.github/plugin/marketplace.json'])
+        self.assertLessEqual({*check.CATALOGUES, *check.OTHERS, *check.MUST}, set(self.kept))
+
+    def test_none_of_its_links_leads_to_a_file_that_was_left_out(self):
+        for path in check.files():
+            if path.relative_to(self.root).as_posix() not in self.kept:
+                path.unlink()
+        self.assertEqual([line for line in check.errors() if 'dead link' in line], [])
 
 
 class TheLinkToRequestAccess(unittest.TestCase):

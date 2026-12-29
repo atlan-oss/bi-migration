@@ -29,7 +29,8 @@ MANIFESTS = (MANIFEST, *(f'{folder}plugin.json' for folder in ('', '.codex-plugi
 PLUGIN = ('skills', 'hooks', 'pyproject.toml', 'uv.lock', 'assets', 'PRIVACY.md', '.mcp.json', *MANIFESTS)
 CHANGELOG, NOTES = 'CHANGELOG.md', 'changelog.d/'
 STABLE, BRANCH = 'stable', 'release/next'
-NOT_FOR_PEOPLE = {'tests', 'tools', 'changelog.d', 'Makefile', '.github/workflows'}
+NOT_FOR_PEOPLE = {'tests', 'tools', 'changelog.d', 'evals', 'Makefile', 'AGENTS.md', 'CONTRIBUTING.md', '.claude', '.gitignore',
+                  '.github/workflows', '.github/ISSUE_TEMPLATE', '.github/CODEOWNERS', '.github/pull_request_template.md'}
 ENGINE_REPO = 'atlan-oss/analytics-agent'
 ENGINE_RELEASES = f'repos/{ENGINE_REPO}/releases'
 ENGINE_URL = f'https://github.com/{ENGINE_REPO}/releases/download/'

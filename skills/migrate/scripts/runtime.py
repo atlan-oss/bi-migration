@@ -61,6 +61,8 @@ def start(request, folder, *, script=None, aloud=False):
     can_sign_in(request)
     groups = groups_for(request)
     missing = locked_runtime.check_ready(groups)
+    if missing == locked_runtime.SANDBOX_HELP:
+        raise Problem(missing)
     if missing:
         raise Problem(f"The packages that read dashboards aren't ready on this computer. {missing}", next=setup_check(groups))
     given = folder.with_name(f"{folder.name}-request.json")   # beside it: the engine reads into an empty folder

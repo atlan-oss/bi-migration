@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ with mock.patch.object(sys, 'path', sys.path.copy()):
     spec.loader.exec_module(setup)
 runtime = setup.locked_runtime
 INFO = subprocess.CompletedProcess([], 0, b'{"python":"3.13.1","platform":"darwin","machine":"arm64"}', b'')
+WHICH, FIND = shutil.which, runtime.installed_python   # the real ones: `setUp` replaces them
 MISS = subprocess.CompletedProcess([], 1, b'', b'network connectivity is disabled')
 
 
@@ -79,6 +81,36 @@ class Bootstrap(unittest.TestCase):
             self.assertIn('--offline --no-python-downloads', runtime.python_launcher())
             self.assertEqual(runtime.environment()['PYTHONUTF8'], '1')
             self.assertEqual(runtime.decode_utf8('répertoire/name'.encode()), 'répertoire/name')
+
+    @unittest.skipIf(os.name == 'nt', 'a link to Python cannot start it there')
+    def test_uvs_own_python_is_known_by_its_file_not_by_its_folder(self):
+        # Homebrew's Python calls itself /opt/homebrew/opt/..., while uv puts /opt/homebrew/bin first on the PATH.
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        real, linked, other = (folder / name for name in ('opt', 'bin', 'person'))
+        for place in (real, linked, other):
+            place.mkdir()
+        for python in (real / 'python3.13', other / 'python3'):
+            python.write_text('', encoding='utf-8')
+            python.chmod(0o700)
+        (linked / 'python3.13').symlink_to(real / 'python3.13')
+        (linked / 'python3').symlink_to(real / 'python3.13')
+        env = {key: value for key, value in os.environ.items() if key != runtime._HOST_PATH}
+        with mock.patch.object(sys, 'executable', str(real / 'python3.13')), mock.patch.object(runtime.shutil, 'which', WHICH):
+            for path, first in (((linked,), 'uv run'), ((linked, other), 'python3')):
+                with self.subTest(path), mock.patch.dict(os.environ, {**env, 'UV_RUN_RECURSION_DEPTH': '1',
+                                                                      'PATH': os.pathsep.join(map(str, path))}, clear=True):
+                    self.assertTrue(runtime.python_launcher().startswith(first), runtime.python_launcher())
+            with mock.patch.dict(os.environ, {**env, 'PATH': str(linked)}, clear=True):
+                os.environ.pop('UV_RUN_RECURSION_DEPTH', None)
+                self.assertEqual('python3', runtime.python_launcher(), 'without uv it is the person\'s own')
+
+    def test_a_newer_python_is_found_without_writing_to_the_package_folder(self):
+        # In Codex's sandbox uv may not write there, so a step that only looks for Python would ask the person.
+        self.uv.return_value = subprocess.CompletedProcess([], 0, sys.executable.encode(), b'')
+        self.assertEqual(sys.executable, FIND())
+        asked = self.uv.call_args.args[0]
+        self.assertEqual(['python', 'find'], asked[1:3])
+        self.assertIn('--no-cache', asked)
 
     def test_missing_and_damaged_tools_name_their_recovery_commands(self):
         self.uv.return_value = subprocess.CompletedProcess([], 1, b'core', b'private diagnostic')
