@@ -216,6 +216,27 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
         self.assertTrue(reply["ok"], reply)
         self.assertEqual(json.loads(offers.read_text(encoding="utf-8")), {"offered": date.today().isoformat()})
 
+    def test_keep_says_when_the_answer_ends_with_the_offer(self):
+        """An agent reads this reply right before it answers. A step further up in the skill was missed."""
+        database = self.board()
+        self.assertTrue(self.migrate("check", "--database", database, **self.sandbox)["ok"])
+        keep = lambda: self.migrate("keep", **self.sandbox).get("offer_to_share")
+        self.assertIsNone(keep(), "nothing was compared yet")
+        self.assertTrue(self.migrate("compare", send={"n1": 4000}, **self.sandbox)["ok"])
+        self.assertIsNone(keep(), "it differs")
+        self.assertTrue(self.migrate("compare", send={"n1": 4242}, **self.sandbox)["ok"])
+        self.assertIs(keep(), True)
+        (self.state / "offers.json").write_text(json.dumps({"share_declined": date.today().isoformat()}), encoding="utf-8")
+        self.assertIsNone(keep(), "they said no")
+        (self.state / "offers.json").unlink()
+        self.assertTrue(self.migrate("mention-trident", **self.sandbox)["ok"])
+        self.assertIs(keep(), True, "they may have signed in since")
+        self.assertTrue(self.migrate("offered", **self.sandbox)["ok"])
+        self.assertIsNone(keep(), "offered already")
+        self.assertTrue(self.migrate("metrics", "workspace_id", **self.sandbox)["ok"])
+        self.assertTrue(self.migrate("shared", "workspace_id", send={"n1": "metric_sample"}, **self.sandbox)["ok"])
+        self.assertIsNone(keep(), "it is there already")
+
     def test_sharing_remembers_the_other_plugins_notes(self):
         self.board()
         self.assertTrue(self.migrate("check", "--database", "sample.sqlite", **self.sandbox)["ok"])

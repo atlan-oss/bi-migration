@@ -447,10 +447,25 @@ def command_keep(project, options):
     reply["comparison_scope"] = migration_report.comparison_scope(
         {"right": len(reply["moved"]) - len(reply["moved_in_total_only"]) - len(reply["moved_where_compared"]),
          "right in total": len(reply["moved_in_total_only"]), "right where compared": len(reply["moved_where_compared"])})
+    # Read right before the answer, so an agent doesn't forget how it ends.
+    to_share = any(number.get("kept") in reply["moved"] and not number.get("trident") and not by_name[number["kept"].casefold()].get("trident")
+                   for number in board.numbers.values())
+    if to_share and not offered_lately(project / STATE, by_name.values()):
+        reply["offer_to_share"] = True
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed)}
 
 
 # ---------------------------------------------------------------- Atlan Trident
+
+def offered_lately(folder, kept):
+    """In the last 30 days, and nobody has shared a metric from this project since."""
+    try:
+        noted = json.loads((folder / "offers.json").read_text(encoding="utf-8"))
+        previous = date.fromisoformat(noted.get("offered") or noted["share_declined"])
+    except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return date.today() - previous < timedelta(days=30) and not any(str(rule.get("trident", "")).startswith("metric_") for rule in kept)
+
 
 def command_sharing(project, options):
     board = boards.current(project, options.dashboard)
@@ -465,15 +480,8 @@ def command_sharing(project, options):
     if offer:
         if path.is_symlink():
             raise Problem("The project's offers.json file is a link.")
-        try:
-            noted = json.loads(path.read_text(encoding="utf-8"))
-            previous = date.fromisoformat(noted.get("offered") or noted["share_declined"])
-        except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError):
-            previous = None
-        if previous is not None and today - previous < timedelta(days=30):
-            kept = load(folder / "definitions.json", {"definitions": []})["definitions"]
-            if not any(str(rule.get("trident", "")).startswith("metric_") for rule in kept):
-                raise Problem("Sharing was already offered in this project in the last 30 days.")
+        if offered_lately(folder, load(folder / "definitions.json", {"definitions": []})["definitions"]):
+            raise Problem("Sharing was already offered in this project in the last 30 days.")
         save(path, {"offered": today.isoformat()})
         return {"ok": True}
     try:
