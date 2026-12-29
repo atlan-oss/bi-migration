@@ -26,7 +26,7 @@ from importlib.util import find_spec
 from metrics_agent import plugs
 step = subprocess.run([sys.executable, '-c', 'import metrics_agent; print(metrics_agent.__file__)'],
                       capture_output=True, encoding='utf-8', check=True).stdout.strip()
-print(json.dumps({'engine': metrics_agent.__file__, 'version': version('atlan-analytics-engine'), 'step': step, 'connectors': [name for name in sorted(plugs.installed()) if plugs.load(name)],
+print(json.dumps({'engine': metrics_agent.__file__, 'version': version('analytics-engine'), 'step': step, 'connectors': [name for name in sorted(plugs.installed()) if plugs.load(name)],
                   'more': [name for name in ('duckdb', 'pbixray', 'azure') if find_spec(name)]}))
 """
 
@@ -37,7 +37,7 @@ class Reading(Case):
         self.assertEqual(done.returncode, 0, done.stderr)
         seen = json.loads(done.stdout)
         self.assertEqual(seen['engine'], seen['step'])
-        self.assertIn(f'name = "atlan-analytics-engine"\nversion = "{seen["version"]}"', (ROOT / 'uv.lock').read_text(encoding='utf-8'))
+        self.assertIn(f'name = "analytics-engine"\nversion = "{seen["version"]}"', (ROOT / 'uv.lock').read_text(encoding='utf-8'))
         self.assertEqual(seen['connectors'], ['files', 'local-files', 'powerbi-fabric', 'tableau-cloud'])
         self.assertEqual(seen['more'], [])
 

@@ -22,7 +22,7 @@ MUST = ('README.md', 'LICENSE', 'NOTICE', 'PRIVACY.md', 'CHANGELOG.md', 'CONNECT
 LITTER = {'.ds_store', 'thumbs.db', 'desktop.ini', '__macosx'}
 # These ways to name a package are refused or held. pyproject.toml and uv.lock pin every package this plugin uses.
 PACKAGES = {'requirements.txt', 'setup.py', 'Dockerfile', '.python-version', '.npmrc', 'uv.toml', 'package.json'}
-ENGINE = re.compile(r'https://github\.com/atlan-oss/analytics-agent/releases/download/engine-v([\d.]+)/atlan_analytics_engine-\1-py3-none-any\.whl')
+ENGINE = re.compile(r'https://github\.com/atlan-oss/analytics-agent/releases/download/engine-v([\d.]+)/analytics_engine-\1-py3-none-any\.whl')
 DOWNLOADS = re.compile(r'\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba|z)?sh\b|\b(?:uvx|pipx run|npx|bunx)\b|\bpip3? install\b'
                        r'|\buv (?:pip|tool|python) install\b|\bclaude mcp add\b|\bgit clone\b|\bbrew install\b')
 # Codex refuses a skill that says so, and tells the person.

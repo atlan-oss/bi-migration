@@ -123,7 +123,7 @@ class Setup(unittest.TestCase):
     def test_the_preview_says_about_how_much_this_computer_downloads(self):
         packages = {groups: setup.locked(groups) for groups in ((), ("pbix",))}
         for group in packages.values():
-            engine = next(each for each in group if each["name"] == "atlan-analytics-engine")
+            engine = next(each for each in group if each["name"] == "analytics-engine")
             engine["wheels"][0]["size"] = 1497130
         self.enterContext(mock.patch.object(setup, "locked", side_effect=lambda groups: packages[tuple(groups)]))
         size = lambda name: self.cli("--plan", name)["download_size"]

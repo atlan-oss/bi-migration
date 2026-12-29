@@ -34,8 +34,8 @@ ENGINE_REPO = 'atlan-oss/analytics-agent'
 ENGINE_RELEASES = f'repos/{ENGINE_REPO}/releases'
 ENGINE_URL = f'https://github.com/{ENGINE_REPO}/releases/download/'
 ENGINE_TAG = re.compile(r'engine-v([0-9]+\.[0-9]+\.[0-9]+)')
-ENGINE_PIN = re.compile(r'"atlan-analytics-engine @ (' + re.escape(ENGINE_URL) +
-                        r'engine-v([0-9]+\.[0-9]+\.[0-9]+)/atlan_analytics_engine-\2-py3-none-any\.whl)"')
+ENGINE_PIN = re.compile(r'"analytics-engine @ (' + re.escape(ENGINE_URL) +
+                        r'engine-v([0-9]+\.[0-9]+\.[0-9]+)/analytics_engine-\2-py3-none-any\.whl)"')
 PINS = ('pyproject.toml', 'uv.lock')
 LEVELS = ('patch', 'minor')
 LOOKS, PAUSE = 50, 30
@@ -180,7 +180,7 @@ def latest_engine(current, api):
 def engine_files(root, ref, current, release):
     tag = release['tag_name']
     number = ENGINE_TAG.fullmatch(tag)[1]
-    name = f'atlan_analytics_engine-{number}-py3-none-any.whl'
+    name = f'analytics_engine-{number}-py3-none-any.whl'
     address = f'{ENGINE_URL}{tag}/{name}'
     old_address, old_number = current.groups()
     asset = next((asset for asset in release.get('assets', []) if asset['name'] == name), {})
@@ -189,13 +189,13 @@ def engine_files(root, ref, current, release):
             or type(size) is not int or size <= 0):
         raise Refused(f'Engine {number} has no wheel with a published SHA-256 fingerprint and size.')
     project, lock = (git(root, 'show', f'{ref}:{path}', strip=False) for path in PINS)
-    version = f'name = "atlan-analytics-engine"\nversion = "{old_number}"'
+    version = f'name = "analytics-engine"\nversion = "{old_number}"'
     wheel = re.compile(r'\{ url = "' + re.escape(old_address) + r'", hash = "sha256:[0-9a-f]{64}"(?:, size = [0-9]+)? \}')
     if project.count(old_address) != 1 or lock.count(old_address) != 3 or lock.count(version) != 1 or len(wheel.findall(lock)) != 1:
         raise Refused(f'Cannot find the engine {old_number} pin in pyproject.toml and uv.lock.')
     lock = wheel.sub(f'{{ url = "{old_address}", hash = "{digest}", size = {size} }}', lock)
     return {PINS[0]: project.replace(old_address, address),
-            PINS[1]: lock.replace(old_address, address).replace(version, f'name = "atlan-analytics-engine"\nversion = "{number}"')}
+            PINS[1]: lock.replace(old_address, address).replace(version, f'name = "analytics-engine"\nversion = "{number}"')}
 
 
 def engine_note(release):

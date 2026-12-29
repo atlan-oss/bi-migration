@@ -17,14 +17,14 @@ import packages
 
 
 def the_engine(packages):
-    return next(package for package in packages if package['name'] == 'atlan-analytics-engine')
+    return next(package for package in packages if package['name'] == 'analytics-engine')
 
 
 class AnalyticsLock(unittest.TestCase):
     def setUp(self):
         self.manifest = tomllib.loads((PLUGIN / 'pyproject.toml').read_text(encoding='utf-8'))
         self.packages = tomllib.loads((PLUGIN / 'uv.lock').read_text(encoding='utf-8'))['package']
-        self.engine = f'atlan-analytics-engine @ {the_engine(self.packages)["source"]["url"]}'
+        self.engine = f'analytics-engine @ {the_engine(self.packages)["source"]["url"]}'
 
     def test_one_plain_project_and_one_lock(self):
         self.assertEqual(list(PLUGIN.rglob('pyproject.toml')), [PLUGIN / 'pyproject.toml'])
@@ -57,7 +57,7 @@ class AnalyticsLock(unittest.TestCase):
 
     def test_the_engine_is_a_release_of_analytics_agent(self):
         engine = the_engine(self.packages)
-        address = (f'https://github.com/atlan-oss/analytics-agent/releases/download/engine-v{engine["version"]}/atlan_analytics_engine-{engine["version"]}-py3-none-any.whl')
+        address = (f'https://github.com/atlan-oss/analytics-agent/releases/download/engine-v{engine["version"]}/analytics_engine-{engine["version"]}-py3-none-any.whl')
         self.assertEqual((engine['source'], [item['url'] for item in engine['wheels']]), ({'url': address}, [address]))
         self.assertRegex(engine['wheels'][0]['hash'], r'^sha256:[0-9a-f]{64}$')
 
@@ -74,7 +74,7 @@ class AnalyticsLock(unittest.TestCase):
 
     def test_every_other_distribution_has_pypi_wheels_with_hashes(self):
         for package in self.packages:
-            if package['source'] == {'virtual': '.'} or package['name'] == 'atlan-analytics-engine':
+            if package['source'] == {'virtual': '.'} or package['name'] == 'analytics-engine':
                 continue
             name = package['name']
             self.assertNotIn(name, {'pip', 'setuptools', 'hatchling', 'wheel'})

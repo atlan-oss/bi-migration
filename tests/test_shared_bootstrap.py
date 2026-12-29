@@ -83,7 +83,7 @@ class Bootstrap(unittest.TestCase):
     def test_missing_and_damaged_tools_name_their_recovery_commands(self):
         self.uv.return_value = subprocess.CompletedProcess([], 1, b'core', b'private diagnostic')
         problem = runtime.check_ready(())
-        self.assertIn('uv cache clean atlan-analytics-engine', problem)
+        self.assertIn('uv cache clean analytics-engine', problem)
         self.assertIn('step 1 of its migrate skill', problem)
         self.assertNotIn('private diagnostic', problem)
         self.uv.return_value = MISS

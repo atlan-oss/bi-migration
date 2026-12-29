@@ -304,17 +304,17 @@ class EngineUpdates(Repo):
         super().setUp()
         old = self.engine('1.0.0')['assets'][0]
         address = old['browser_download_url']
-        self.write('pyproject.toml', f'[project]\ndependencies = ["atlan-analytics-engine @ {address}"]\n')
-        self.write('uv.lock', f'[[package]]\nname = "atlan-analytics-engine"\nversion = "1.0.0"\nsource = {{ url = "{address}" }}\n'
+        self.write('pyproject.toml', f'[project]\ndependencies = ["analytics-engine @ {address}"]\n')
+        self.write('uv.lock', f'[[package]]\nname = "analytics-engine"\nversion = "1.0.0"\nsource = {{ url = "{address}" }}\n'
                    f'wheels = [\n    {{ url = "{address}", hash = "{old["digest"]}", size = 123 }},\n]\n\n'
-                   f'[package.metadata]\nrequires-dist = [{{ name = "atlan-analytics-engine", url = "{address}" }}]\n')
+                   f'[package.metadata]\nrequires-dist = [{{ name = "analytics-engine", url = "{address}" }}]\n')
         self.first = self.commit()
         self.github.ci_failed.add(self.git('rev-parse', 'HEAD^'))
         self.publish()
 
     def engine(self, version, digest='a', **attributes):
         tag = f'engine-v{version}'
-        name = f'atlan_analytics_engine-{version}-py3-none-any.whl'
+        name = f'analytics_engine-{version}-py3-none-any.whl'
         asset = {'name': name, 'digest': 'sha256:' + digest * 64, 'size': 123 if version == '1.0.0' else 456,
                  'browser_download_url': f'https://github.com/atlan-oss/analytics-agent/releases/download/{tag}/{name}'}
         engine = {'tag_name': tag, 'draft': False, 'prerelease': False, 'body': '- Engine changes.', 'assets': [asset], **attributes}
