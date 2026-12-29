@@ -267,7 +267,7 @@ def command(project, options):
 
 
 def run(project, options):
-    steps = {"read": "Read", "describe": "Explained", "write": "Explained", "check": "Run", "results": "Run",
+    steps = {"read": "Read", "begin": "Read", "describe": "Explained", "write": "Explained", "check": "Run", "results": "Run",
              "compare": "Compared", "dashboard": "Compared", "keep": "Kept", "shared": "Shared"}
     token = boards.CURRENT_STEP.set(steps.get(options.command))
     try:

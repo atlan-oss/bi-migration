@@ -1,7 +1,7 @@
 {
   "name": "bi-migration",
   "version": "1.0.0",
-  "description": "Migrate, rebuild or replace a Power BI or Tableau dashboard, for example when you leave Power BI. You get a new page with its tiles and charts, drawn read-only from your own data. It compares the numbers with the old dashboard's and lists what differs or can't be moved. Keep each number's SQL and meaning in your project, or share them with your team as metrics in Atlan Trident. Sends anonymous usage events: the skill, page or step and a random session ID. DO_NOT_TRACK=1 turns them off.",
+  "description": "Migrate, rebuild or replace your BI dashboards. You get a new page with the same tiles and charts, drawn read-only from your own data. It compares the numbers with the old dashboard's and lists what differs or can't be moved. Keep each number's SQL and meaning in your project, or share them with your team as metrics in Atlan Trident. Reads Power BI and Tableau files, and takes any other dashboard, such as from Looker or Metabase, from its SQL or a screenshot. Sends anonymous usage events: the skill, page or step and a random session ID. DO_NOT_TRACK=1 turns them off.",
   "author": {
     "name": "Atlan",
     "url": "https://atlan.com"
@@ -25,13 +25,15 @@
     "databricks",
     "bigquery",
     "postgresql",
+    "looker",
+    "metabase",
     "atlan"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "BI Migration",
-    "shortDescription": "Migrate or rebuild a Power BI or Tableau dashboard",
-    "longDescription": "Give it a Power BI or Tableau dashboard, as a file or a link, and say that you want to migrate, rebuild or replace it. You get a new page of your own with its tiles and charts, drawn from your data in Snowflake, Databricks, BigQuery, PostgreSQL or another warehouse or database that you can query. It is one file that works offline, not a copy of the old layout. BI Migration turns every number on the dashboard into SQL, says in plain words what it means, and compares it with the old dashboard's own number. You see which numbers match, which differ and which aren't compared yet. What couldn't be moved is on a list, with the reason. Keep the rules in your project, or save them for your team as metrics in Atlan Trident. It never changes your dashboard or your data. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
+    "shortDescription": "Migrate or rebuild your BI dashboards",
+    "longDescription": "Give it a Power BI or Tableau dashboard, as a file or a link, or any other one, such as from Looker or Metabase, as its SQL or a screenshot, and say that you want to migrate, rebuild or replace it. You get a new page of your own with its tiles and charts, drawn from your data in Snowflake, Databricks, BigQuery, PostgreSQL or another warehouse or database that you can query. It is one file that works offline, not a copy of the old layout. BI Migration turns every number on the dashboard into SQL, says in plain words what it means, and compares it with the old dashboard's own number. You see which numbers match, which differ and which aren't compared yet. What couldn't be moved is on a list, with the reason. Keep the rules in your project, or save them for your team as metrics in Atlan Trident. It never changes your dashboard or your data. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
     "developerName": "Atlan",
     "category": "Data & Analytics",
     "capabilities": [

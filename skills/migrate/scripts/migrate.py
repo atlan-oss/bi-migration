@@ -3,6 +3,8 @@
 
     migrate.py read FILE_FOLDER_OR_LINK [--dialect D]   read a dashboard and turn every number on it into SQL. With --moved OLD=NEW: its tables
                                                         have another place now, such as --moved OLD_DB.SALES=NEW_DB.MART
+    migrate.py begin                                    a dashboard of any other tool, tile by tile, as JSON on standard input: its own queries, or
+                                                        what a screenshot shows and SQL written for it
     migrate.py page [--file]                            open the migration page or write a copy for offline viewing
     migrate.py numbers [ID ...] [--after ID]            every number in short, or some of them with their SQL
     migrate.py describe                                 names and meanings, as JSON on standard input: {"n1": {"meaning": "..."}}
@@ -41,6 +43,7 @@ sys.dont_write_bytecode = True   # an update replaces the plugin's folder, so le
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told to leave this folder out
 import board as boards  # noqa: E402
 import breakdowns  # noqa: E402
+import by_hand  # noqa: E402
 import checks  # noqa: E402
 import comparisons  # noqa: E402
 import metric  # noqa: E402
@@ -139,6 +142,27 @@ def command_read(project, options):
                if before and before["source"] != known["source"] else {})}
 
 
+def command_begin(project, options):
+    known = by_hand.board_from(given_as_json(by_hand.EXAMPLE))
+    home = project / STATE / "dashboards"
+    path = home / metric.short_name(options.dashboard or known["dashboard"])
+    for each in (home, path, path / "dashboard.json"):
+        boards.inside_state(project, each)
+    before = load(path / "dashboard.json")
+    if before and Dashboard(path).tool != known["tool_name"] or before and before["tool"] != "other":
+        raise Problem(f"There is a {Dashboard(path).tool} dashboard with this name here. Give this one a name of its own: --dashboard NAME.")
+    since = boards.carry_over(known, before) if before else None
+    boards.tell_apart(known)
+    save(path / "dashboard.json", known)
+    board = Dashboard(path)
+    for number in board.numbers.values():
+        board.update_verdict(number)
+    wrong = by_hand.leave_out_wrong_formats(board)   # for what has run already
+    board.save()
+    return {**migration_report.summary(board), **({"formats_left_out": wrong} if wrong else {}), **({} if since is None else {"since_last_time": since or "nothing changed"}),
+            "next": "Run check. Each number only counts as moved once it gives the dashboard's own number."}
+
+
 # ---------------------------------------------------------------- look, describe, write
 
 def command_numbers(project, options):
@@ -206,6 +230,8 @@ def command_write(project, options):
         raise Problem("In chart, select what the chart breaks the number down by, and then the number AS v." if charts else "No chart breaks this number down. Send only sql.")
     if not number.get("written"):
         number["instead_of"] = number.get("sql")   # so that reading the dashboard again can tell whether its own translation changed
+    if board.known["tool"] == "other" and isinstance(number.get("seen"), str):
+        number["shows"] = number["seen"]   # the new SQL is compared with the same number
     for field in ("why", "by", "tile", "column", "in_another_way", "dates", "date", *boards.RESULTS):
         number.pop(field, None)
     for tile in board.tiles_with(number):
@@ -214,6 +240,8 @@ def command_write(project, options):
     if chart:
         charts[0].setdefault("written", {})[number["id"]] = chart
     number.update({"sql": sql} if sql else {"sql": chart, "by": charts[0]["by"], "tile": charts[0]["id"]}, written=True)
+    if board.known["tool"] == "other":
+        number["tables"] = by_hand.tables_of("\n".join(given.values()))
     board.save()
     todo = [] if chart else [f"{tile['id']} {tile['title']}, by {', '.join(tile['by'])}" for tile in charts[:1]]
     return {"ok": True, "next": "Run check, then compare. A number with your own SQL only counts as moved once it gives the dashboard's own number.",
@@ -267,6 +295,7 @@ def command_check(project, options):
         reply = checks.on_a_file(board, database)
     else:
         reply = checks.what_is_left(board)
+    reply = with_what_they_saw(board, reply)
     if changed:
         reply["note"] = "This is another database than last time, so everything runs again."
     return reply
@@ -282,13 +311,30 @@ def command_results(project, options):
         raise Problem("These rows have no total. Give every column that the query returned.")
     for row in given:
         checks.record(board, row)
-    return checks.what_is_left(board)
+    return with_what_they_saw(board, checks.what_is_left(board))
+
+
+def with_what_they_saw(board, reply):
+    """What a dashboard given by hand showed was said before its SQL ran, and is compared once, as soon as it has run."""
+    wrong = by_hand.leave_out_wrong_formats(board)
+    if wrong:
+        reply["formats_left_out"] = wrong
+        board.save()
+    given = {each["id"]: each.pop("shows") for each in board.numbers.values() if "shows" in each and "value" in each} if reply.get("done") else {}
+    if not given:
+        return reply
+    try:
+        unclear = comparisons.compare_shown(board, given)
+    except Problem as error:
+        unclear = [str(error)]
+    found = compared(board, unclear)
+    return {**reply, **{field: found[field] for field in ("counts", "differs", "could_not_compare") if found[field]}}
 
 
 def command_dashboard(project, options):
     board = boards.current(project, options.dashboard)
     if board.known["tool"] != "powerbi":
-        raise Problem("Tableau has no such query. Read the numbers on the dashboard, or export a sheet's data, and give them to: compare")
+        raise Problem(f"{board.tool} has no such query. Read the numbers on the dashboard, or export a sheet's data, and give them to: compare")
     without = {board.one(each)["id"] for each in options.without}
     query, left = power_bi_queries.query_for_power_bi(board, without=without)
     if not query and any(number.get("in_model") for number in board.numbers.values()):
@@ -334,10 +380,12 @@ def command_compare(project, options):
             raise Problem("Give either --database or --with.")
         return compared(board, comparisons.compare_tile(board, options.tile, text, database, options.command_line))
     if options.database or options.command_line:
-        raise Problem("Use --tile to compare every value in an exported chart.")
+        raise Problem("For single numbers, leave --database and --with out. They are for every value in an exported chart, with --tile.")
     given = checks.rows_in(text)
     if isinstance(given, dict) and given:
         return compared(board, comparisons.compare_shown(board, given))
+    if board.known["tool"] == "other":   # rows with an id are what our own check returns
+        raise Problem('Give the numbers as they stand on the dashboard: {"Revenue": "$1,204,310"}. For a chart, its exported data with --tile.')
     if isinstance(given, list) and given and all("id" in row for row in given):
         return compared(board, comparisons.compare_rows(board, given))
     raise Problem('Give the numbers as JSON, {"Revenue": "1.2M", "Margin": "34.1%"}, or what Power BI returned for its query.')
@@ -349,7 +397,7 @@ def rule_for(board, number):
     """The number as a rule of this project, in the form that Analytics Agent keeps its rules in too."""
     places = board.places(number)
     tables = ", ".join(number.get("tables", [])) or board.known["dashboard"]
-    came_from = f"{board.tool} dashboard {board.known['dashboard']}" + (f", {places[0]}" if places else ", a formula on no tile")
+    came_from = ("D" if board.tool == by_hand.UNKNOWN else f"{board.tool} d") + f"ashboard {board.known['dashboard']}" + (f", {places[0]}" if places else ", a formula on no tile")
     dates = [number["date"]] if number.get("date") else number.get("dates", [])
     meaning = number.get("meaning") or f"As calculated in {board.known['dashboard']}: {number.get('formula') or label(number)}"
     return {"name": label(number), "meaning": meaning, "source": tables[:500], "came_from": came_from[:500], "date": date.today().isoformat(),
@@ -391,6 +439,9 @@ def together(was, rule, number):
             **({"rules": rules} if rules or isinstance(was.get("rules"), dict) else {})}
 
 
+NOT_KEPT = {"not compared": "not compared with the dashboard yet, so it is no rule", "differs": "it differs from the dashboard", "not translated": "it has no SQL yet"}
+
+
 def command_keep(project, options):
     board = boards.current(project, options.dashboard)
     if any("sql" in each for each in board.lists.values()):
@@ -405,7 +456,7 @@ def command_keep(project, options):
     if not ran and not gone:
         raise Problem("Nothing has run on the data yet. Run check first, so that only numbers that work are kept.")
     reply = {"moved": [], "moved_in_total_only": [], "moved_where_compared": [], "kept_but_not_compared": [], "kept_although_it_differs": [],
-             "has_another_rule": [], "no_longer_kept": []}
+             "not_kept": [], "has_another_rule": [], "no_longer_kept": []}
     for name in options.drop:
         key = name.casefold()
         if key not in gone:
@@ -421,6 +472,8 @@ def command_keep(project, options):
             reply["no_longer_kept"] += [] if rule else [label(number)]
         number.pop("kept", None)
         if not rule:
+            if board.known["tool"] == "other" and kind != "text":
+                reply["not_kept"].append(f"{label(number)}: {NOT_KEPT.get(kind, kind)}")
             continue
         was = by_name.get(rule["name"].casefold(), {})
         if rule["name"].casefold() in gone and its_sql(was) == rule["sql"]:   # saved here before, and then keep was stopped
@@ -676,6 +729,7 @@ def parse(arguments):
     file = (("file",), {"nargs": "?"})
     add("page", page.command, (("--file",), {"action": "store_true"}))
     add("read", command_read, (("where",), {}), (("--dialect",), {}), (("--moved",), {"nargs": "+", "default": []}))
+    add("begin", command_begin)
     add("numbers", command_numbers, (("ids",), {"nargs": "*"}), (("--after",), {}))
     add("describe", command_describe)
     add("write", command_write, (("id",), {}))

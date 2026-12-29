@@ -173,6 +173,20 @@ def currency_conflict(number, seen):
         return f"This is in {named} on the dashboard and in {unit} here. Which one is it?"
 
 
+def rounded_too_far(board, ours, texts, mark, share):
+    """SQL that was written for a number on a screenshot fits 1.2M by chance: anything within 50,000 does. A whole number is exact, 34.1% is
+    as much as a dashboard shows, and one with K or M needs enough digits of its own, such as 1,204.31K."""
+    if board.known["tool"] != "other":
+        return False
+    found, whole = [read[0] for text in texts if (read := shown.readings(text, mark, share))], shown.as_number(ours)
+    exact = whole is not None and whole.is_integer() and all(isinstance(value, int) for value, _, _ in found)
+    room = 0.0005 if any(near > 1 for _, near, _ in found) else 0.005
+    return not exact and sum(near for _, near, _ in found) > room * sum(abs(value) for value, _, _ in found)
+
+
+ROUNDED = "is rounded too far to show that the SQL is right. Ask for the exact number, such as from its tooltip or an export."
+
+
 def compare_rows(board, rows):
     """The dashboard's own answers to the queries above. Returns what could not be compared, and why."""
     mark = shown.decimal_mark(str(value) for row in rows for fact, value in row.items() if fact in SUMMARY_FACTS)
@@ -233,9 +247,12 @@ def compare_shown(board, given):
         else:
             warning = currency_conflict(number, seen)
             same = None if warning else shown.agrees(number["value"], seen, mark, shown.is_share(number.get("format")), SLACK.get(board.dialect, 1e-9))
-            compare_total(board, number, seen, same)
+            rounded = same and rounded_too_far(board, number["value"], [seen], mark, shown.is_share(number.get("format")))
+            compare_total(board, number, seen, None if rounded else same)
             done += 1
-            if warning:
+            if rounded:
+                unclear.append(f"{label(number)}: {seen} {ROUNDED}")
+            elif warning:
                 unclear.append(f"{label(number)}: {warning}")
             elif same is None:
                 can_be = sorted({value for value, *_ in shown.readings(seen, mark)}, reverse=True)
@@ -260,11 +277,12 @@ def compare_tile(board, name, text, database=None, command=None):
     rows = chart_rows(board, {sql: query for sql, (query, _) in queries.items()}, database, command)
     values = value_columns(board, tile, header)
     axes = [column for column in range(len(header)) if column not in values]
-    unclear, done = [], 0
+    unclear, done, columns = [], 0, {}
     for number in (board.numbers[each] for each in tile["numbers"]):
         ours = tile.get("checked", {}).get(number["id"])
         named = [at for at, cell in enumerate(header) if cell in (number["name"].casefold(), label(number).casefold())]
         at = named[0] if len(named) == 1 else len(header) - 1 if len(tile["numbers"]) == 1 else None
+        columns[number["id"]] = at
         if not ours or "error" in ours:
             unclear.append(f"{label(number)}: " + (f"this chart's own query fails: {ours['error'][:200]}" if ours else "this chart hasn't run on the data yet. Run check first."))
         elif at is None:
@@ -294,6 +312,13 @@ def compare_tile(board, name, text, database=None, command=None):
             done += compared
             if warning:
                 unclear.append(warning)
+    for name, at in columns.items():
+        number, texts = board.numbers[name], [line[at] for line in lines if at is not None and at < len(line)]
+        total = tile.get("checked", {}).get(name, {}).get("total")
+        if number.get("compared", {}).get(tile["id"]) and rounded_too_far(board, total, texts, shown.decimal_mark(texts), shown.is_share(number.get("format"))):
+            forget_comparison(number, tile["id"])
+            board.update_verdict(number)
+            unclear.append(f"{label(number)} in {tile['title']} {ROUNDED}")
     if not done:
         raise Problem(" ".join(unclear))
     return unclear

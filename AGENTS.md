@@ -9,7 +9,7 @@ run it on their own dashboards and data, so correct and careful comes before cle
 | Folder | What it holds |
 |---|---|
 | `skills/migrate/` | The skill: `SKILL.md`, what it reads on demand in `references/`, and its scripts |
-| `skills/migrate/scripts/` | `migrate.py` is every command. `translate.py` reads a dashboard with the engine, `checks.py` makes the queries and compares, `metric.py` makes a metric for Atlan Trident, `trident.py` sends it. `prepare.py` and `locked_runtime.py` get and run the packages |
+| `skills/migrate/scripts/` | `migrate.py` is every command. `runtime.py` reads a Power BI or Tableau dashboard with the engine, `by_hand.py` takes any other one tile by tile, `checks.py` makes the queries and compares, `metric.py` makes a metric for Atlan Trident, `trident.py` sends it. `prepare.py` and `locked_runtime.py` get and run the packages |
 | `pyproject.toml`, `uv.lock` | Every package it runs, pinned with its hash. One is the engine, which reads a dashboard, translates its formulas to SQL, and signs in to Power BI and Tableau. The `dev` group is for the tests only |
 | `plugin.json`, and one in `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/` and `.cortex-plugin/` | What the plugin is called and which version it is. The one at the root is the shared format, and some tools look for their own. `tools/check.py` keeps them equal |
 | `marketplace.json` in `.claude-plugin/`, `.agents/plugins/`, `.github/plugin/` and `.cursor-plugin/` | Where each tool finds the plugin to install. They send people to the `stable` branch |

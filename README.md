@@ -1,8 +1,9 @@
 # BI Migration
 
-Migrate, rebuild or replace a Power BI or Tableau dashboard, for example when you leave Power BI. You get a new page with its tiles and
-charts, drawn from your own data, and see which of its numbers match the old dashboard. A plugin by Atlan for the AI tool you already
-use: Claude, Codex, GitHub Copilot, Cursor, Snowflake Cortex Code and others.
+Migrate, rebuild or replace your BI dashboards. You get a new page with the same tiles and charts, drawn from your own data, and
+see which of its numbers match the old dashboard. It reads Power BI and Tableau files, and takes any other dashboard, such as from
+Looker or Metabase, from its SQL or a screenshot. A plugin by Atlan for the AI tool you already use: Claude, Codex, GitHub
+Copilot, Cursor, Snowflake Cortex Code and others.
 
 ```text
 You    Move the dashboard in sales-overview.pbix to metrics.
@@ -52,11 +53,12 @@ beside `what-moved.md`. The HTML works offline and includes names, formulas, SQL
 |---|---|
 | **Power BI** | A project (`.pbip`), a template (`.pbit`), a report file (`.pbix`), a model (`.bim` or `.tmdl` files), a paginated report (`.rdl`), or the link to a report |
 | **Tableau** | A workbook (`.twbx`, `.twb`) with its published data sources next to it (`.tdsx`), or the link to one |
+| **Any other dashboard** | From its own SQL, as a Metabase export holds it, or from a screenshot, such as of a Looker dashboard. Your AI tool then writes the SQL. Each number only counts once it gives what the dashboard shows |
 | **Where the data is** | Snowflake, Databricks, BigQuery, PostgreSQL, Redshift and others that your AI tool or a command line tool can query |
 
 ## What isn't supported
 
-- **Other dashboards,** such as Looker or Qlik.
+- **Other tools' own files,** such as a LookML project or a Qlik app. Give the SQL behind the charts, or a screenshot.
 - **A dashboard whose data is inside its file,** from Excel or an extract. There is no table to run its numbers on, unless you name
   one that holds the same data.
 - **A `.pbix` that only connects to a model somewhere else.** It holds no formulas. Use the report's link.
