@@ -223,9 +223,7 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
 
         def keep():
             reply = self.migrate("keep", **self.sandbox)
-            if reply.get("offer_to_share"):   # the last thing an agent reads before it answers
-                self.assertRegex(reply["next"], r'Run now: python3 ".*migrate\.py" mention-trident .*`offered`.*step 7')
-                self.assertEqual([key for key in reply if key != "usage_step"][-1], "next")
+            self.assertEqual(reply["next"], "Step 7 of the migrate skill: check for the offer, then answer.")   # names the step, never presses the offer
             return reply.get("offer_to_share")
 
         self.assertIsNone(keep(), "nothing was compared yet")

@@ -389,12 +389,6 @@ def together(was, rule, number):
             **({"rules": rules} if rules or isinstance(was.get("rules"), dict) else {})}
 
 
-# An agent reads this right before it answers. In the skill alone, Codex missed it.
-OFFER = (f'Not finished. Run now: python3 "{Path(__file__).resolve()}" mention-trident (or `offered` in its place, when one of your tools ends in '
-         "registry__list_workspaces). When it says ok, your answer has to end with the offer from step 7 of the migrate skill, because the person can't "
-         "know otherwise that their team can use these numbers too. Leave it out only if they said that they don't want to share them.")
-
-
 def command_keep(project, options):
     board = boards.current(project, options.dashboard)
     if any("sql" in each for each in board.lists.values()):
@@ -458,7 +452,7 @@ def command_keep(project, options):
     if to_share and not offered_lately(project / STATE, by_name.values()):
         reply["offer_to_share"] = True
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed),
-            **({"next": OFFER} if reply.get("offer_to_share") else {})}
+            "next": "Step 7 of the migrate skill: check for the offer, then answer."}
 
 
 # ---------------------------------------------------------------- Atlan Trident
