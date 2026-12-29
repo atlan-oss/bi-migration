@@ -198,7 +198,11 @@ def compare_shown(board, given):
             compare_total(board, number, seen, same)
             done += 1
             if same is None:
-                unclear.append(f"{label(number)}: {seen} can't be compared with {number['value']} for certain. Ask for it with more digits, or without the percent sign.")
+                can_be = sorted({value for value, *_ in shown.readings(seen, mark)}, reverse=True)
+                unclear.append(f"{label(number)}: " + (
+                    f"{seen} can't be compared with {number['value']} for certain. Ask for it with more digits, or without the percent sign."
+                    if "%" in str(seen) or len(can_be) != 2 else
+                    f"{seen} can be {shown.plainly(can_be[0])} or {can_be[1]:g}, depending on the country. Ask which one it is, and give it as a plain number."))
     if not done:
         raise Problem(" ".join(unclear))
     return unclear

@@ -254,13 +254,16 @@ class VerdictTest(Case):
             self.assertIn('-c statement_timeout=5000', self.bad('check', '--with', command)['error'])
         self.assertNotIn('env PGOPTIONS=', (SCRIPTS.parent / 'references/warehouses.md').read_text(encoding='utf-8'))
 
-    def test_comparison_never_rounds_two_whole_numbers_and_accepts_either_comma_reading(self):
+    def test_comparison_never_rounds_two_whole_numbers_and_asks_about_an_unclear_comma(self):
         totals = [{'id': 'n1', 'total': 1000000001}, {'id': 'n2', 'total': 1.234}, {'id': 'n6', 'total': 1234}]
         self.good('results', send=totals)
         self.good('compare', send={'n1': '1,000,000,000'})
-        self.good('compare', send={'n2': '1,234', 'n6': '1,234'})
+        reply = self.good('compare', send={'n2': '1,234', 'n6': '1,234'})
+        self.assertIn('1,234 can be 1,234 or 1.234, depending on the country. Ask which one it is', ' '.join(reply['could_not_compare']))
         result = self.states()
-        self.assertEqual(('differs', 'right in total', 'right'), tuple(result[key] for key in ('n1', 'n2', 'n6')))
+        self.assertEqual(('differs', 'not compared', 'right'), tuple(result[key] for key in ('n1', 'n2', 'n6')))
+        self.good('compare', send={'n2': 1.234})
+        self.assertEqual('right in total', self.states()['n2'])
         self.good('compare', send=[{'id': 'n1', 'total': 1000000000}])
         self.assertEqual('differs', self.states()['n1'])
         self.good('results', send=[{'id': 'n1', 'total': 9007199254740993},

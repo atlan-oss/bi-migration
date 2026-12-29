@@ -531,7 +531,7 @@ class ShownNumbersTest(unittest.TestCase):
     def test_a_number_is_right_as_far_as_it_is_shown(self):
         cases = ((1187432, '1.2M', True), (1287432, '1.2M', False), (.6341, '63.4%', True), (63.41, '63.4 %', True), (.6441, '63.4%', False),
                  ('118681.0', '£118,681', True), (118682, '£118,681', False), (-80.2, '(80)', True), (80, '(80)', False), (1234.5, '1.234,50 €', True),
-                 (1234, '1.234', True), (1.2341, '1.234', True), (33800, '£33.8K', True), (-.031, '−3.1%', True), (1200, "CHF 1'200", True),
+                 (1234, '1.234', None), (1.2341, '1.234', True), (1234, '1,234', True), (1.234, '1,234', None), (33800, '£33.8K', True), (-.031, '−3.1%', True), (1200, "CHF 1'200", True),
                  (None, '(Blank)', True), (5, '(Blank)', False), (None, '5', False), (1.5e9, '$1.5bn', True), (12345.6, '12 345,6 zł', True),
                  ('High', 'High', None), (5, 'n/a', None), (.1 + .2, .3, True), (118.681, '£118,681', False), ('25431876', '25,431,890', False),
                  (.37, '0%', None), (.63, '1%', None), (.5, '0.5%', None), (0, '0%', True), ('Infinity', '5', False), ('Infinity', 'Infinity', True),

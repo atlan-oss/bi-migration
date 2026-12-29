@@ -41,12 +41,15 @@ def start(request, folder, *, script=None, aloud=False):
     missing = locked_runtime.check_ready(groups)
     if missing:
         raise Problem(f"The packages that read dashboards aren't on this computer yet. {missing}", prepare=groups or ["core"])
-    given = folder / "request.json"
+    given = folder.with_name(f"{folder.name}-request.json")   # beside it: the engine reads into an empty folder
     given.write_text(json.dumps({**request, "folder": str(folder)}), encoding="utf-8")
     command = (locked_runtime.command(HERE / script, [given], groups) if script else
                [*locked_runtime._command(groups), "python", "-P", "-m", "metrics_agent.dashboard", str(given)])
-    done = subprocess.run(command, env=locked_runtime.environment(["powerbi", "tableau"]),
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=None if aloud else subprocess.PIPE, encoding="utf-8", errors="replace")
+    try:
+        done = subprocess.run(command, env=locked_runtime.environment(["powerbi", "tableau"]),
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=None if aloud else subprocess.PIPE, encoding="utf-8", errors="replace")
+    finally:
+        given.unlink(missing_ok=True)
     try:
         reply = json.loads(done.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):

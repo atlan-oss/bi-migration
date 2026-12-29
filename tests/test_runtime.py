@@ -46,7 +46,8 @@ class Reading(Case):
         with mock.patch.object(runtime.locked_runtime, 'check_ready', return_value=None), \
                 mock.patch.object(runtime.locked_runtime, '_command', return_value=[sys.executable, '-c', program]):
             command = runtime.translate({'tool': 'tableau', 'path': 'report.twb'}, self.folder)
-        self.assertEqual(command[-3:], ['-m', 'metrics_agent.dashboard', str(self.folder / 'request.json')])
+        self.assertEqual(command[-3:], ['-m', 'metrics_agent.dashboard', str(self.folder.with_name(f'{self.folder.name}-request.json'))])
+        self.assertFalse(Path(command[-1]).exists())   # it holds the report's address
 
     def test_reading_leaves_nothing_in_the_plugin_or_the_temporary_folder(self):
         files = lambda: {path: path.stat().st_mtime_ns for path in (ROOT / 'skills').rglob('*')}
