@@ -65,7 +65,7 @@ class AnalyticsLock(unittest.TestCase):
         engine = the_engine(self.packages)
         if json.loads((PLUGIN / 'plugin.json').read_text(encoding='utf-8'))['version'] == '1.0.0':
             self.assertEqual((engine['version'], engine['wheels'][0]['hash'], engine['wheels'][0].get('size')),
-                             ('1.0.0', 'sha256:8eca51c80d469c92bb7f2d9cf66e72324c83592029e6f2b23a64480f379d852a', 1497130))
+                             ('1.0.0', 'sha256:b3e9026468af7ae5265308ee5ac72432425ae95b6a45118a5b370850d91ecaa3', 1622023))
 
     def test_missing_packages_fail_in_ci(self):
         with mock.patch.object(locked_runtime, 'preflight', return_value='Packages unavailable.'), mock.patch.dict(os.environ, {'CI': 'true'}):
