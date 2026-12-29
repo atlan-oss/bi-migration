@@ -100,13 +100,22 @@ class SigningIn(unittest.TestCase):
         with mock.patch.dict(os.environ, certificate, clear=True), self.assertRaisesRegex(board.Problem, "isn't supported"):
             runtime.ask_power_bi(LINK, ['EVALUATE {1}'], Path('nowhere'))
 
+    def test_a_tableau_link_without_a_token_leads_to_the_download(self):
+        """Most people have no token. They get the way that needs none, not the name of a script that failed."""
+        link, server = {'link': 'https://10ax.online.tableau.com/#/site/acme/workbooks/12/views', 'tool': 'tableau'}, 'https://10ax.online.tableau.com'
+        token = {'TABLEAU_PAT_NAME': 'n', 'TABLEAU_PAT_SECRET': 's'}
+        for given in ({}, {'TABLEAU_SERVER_URL': server}, token):
+            for word in ('Download', 'Tableau Workbook', 'token'):
+                self.assertIn(word, self.refused(given, link))
+        for way in (token, {'TABLEAU_UAT': 'x'}, {'TABLEAU_USERNAME': 'n', 'TABLEAU_PASSWORD': 'p'}):
+            self.assertIn('the check of the packages', self.refused({'TABLEAU_SERVER_URL': server, **way}, link))
+
     def test_every_other_way_goes_on(self):
         certificate = {'PBI_CLIENT_CERTIFICATE_PATH': '/c.pem'}
         for given in ({}, {'PBI_SIGN_IN': 'browser', **certificate}, {'PBI_ACCESS_TOKEN': 'x', **certificate},
                       {'PBI_TENANT_ID': 't', 'PBI_CLIENT_ID': 'c', 'PBI_CLIENT_SECRET': 's', **certificate}):
             self.assertIn('the check of the packages', self.refused(given))
-        for request in ({'path': '/report.pbit', 'tool': 'powerbi'}, {'link': 'https://example.com/views/a/b', 'tool': 'tableau'}):
-            self.assertIn('the check of the packages', self.refused(certificate, request))
+        self.assertIn('the check of the packages', self.refused(certificate, {'path': '/report.pbit', 'tool': 'powerbi'}))
 
 
 class OldPython(unittest.TestCase):

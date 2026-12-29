@@ -66,6 +66,9 @@ def from_link(link):
         if not found or not found[2]:
             raise Problem("Open one report in Power BI and copy its address.")
         return {"link": f"https://app.powerbi.com/groups/{found[1].lower()}/reports/{found[2].lower()}", "tool": "powerbi"}
+    if host == "public.tableau.com":
+        raise Problem("A workbook on Tableau Public has its data inside. Download it there with Download, Tableau Workbook, and give me the file and "
+                      "the table in your warehouse that holds the same data.")
     if parts.scheme == "https" and re.search(r"/(?:views|workbooks)/", link):
         return {"link": link, "tool": "tableau"}
     raise Problem("That is not the address of a Power BI report or a Tableau workbook.")

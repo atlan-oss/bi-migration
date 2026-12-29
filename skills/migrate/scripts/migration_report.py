@@ -101,7 +101,7 @@ def what_moved(board, gone=()):
     scope = comparison_scope({kind: sum(state(each) == kind for each in moved) for kind in MOVED})
     lines = [f"# {board.known['dashboard']}: what moved", "",
              f"{len(moved)} of {len(numbers)} numbers moved from {board.tool}" +
-             (f". {scope}" if scope else ": they give what the dashboard shows.") + f" Read on {board.known['read_on']}.", ""]
+             (f". {scope}" if scope else ": they give what the dashboard shows." if moved else ".") + f" Read on {board.known['read_on']}.", ""]
     if any(tile["by"] for tile in board.tiles.values()):
         lines += [CHART_COMPARISON, ""]
     if moved:

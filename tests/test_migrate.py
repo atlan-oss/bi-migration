@@ -109,6 +109,11 @@ class CheckingTest(Case):
         rows = {'n1': (1, 260, None, None), 't1.n1': (2, 260, 110, 150), 'n2': (1, 260, None, None), 't2.n2': (2, 260, 130, 130), 'n6': (1, 3, None, None), **changes}
         return [dict(zip(('[id]', '[parts]', '[total]', '[low]', '[high]'), (name, *row))) for name, row in rows.items()]
 
+    def test_nothing_compared_is_not_called_moved(self):
+        self.good('check', '--database', self.database())
+        listed = Path(self.good('keep')['list']).read_text(encoding='utf-8')
+        self.assertRegex(listed, r'\n0 of 5 numbers moved from Power BI\. Read on')
+
     def test_a_number_that_is_only_right_in_total_does_not_move(self):
         done = self.good('check', '--database', self.database())
         self.assertEqual(({'not compared': 3, 'fails': 1, 'text': 1, 'not translated': 1}, ['n3'], ['N4']),
@@ -766,7 +771,8 @@ class OtherDashboardsTest(WholeCase):
         (self.folder / 'notes.txt').write_text('x')
         for where, word in ((self.folder / 'notes.txt', "can't be read"), (self.folder / 'none.pbix', 'no file'), (self.project, 'no Power BI or Tableau file'),
                             ('https://app.powerbi.com/groups/me/reports/0a1b2c3d-0000-4000-8000-000000000001', 'My workspace'),
-                            ('https://app.powerbi.com/groups/0a1b2c3d-0000-4000-8000-000000000001', 'Open one report'), ('https://example.com/report', 'not the address')):
+                            ('https://app.powerbi.com/groups/0a1b2c3d-0000-4000-8000-000000000001', 'Open one report'), ('https://example.com/report', 'not the address'),
+                            ('https://public.tableau.com/app/profile/someone/viz/Sales/Overview', 'Tableau Public'), ('https://public.tableau.com/views/Sales/Overview', 'Tableau Public')):
             self.assertIn(word, self.bad('read', where)['error'], where)
         self.assertIn('Read one at a time', self.bad('read', self.two_reports())['error'])
 
