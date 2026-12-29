@@ -3,6 +3,9 @@ import metric
 import shown
 from board import MOVED, label, state
 
+CHART_COMPARISON = ("For each chart we compare how many parts it has, their total, the lowest and highest and where they are, "
+                    "and for dates and numbers we check whether each value stands in its place.")
+
 
 def refusal_sentence(why):
     """The engine's reason where it wrote one for a person: a full sentence. Its other reasons name a rule or a function."""
@@ -40,6 +43,8 @@ def how_it_differs(board, number):
     tile = next(board.tiles[key] for key, same in number["compared"].items() if same is False and key in board.tiles)
     start = "The total is the same as on the dashboard, but not by" if number["compared"].get("total") else "Not the same by"
     why = number.get("apart", {}).get(tile["id"])
+    if why and why.startswith("The same total,"):
+        return why
     return f"{start} {', '.join(tile['by'])} ({tile['title']})" + (f": {why}" if why else "")
 
 
@@ -97,6 +102,8 @@ def what_moved(board, gone=()):
     lines = [f"# {board.known['dashboard']}: what moved", "",
              f"{len(moved)} of {len(numbers)} numbers moved from {board.tool}" +
              (f". {scope}" if scope else ": they give what the dashboard shows.") + f" Read on {board.known['read_on']}.", ""]
+    if any(tile["by"] for tile in board.tiles.values()):
+        lines += [CHART_COMPARISON, ""]
     if moved:
         lines += ["## Moved", *table(moved, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
     if waiting:

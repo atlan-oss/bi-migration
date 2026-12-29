@@ -129,7 +129,12 @@ def command_numbers(project, options):
     board = boards.current(project, options.dashboard)
     if options.ids:
         found = [board.one(each) for each in options.ids]
-        return {"ok": True, "numbers": [{**each, "name": label(each), "is": state(each), "tiles": board.places(each)[:20]} for each in found]}
+        details = [{**each, "name": label(each), "is": state(each), "tiles": board.places(each)[:20]} for each in found]
+        for each in details:
+            if "seen_in_charts" in each:
+                each["seen_in_charts"] = {tile: {fact: value for fact, value in facts.items() if fact != "in_order"}
+                                           for tile, facts in each["seen_in_charts"].items()}
+        return {"ok": True, "numbers": details}
     rows = [{"id": each["id"], "name": label(each), "is": state(each), "formula": (each.get("formula") or "")[:400], **({"value": each["value"]} if migration_report.shows_a_value(each) else {}),
              **{field: each[field] for field in ("meaning", "description", "dates", "by", "why", "seen") if each.get(field)}} for each in board.numbers.values()]
     if options.after:

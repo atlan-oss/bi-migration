@@ -22,7 +22,8 @@ import metric
 import shown
 from board import Problem, by_itself, label, state, warehouse_message
 
-FACTS, PLACES = ("parts", "total", "low", "high"), ("low_at", "high_at")
+SUMMARY_FACTS = ("parts", "total", "low", "high")
+FACTS, PLACES = (*SUMMARY_FACTS, "in_order"), ("low_at", "high_at")
 TEXT = {"bigquery": "STRING", "databricks": "STRING", "sqlite": "TEXT", "tsql": "NVARCHAR(200)"}
 MOST_IN_ONE, LONGEST, MOST_SHOWN = 25, 12_000, 18_000
 LONGEST_WAIT, PAUSE = 600, 2   # seconds
@@ -37,16 +38,48 @@ def query_for(name, sql, dialect):
             + ", ".join(f"CAST(NULL AS {kind}) AS {fact}" for fact in (*FACTS[2:], *PLACES)) + f" FROM (\n{sql}\n) q")
 
 
-def query_for_chart(name, sql, value, part, dialect):
-    """For a number by region or by month. `part` is what the region is called there. Two parts that share the lowest have no name for it."""
+def axis(board, tile):
+    if not tile.get("part") or len(tile["by"]) != 1:
+        return None, "places"
+    name = tile["by"][0].casefold()
+    period = re.match(r"(year|quarter|month|week|day)(?:-trunc\(|$)", name)
+    if period and "-trunc(" in name:
+        return "date", period[1] + "s"
+    owner = (tile.get("by_tables") or [None])[0]
+    types = {str(kind).lower() for table in board.known["tables"] if not owner or table["called"] == owner
+             for column, kind in table["columns"].items() if column.casefold() == name}
+    if len(types) == 1:
+        kind = types.pop()
+        if kind in ("date", "datetime", "datetime2", "timestamp"):
+            return "date", period[1] + "s" if period else "dates"
+        if kind in ("int", "int64", "integer", "bigint", "float", "double", "decimal", "real", "number", "currency"):
+            return "number", period[1] + "s" if period else "places"
+    return None, "places"
+
+
+def query_for_chart(name, sql, value, part, dialect, order=None):
+    """The facts of one chart. Two parts that share the lowest have no name for it."""
     kind = TEXT.get(dialect, "VARCHAR")
-    facts = [f"COUNT(q.v) AS {FACTS[0]}", *(f"CAST({how}(q.v) AS {kind}) AS {fact}" for how, fact in zip(("SUM", "MIN", "MAX"), FACTS[1:]))]
+    facts = ["COUNT(v) parts", *(f"CAST({how}(v) AS {kind}) {fact}" for how, fact in zip(("SUM", "MIN", "MAX"), SUMMARY_FACTS[1:]))]
+    part = f"p.{part}" if part else None
+    ordered = bool(order and part)
+    # Warehouses don't agree on where a blank part sorts, so those are ranked apart, and left out.
+    rank = f",CASE WHEN {part} IS NOT NULL THEN RANK() OVER(PARTITION BY CASE WHEN {part} IS NULL THEN 1 ELSE 0 END ORDER BY {part}) END r" if ordered else ""
+    total_in_order = f"CAST({'SUM(v*r)' if ordered else 'NULL'} AS {kind})"
+    if ordered and dialect == "tsql":
+        total_in_order = f"CONVERT({kind},SUM(v*r),3)"
+    facts.append(f"{total_in_order} in_order")
     for edge, fact in zip(("lo", "hi"), PLACES):
-        there = f"(CASE WHEN q.v = q.{edge} THEN q.part END)"
-        facts.append(f"CASE WHEN MIN{there} = MAX{there} THEN MIN{there} END AS {fact}")
-    part = f"CAST(p.{part} AS {kind})" if part else f"CAST(NULL AS {kind})"
-    return (f"SELECT '{name}' AS id, {', '.join(facts)} FROM (SELECT p.{value} AS v, {part} AS part, MIN(p.{value}) OVER () AS lo, "
-            f"MAX(p.{value}) OVER () AS hi FROM (\n{sql.strip().rstrip(';')}\n) p) q")
+        there = f"(CASE WHEN v={edge} THEN b END)"
+        place = f"CASE WHEN MIN{there}=MAX{there} THEN MIN{there} END" if part else f"CAST(NULL AS {kind})"
+        facts.append(f"{place} {fact}")
+    place_text = f"CAST({part} AS {kind})"
+    if order == "date":
+        place_text = {"sqlite": f"DATE({part})", "tsql": f"CONVERT(CHAR(10),{part},23)"}.get(dialect, f"CAST(CAST({part} AS DATE) AS {kind})")
+    edges = f",{place_text} b,MIN(p.{value}) OVER() lo,MAX(p.{value}) OVER() hi" if part else ""
+    shown_parts = f" WHERE p.{value} IS NOT NULL" if ordered else ""
+    return (f"SELECT '{name}' id,{','.join(facts)} FROM (SELECT p.{value} v{edges}{rank} FROM (\n"
+            f"{sql.strip().rstrip(';')}\n) p{shown_parts}) q")
 
 
 def query_for_list(name, sql, dialect):
@@ -76,9 +109,11 @@ def not_run_yet(board):
             first[number["id"]] = query_for(number["id"], by_itself(number, "v"), board.dialect)
         except Problem as error:   # one odd query says so itself, and stops nothing else
             record(board, {"id": number["id"], "error": str(error)})
-    return first or {**{f"{tile['id']}.{number}": query_for_chart(f"{tile['id']}.{number}", sql, value, None if number in tile.get("written", {}) else tile.get("part"), board.dialect)
+    return first or {**{f"{tile['id']}.{number}": query_for_chart(f"{tile['id']}.{number}", sql, value, part, board.dialect, order)
                      for tile in board.tiles.values() if tile["by"] for number, (sql, value) in board.queries(tile).items()
-                     if (number not in tile.get("checked", {}) or f"{tile['id']}.{number}" in pending)
+                     for part in [None if number in tile.get("written", {}) else tile.get("part")] for order, _ in [axis(board, tile)]
+                     for before in [tile.get("checked", {}).get(number)]
+                     if (before is None or f"{tile['id']}.{number}" in pending or part and order and not {"in_order", "error"} & before.keys())
                      and (state(board.numbers[number]) not in ("fails", "text")
                           or board.numbers[number].get("tile") == tile["id"] and f"{tile['id']}.{number}" in pending)},
                      **{each["id"]: query_for_list(each["id"], each["sql"], board.dialect) for each in board.lists.values() if "sql" in each and not {"rows", "error"} & set(each)}}
@@ -144,10 +179,12 @@ def record(board, row):
         before = checked.get(number["id"], {})
         result = {"error": row["error"]} if "error" in row else {fact: row.get(fact) for fact in (*FACTS, *PLACES)}
         if ("error" in before or "error" in result or number["id"] not in checked
-                or any(not same_value(before.get(fact), result[fact]) for fact in FACTS)
-                or any(before.get(place) != result[place] for place in PLACES)):
+                or any(not same_value(before.get(fact), result[fact]) for fact in FACTS if fact != "in_order" or fact in before)
+                or any(before.get(place) != result[place]
+                       and not (result[place] and axis(board, tile)[0] == "date" and str(before.get(place))[:10] == result[place])
+                       for place in PLACES)):
             forget_comparison(number, tile["id"])
-            checked[number["id"]] = result
+        checked[number["id"]] = result
     if not tile or tile["id"] == number.get("tile"):
         changed = "error" in row or "value" not in number or not same_value(number["value"], row.get("total"))
         if not tile and changed:

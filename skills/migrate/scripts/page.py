@@ -12,7 +12,7 @@ from pathlib import Path
 import board as boards
 import breakdowns
 import shown
-from migration_report import comparison_scope, refusal_sentence
+from migration_report import CHART_COMPARISON, comparison_scope, refusal_sentence
 
 NOTICE = "This file holds names, formulas, SQL and totals. Review it before sending it to a colleague."
 TEMPLATE = Path(__file__).with_name("page.html")
@@ -212,6 +212,7 @@ def snapshot(board):
             break
     return {"name": name, "tool": board.tool, "step": board.known.get("step", step),
             "done": finished_steps(board, numbers, rules, counts), "comparison_scope": comparison_scope(counts), "numbers": rows,
+            "chart_comparison": CHART_COMPARISON if any(tile["by"] for tile in board.tiles.values()) else "",
             "lists": [{k: row[k] for k in ("page", "title", "by", "rows", "why", "error") if k in row} for row in board.lists.values()]}
 
 

@@ -94,6 +94,7 @@ pre strong { font-weight: 650; }
     <button type="button">System</button><button type="button">Light</button><button type="button">Dark</button>
   </div></div>
   <p class="eyebrow" id="tool"></p><h1 id="name"></h1><p id="result" aria-live="polite"></p>
+  <p class="hint" id="chart-comparison" hidden></p>
   <ol class="steps" aria-label="Migration steps"></ol>
 </header>
 <section aria-label="Dashboard numbers">
@@ -304,6 +305,8 @@ function render() {
     [counts[1] && counts[1] + (counts[1] === 1 ? " differs" : " differ"), counts[2] && counts[2] + " still to compare", counts[3] && counts[3] + " didn't move"]
       .filter(Boolean).map(s => ", " + s).join("") + "." + (data.comparison_scope ? " " + data.comparison_scope : "");
   if ($("#result").textContent !== result) $("#result").textContent = result;
+  $("#chart-comparison").textContent = data.chart_comparison || "";
+  $("#chart-comparison").hidden = !data.chart_comparison;
   const steps = [...$(".steps").children];
   const current = steps.findIndex(step => step.dataset.step === data.step);
   for (const [index, step] of steps.entries()) {

@@ -2,7 +2,7 @@
 import re
 
 from board import MOVED, label, state
-from checks import FACTS, PLACES
+from checks import PLACES, SUMMARY_FACTS, axis
 
 
 def in_dax(board, filters):
@@ -81,18 +81,25 @@ def query_for_power_bi(board, only=None, without=()):
             name, by = f"{tile['id']}_{number['id']}", [column(*each) for each in zip(tile["by_tables"], tile["by"])]
             split = f'SUMMARIZECOLUMNS({", ".join(by)}, "@v", {measure})'
             tables.append(f"VAR {name} = " + (f"CALCULATETABLE({', '.join([split, *limits])})" if limits else split))
-            places = []
+            places, order = [], "BLANK()"
+            kind, _ = axis(board, tile)
             if tile.get("part"):
+                part = f'FORMAT({by[0]}, "yyyy-mm-dd")' if kind == "date" else by[0]
                 for edge, how in (("lo", "MINX"), ("hi", "MAXX")):
                     tables += [f"VAR {name}_{edge} = {how}({name}, [@v])", f"VAR {name}_{edge}s = FILTER({name}, [@v] = {name}_{edge})"]
-                    places.append(f"IF(COUNTROWS({name}_{edge}s) = 1, CONCATENATEX({name}_{edge}s, {by[0]}))")
-            rows.append(row_in_dax(f"{tile['id']}.{number['id']}", f"COUNTX({name}, [@v])", f"SUMX({name}, [@v])", f"MINX({name}, [@v])", f"MAXX({name}, [@v])", *places))
+                    places.append(f"IF(COUNTROWS({name}_{edge}s) = 1, CONCATENATEX({name}_{edge}s, {part}))")
+                if kind:
+                    ranked = f"{name}_ranked"
+                    tables.append(f"VAR {ranked} = FILTER({name}, NOT ISBLANK({by[0]}))")
+                    order = f"SUMX({ranked}, [@v] * RANKX({ranked}, {by[0]}, {by[0]}, ASC))"
+            rows.append(row_in_dax(f"{tile['id']}.{number['id']}", f"COUNTX({name}, [@v])", f"SUMX({name}, [@v])", f"MINX({name}, [@v])", f"MAXX({name}, [@v])", *places, order=order))
     if not rows:
         return None, left
     answer = rows[0] if len(rows) == 1 else "UNION(\n  " + ",\n  ".join(rows) + "\n)"
     return "EVALUATE\n" + ("\n".join(tables) + "\nRETURN\n" if tables else "") + answer, left
 
 
-def row_in_dax(name, *values):
-    names = (*FACTS, *PLACES)
-    return f'ROW("id", "{name}", ' + ", ".join(f'"{fact}", {value}' for fact, value in zip(names, (*values, *["BLANK()"] * (len(names) - len(values))))) + ")"
+def row_in_dax(name, *values, order="BLANK()"):
+    names = (*SUMMARY_FACTS, *PLACES)
+    row = zip(names, (*values, *["BLANK()"] * (len(names) - len(values))))
+    return f'ROW("id", "{name}", ' + ", ".join(f'"{fact}", {value}' for fact, value in row) + f', "in_order", {order})'
