@@ -96,7 +96,8 @@ def left_out(ours):
 
 
 def within(ours, number, value, room):
-    if isinstance(value, int) and number.is_integer():
+    """Two whole numbers are the same only when they are equal, unless the warehouse left digits out, such as 1.20346e+06."""
+    if isinstance(value, int) and number.is_integer() and not left_out(ours):
         whole = Decimal(str(ours).strip())
         if whole == whole.to_integral_value():
             return whole == value
