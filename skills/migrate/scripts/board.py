@@ -29,7 +29,7 @@ OPPOSITE = {"in": "not_in", "eq": "ne", "filter": "ne", "not_in": "in", "ne": "i
 
 ADDRESS_LOGIN = re.compile(r"(//)[^/?#\s'\"<>]+@")
 CREDENTIAL = re.compile(
-    r"""(?ix)(?<![\w-])((?:--)?(?:[\w]+[_-])*(?:password|passwd|pwd|token|secret|key|user[ _-]?(?:name|id)?|uid|authorization)"""
+    r"""(?ix)(?<![\w-])((?:--)?(?:[^\W_]*[_-])*(?:password|passwd|pwd|token|secret|key|user[ _-]?(?:name|id)?|uid|authorization)"""
     r"""['"]?\s*[:=]\s*|--(?:[\w]+-)*(?:password|passwd|pwd|token|secret|key|user(?:name)?|uid)\s+)"""
     r"""(?:Bearer[ \t]+)?(?:"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?|\{[^}]*\}|[^\s;,&]+)"""
 )

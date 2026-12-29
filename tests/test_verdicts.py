@@ -24,8 +24,8 @@ class VerdictTest(Case):
 
     def through_main(self, *args):
         with patch.object(sys, 'argv', ['migrate.py', '--project', str(self.project), *map(str, args)]), \
-                patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO())), \
-                contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO())) as output:
+                patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO(), encoding='utf-8')), \
+                contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding='utf-8')) as output:
             migrate.main()
             return json.loads(output.buffer.getvalue())
 
@@ -67,7 +67,7 @@ class VerdictTest(Case):
         reply = self.good('check', '--database', other)
         self.assertEqual('This is another database than last time, so everything runs again.', reply.get('note'))
         self.assertEqual(520, float(self.good('numbers', 'n1')['numbers'][0]['value']))
-        self.assertEqual(str(other), json.loads((self.state / 'dashboards/shop/dashboard.json').read_text())['ran_on'])
+        self.assertEqual(str(other), json.loads((self.state / 'dashboards/shop/dashboard.json').read_text(encoding='utf-8'))['ran_on'])
 
     def test_state_writes_require_a_directory_inside_the_project(self):
         destination = self.project / 'other'
@@ -81,7 +81,7 @@ class VerdictTest(Case):
         known = shop()
         known['numbers'][0]['value'] = 260
         known['lists'] = [{'id': 'l1', 'title': 'Orders', 'sql': 'SELECT id FROM shop.orders'}]
-        (dashboard / 'dashboard.json').write_text(json.dumps(known))
+        (dashboard / 'dashboard.json').write_text(json.dumps(known), encoding='utf-8')
         self.bad('keep')
         self.assertEqual([], list(destination.iterdir()))
         (dashboard / 'engine').symlink_to(destination, target_is_directory=True)
@@ -287,6 +287,16 @@ class VerdictTest(Case):
             finally:
                 holder.kill()
         self.good('results', send=[{'id': 'n1', 'total': 42}])
+
+    def test_a_name_with_many_underscores_in_a_warehouse_message_is_read_at_once(self):
+        """A pattern that can split a name in many ways takes twice as long with each underscore."""
+        name = 'a_' * 40 + 'x'
+        code = 'import sys, board; print(board.warehouse_message(sys.argv[1]))'
+        for message in (f'no such column: {name}', '_' * 60, 'x-' * 60):
+            done = subprocess.run([sys.executable, '-c', code, message], cwd=SCRIPTS, capture_output=True, encoding='utf-8', timeout=10)
+            self.assertEqual(message, done.stdout.strip(), done.stderr)
+        for key in ('password', 'my__password', '_token', '--db-password', 'SNOWFLAKE_PRIVATE_KEY'):
+            self.assertNotIn('sample', migrate.boards.warehouse_message(f'{key}=sample'), key)
 
     def test_warehouse_messages_keep_query_errors_without_connection_details(self):
         self.place({**shop(), 'numbers': [shop()['numbers'][0]], 'tiles': []})
