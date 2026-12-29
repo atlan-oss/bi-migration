@@ -49,6 +49,17 @@ class Reading(Case):
         self.assertEqual(command[-3:], ['-m', 'metrics_agent.dashboard', str(self.folder.with_name(f'{self.folder.name}-request.json'))])
         self.assertFalse(Path(command[-1]).exists())   # it holds the report's address
 
+    def test_a_reader_that_breaks_on_a_damaged_package_names_the_repair(self):
+        repair = 'A package on this computer is damaged: sqlglot. To repair it, run uv cache clean sqlglot.'
+        broken = {'ok': False, 'error': 'The dashboard command could not finish (SyntaxError: invalid syntax (builders.py, line 1)).'}
+        for program in ('raise SystemExit(1)', f'print({json.dumps(json.dumps(broken))})'):
+            for check, words in (({'side_effect': ValueError(repair)}, 'uv cache clean sqlglot'), ({'return_value': {}}, 'could not finish|stopped without an answer')):
+                with mock.patch.object(runtime.locked_runtime, 'check_ready', return_value=None), \
+                        mock.patch.object(runtime.locked_runtime, 'inspect_cache', **check), \
+                        mock.patch.object(runtime.locked_runtime, '_command', return_value=[sys.executable, '-c', program]), \
+                        self.assertRaisesRegex(board.Problem, words):
+                    runtime.translate({'tool': 'tableau', 'path': 'report.twb'}, self.folder)
+
     def test_reading_leaves_nothing_in_the_plugin_or_the_temporary_folder(self):
         files = lambda: {path: path.stat().st_mtime_ns for path in (ROOT / 'skills').rglob('*')}
         before, temporary = files(), self.folder / 'temporary'

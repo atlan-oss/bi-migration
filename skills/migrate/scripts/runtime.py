@@ -34,6 +34,14 @@ def can_sign_in(request):
                       f"and that isn't supported here. Start the app without {name} to sign in in the browser, or give me the report's file.")
 
 
+def say_what_repairs(groups):
+    """A damaged package breaks the reader in any way at all, so look for one before blaming the dashboard."""
+    try:
+        locked_runtime.inspect_cache(groups)
+    except ValueError as error:
+        raise Problem(str(error)) from None
+
+
 def start(request, folder, *, script=None, aloud=False):
     """Run with the locked packages. A sign-in says what the person has to do while it waits, on standard error."""
     can_sign_in(request)
@@ -53,8 +61,11 @@ def start(request, folder, *, script=None, aloud=False):
     try:
         reply = json.loads(done.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
+        say_what_repairs(groups)
         raise Problem("The reader stopped without an answer. " + locked_runtime.failure("" if aloud else done.stderr, features=groups)) from None
     if not reply.pop("ok"):
+        if "could not finish" in reply["error"]:
+            say_what_repairs(groups)
         raise Problem(reply.pop("error"), **reply)
     return reply
 
