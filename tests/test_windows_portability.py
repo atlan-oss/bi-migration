@@ -51,6 +51,8 @@ class WindowsPortabilityTests(unittest.TestCase):
              '_OPENER.open(request, timeout=timeout)'): 'urllib opens an HTTP response',
             (f'{engine}/metrics_agent_powerbi/pbi_definition_extract.py',
              '_OPENER.open(request, timeout=timeout)'): 'urllib opens an HTTP response',
+            ('skills/migrate/scripts/runtime_check.py',
+             "package.read_text('RECORD')"): 'importlib.metadata reads a package list as UTF-8 itself',
             (f'{engine}/metrics_agent/plugs/readers/mquery_steps.py',
              'self.open'): '_Writer opens a SQL query layer',
         }
