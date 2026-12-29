@@ -633,7 +633,7 @@ class WholeDashboardTest(WholeCase):
         self.assertEqual({'Revenue': None, 'Running': ['month'], 'Rank': ['month'], 'Paid': None, 'To date': None}, {name: each.get('by') for name, each in numbers.items()}, reply)
         reply = self.good('check')
         while not reply.get('done'):
-            asked = [name for each in reply['run'] for name in re.findall(r"SELECT '([\w.]+)' AS id", Path(each['file']).read_text(encoding='utf-8'))]
+            asked = [name for each in reply['run'] for name in re.findall(r"SELECT '([\w.]+)' (?:AS )?id", Path(each['file']).read_text(encoding='utf-8'))]
             reply = self.good('results', send=[{'id': name, 'parts': 2, 'total': '9', 'low': '4', 'high': '5'} for name in asked])
         self.good('keep')
         rule = self.rules()['Running']
