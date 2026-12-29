@@ -1,0 +1,19 @@
+# BI Migration
+
+> A plugin by Atlan that moves the numbers on a Power BI or Tableau dashboard into checked metrics. It works in Claude, Codex and other tools that read Agent Skills.
+
+## Install
+
+- Claude Code uses `/plugin install bi-migration --marketplace atlan-oss/bi-migration`.
+- For other apps, see the README.
+
+## Skill
+
+- [migrate](https://github.com/atlan-oss/bi-migration/blob/stable/skills/migrate/SKILL.md) reads a dashboard, checks its numbers and keeps rules in your project.
+
+## Docs
+
+- [README](https://github.com/atlan-oss/bi-migration/blob/stable/README.md) covers installation and supported dashboards.
+- [Connectors](https://github.com/atlan-oss/bi-migration/blob/stable/CONNECTORS.md) lists the tools and sign-ins it uses.
+- [Privacy](https://github.com/atlan-oss/bi-migration/blob/stable/PRIVACY.md) lists what it sends and how to turn off usage events.
+- [Changelog](https://github.com/atlan-oss/bi-migration/blob/stable/CHANGELOG.md) lists what changed in each version.

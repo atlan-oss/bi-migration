@@ -1,0 +1,46 @@
+{
+  "name": "bi-migration",
+  "displayName": "BI Migration",
+  "version": "1.0.0",
+  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. It turns each number into SQL, runs it read-only and compares it with the dashboard. Keep rules in your project, where Analytics Agent can use them, or share metrics in Atlan Trident. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
+  "author": {
+    "name": "Atlan",
+    "url": "https://atlan.com"
+  },
+  "homepage": "https://github.com/atlan-oss/bi-migration",
+  "repository": "https://github.com/atlan-oss/bi-migration",
+  "license": "Apache-2.0",
+  "keywords": [
+    "atlan",
+    "analytics",
+    "metrics",
+    "bi-migration",
+    "power-bi",
+    "tableau",
+    "dashboards",
+    "dax",
+    "semantic-layer",
+    "sql",
+    "snowflake",
+    "databricks",
+    "bigquery",
+    "postgresql"
+  ],
+  "icon": "./assets/logo.svg",
+  "privacyPolicyUrl": "https://github.com/atlan-oss/bi-migration/blob/stable/PRIVACY.md",
+  "supportUrl": "https://github.com/atlan-oss/bi-migration/issues",
+  "documentationUrl": "https://github.com/atlan-oss/bi-migration/blob/stable/README.md",
+  "network": {
+    "hosts": [
+      "pypi.org",
+      "files.pythonhosted.org",
+      "github.com",
+      "release-assets.githubusercontent.com",
+      "login.microsoftonline.com",
+      "api.fabric.microsoft.com",
+      "api.powerbi.com",
+      "atlan-plugin-telemetry.atlan1858.workers.dev",
+      "api.atlan.com"
+    ]
+  }
+}

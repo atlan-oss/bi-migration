@@ -1,0 +1,21 @@
+{
+  "name": "atlan-bi-migration",
+  "interface": {
+    "displayName": "Atlan BI Migration"
+  },
+  "plugins": [
+    {
+      "name": "bi-migration",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/atlan-oss/bi-migration.git",
+        "ref": "stable"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Data & Analytics"
+    }
+  ]
+}
