@@ -302,13 +302,14 @@ function render() {
   const result = counts[0] + " of " + total + (total === 1 ? " number" : " numbers") +
     (counts[0] === 1 ? " matches" : " match") + " the dashboard" +
     [counts[1] && counts[1] + (counts[1] === 1 ? " differs" : " differ"), counts[2] && counts[2] + " still to compare", counts[3] && counts[3] + " didn't move"]
-      .filter(Boolean).map(s => ", " + s).join("") + ".";
+      .filter(Boolean).map(s => ", " + s).join("") + "." + (data.comparison_scope ? " " + data.comparison_scope : "");
   if ($("#result").textContent !== result) $("#result").textContent = result;
   const steps = [...$(".steps").children];
   const current = steps.findIndex(step => step.dataset.step === data.step);
   for (const [index, step] of steps.entries()) {
-    step.textContent = (index < current ? "✓ " : index === current ? "Now · " : "○ ") + step.dataset.step;
-    step.setAttribute("aria-label", step.dataset.step + (index < current ? ", done" : index === current ? ", current" : ", upcoming"));
+    const done = data.done.includes(step.dataset.step);
+    step.textContent = (done ? "✓ " : index === current ? "Last · " : "○ ") + step.dataset.step;
+    step.setAttribute("aria-label", step.dataset.step + (done ? ", done" : ", waiting") + (index === current ? ", last action" : ""));
     if (index === current) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current");
   }
   const picker = $("#page"), page = picker.value;

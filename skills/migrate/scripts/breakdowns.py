@@ -151,7 +151,7 @@ def kind_of(datatype):
     return TYPES.get(str(datatype).lower(), ("categorical", "string"))
 
 
-def ways(board, number):
+def ways(board, number, parsed=None):
     """The number's tables with every join that a breakdown needs, and the breakdowns."""
     try:
         parts = metric.split(number["sql"])
@@ -160,13 +160,22 @@ def ways(board, number):
         return None, []
     if parts["group"]:
         return None, []
-    queries = [(tile, query) for tile in [*board.tiles.values(), *board.known.get("lists", [])] if tile["by"] and has_run(tile) and (query := query_of(tile))]
+    if parsed is None:
+        parsed = {}
+
+    def chart_query(tile):
+        name = id(tile)
+        if name not in parsed:
+            parsed[name] = query_of(tile)
+        return parsed[name]
+
+    queries = [(tile, query) for tile in [*board.tiles.values(), *board.known.get("lists", [])] if tile["by"] and has_run(tile) and (query := chart_query(tile))]
     queries.sort(key=lambda each: number["id"] not in each[0].get("numbers", []))   # its own charts first
     trusted = {meaning(join) for tile, query in queries if adds_up(board, tile) for join in query.tables.joins} | {meaning(join) for join in tables.joins}
     otherwise = set()
     for tile in board.tiles.values():
         if number["id"] in tile.get("numbers", []) and tile["by"] and not tile.get("some_parts") and "sql" in tile:
-            query = query_of(tile)
+            query = chart_query(tile)
             try:
                 plain = query and same_formula(number, parts, query, Tables(tables.text()).names_in(query.tables))
             except Odd:

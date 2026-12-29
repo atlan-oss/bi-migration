@@ -13,7 +13,7 @@ stops without blaming any number: they sign in again, and you run the same comma
 |---|---|
 | Snowflake | `snow sql -c <connection> --format json --enable-templating NONE -i` |
 | BigQuery | `bq query --use_legacy_sql=false --format=json --max_rows=1000 --maximum_bytes_billed=100000000000` |
-| PostgreSQL, Redshift | `env PGOPTIONS="-c default_transaction_read_only=on" psql -X --csv -v ON_ERROR_STOP=1 "<connection name>"` |
+| PostgreSQL, Redshift | `psql -X --csv -v ON_ERROR_STOP=1 "<connection name>"` |
 | Databricks | `databricks api post /api/2.0/sql/statements -p <profile> --json @{request:<warehouse id>}` |
 
 BigQuery bills what a query reads. Say so before you start, and when the cap stops one, say how much it would read and ask.

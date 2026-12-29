@@ -33,6 +33,7 @@ download or a sign-in, read [getting a dashboard](references/dashboards.md) firs
    Before suggesting anyone send the saved HTML, say it contains names, formulas, SQL and totals.
 
 A dashboard with several files or an unknown warehouse comes back as a question to ask them.
+If a kept number is gone from the dashboard, ask once whether to remove its rule with `MIGRATE keep --drop NAME`.
 
 ## 2. Say what each number means
 
@@ -59,7 +60,23 @@ rows returns only how many there are. Say so, and ask which way to reach the war
 - **With a connector:** `MIGRATE check` returns the queries. Run each as it is, and give what it returned to `MIGRATE results`, until it says
   `done`.
 
-## 4. Compare with the dashboard
+## 4. The ones that couldn't be translated
+
+For each number under `not_translated`, and each that fails or differs, write the SQL yourself from its formula, with the tables and columns
+that the other numbers use. Do it before you ask for the dashboard's numbers, so that the person only has to look once.
+`MIGRATE write <id>` takes JSON:
+
+```json
+{"sql": "SELECT SUM(o.amount) AS v FROM ...", "chart": "SELECT DATE_TRUNC('month', o.order_date) AS month, ... AS v FROM ... GROUP BY 1"}
+```
+
+- `sql` is the number on its own, `chart` the same number as a chart breaks it down, when there is one. Send both.
+- A running total, a rank or a share of the total means nothing on its own: send only `chart`.
+
+Run step 3 again for the SQL you wrote, then go to step 5. It counts once it gives the dashboard's number. For what isn't a number, such as a
+title or a label, send `{"n36": {"text": true}}` to `MIGRATE describe`. When two tries don't match, stop: it goes on the list.
+
+## 5. Compare with the dashboard
 
 This is the step that counts. Take the first way that works here:
 
@@ -76,31 +93,15 @@ What comes back under `could_not_compare` says what it needs. `right_in_total_on
 to them, compare the chart too, and say so for the others.
 
 **A number that differs** is not moved. `how` says which part is off. Find out why before you change anything: the report may have been refreshed days ago, a filter may be
-clicked, or the translation is wrong. When nearly all numbers are a little off in the same direction, it is the refresh: ask them to
-refresh the report, run `MIGRATE check --fresh` the same way as before, then compare again. When it is one number, read its formula and its SQL side by side.
-
-## 5. The ones that couldn't be translated
-
-For each number under `not_translated`, and each that fails or differs, write the SQL yourself from its formula, with the tables and columns
-that the other numbers use. Do it before you ask for the dashboard's numbers, so that the person only has to look once.
-`MIGRATE write <id>` takes JSON:
-
-```json
-{"sql": "SELECT SUM(o.amount) AS v FROM ...", "chart": "SELECT DATE_TRUNC('month', o.order_date) AS month, ... AS v FROM ... GROUP BY 1"}
-```
-
-- `sql` is the number on its own, `chart` the same number as a chart breaks it down, when there is one. Send both.
-- A running total, a rank or a share of the total means nothing on its own: send only `chart`.
-
-Then steps 3 and 4 again. It counts only when it gives the dashboard's number, so don't call it right before that. For what isn't a number, such as a
-title or a label, send `{"n36": {"text": true}}` to `MIGRATE describe`. When two tries don't match, stop: it goes on the list.
+clicked, or the translation is wrong. When many numbers are all too low or all too high, ask when the report was refreshed.
+After a refresh, run `MIGRATE check --fresh` and compare again. For one number, read its formula and SQL side by side, then return to step 4.
 
 ## 6. Keep them
 
 `MIGRATE keep` keeps what is right, and what ran but couldn't be compared, as rules in `.atlan-analytics/definitions.json`. It also writes
 `what-moved.md`, the list to hand on. Then answer, in this order:
 
-1. **One sentence:** "29 of 38 numbers moved: they give what the dashboard shows. 2 more are kept, but nobody has compared them yet."
+1. **One sentence:** "29 of 38 numbers moved. 3 matched in total and still need chart comparisons. 2 more were kept without comparison."
 2. **What didn't move**, as a short table: the number, and why in plain words. Not the translator's words.
 3. **What they should know:** up to three points, such as a formula that leaves something out, or a number that only holds for one choice in
    a filter (`one_choice_only`).

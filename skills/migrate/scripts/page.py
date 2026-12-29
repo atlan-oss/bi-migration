@@ -6,18 +6,19 @@ import math
 import os
 import re
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 import board as boards
 import breakdowns
 import shown
-from migration_report import refusal_sentence
+from migration_report import comparison_scope, refusal_sentence
 
 NOTICE = "This file holds names, formulas, SQL and totals. Review it before sending it to a colleague."
 TEMPLATE = Path(__file__).with_name("page.html")
-STATES = {"right": "Matches", "right in total": "Matches", "differs": "Differs", "not translated": "Didn't move",
+STATES = {**dict.fromkeys(boards.MOVED, "Matches"), "differs": "Differs", "not translated": "Didn't move",
           "fails": "Didn't move", "not compared": "Not compared", "not run": "Not compared"}
-ORDER = {name: index for index, name in enumerate(("Differs", "Didn't move", "Not compared", "Matches in total only", "Matches"))}
+ORDER = {name: index for index, name in enumerate(("Differs", "Didn't move", "Not compared", "Matches in total only", "Matches the parts compared", "Matches"))}
 
 
 REFUSALS = (
@@ -110,16 +111,15 @@ def total_difference(number):
     return f"{distance}{relative} {'higher' if delta > 0 else 'lower'} than the dashboard value shown"
 
 
-def number_row(board, n, rule):
+def number_row(board, n, rule, parsed):
     kind = boards.state(n)
     tiles = board.tiles_with(n)
     pattern = n.get("format")
     by = n.get("by", [])
     compared = n.get("compared", {})
-    verdict = STATES[kind]
-    if verdict == "Matches" and n.get("open_charts"):
-        verdict = "Matches in total only" if compared.get("total") and not any(
-            same for tile, same in compared.items() if tile != "total") else "Matches the parts compared"
+    verdict = {"right in total": "Matches in total only", "right where compared": "Matches the parts compared"}.get(kind, STATES[kind])
+    if kind == "right in total" and any(same for place, same in compared.items() if place != "total"):
+        verdict = "Matches the parts compared"
     charts = []
     for tile in tiles:
         if not tile["by"]:
@@ -139,7 +139,7 @@ def number_row(board, n, rule):
         if compared.get(chart.get("id")) is not False and "error" not in chart.get("checked", {}).get(n["id"], {}):
             ways = chart.get("by", [])
     elif not by and "sql" in n and "value" in n and kind != "fails":
-        ways = [way["name"] for way in breakdowns.ways(board, n)[1]]
+        ways = [way["name"] for way in breakdowns.ways(board, n, parsed)[1]]
     rules = rule.get("rules", {})
     dates = n.get("dates", [])
     date = rules.get("date_column") or n.get("date") or (dates[0] if len(dates) == 1 else "")
@@ -169,6 +169,31 @@ def number_row(board, n, rule):
                 "differs": "Check the dashboard filters and refresh date, then compare again."}.get(kind, "")}
 
 
+def finished_steps(board, numbers, rules, counts):
+    done = ["Read"]
+    if all(n.get("meaning") or rules.get(n.get("kept"), {}).get("meaning") for n in numbers):
+        done.append("Explained")
+    chart_queries = [(chart, name) for chart in board.tiles.values() if chart["by"] for name in board.queries(chart)
+                     if name in board.numbers and boards.state(board.numbers[name]) not in ("fails", "text")]
+    pending = set(board.known.get("recheck", []))
+    if (not counts.get("not run") and not pending.intersection(board.numbers)
+            and not any(f"{chart['id']}.{name}" in pending for chart, name in chart_queries)
+            and all(name in chart.get("checked", {}) for chart, name in chart_queries)
+            and all("sql" not in each or "rows" in each or "error" in each for each in board.lists.values())):
+        done.append("Run")
+    comparable = [n for n in numbers if "value" in n and boards.state(n) != "fails"]
+    if (not counts.get("not run")
+            and all(n.get("compared", {}).get(place) is not None for n in comparable for place in board.shown_at(n))):
+        done.append("Compared")
+    keepable = [n for n in numbers if boards.state(n) in boards.MOVED
+                or boards.state(n) == "not compared" and not n.get("written") or n.get("accepted_difference")]
+    if keepable and all(n.get("kept") in rules for n in keepable):
+        done.append("Kept")
+        if all(n.get("in_trident") for n in keepable):
+            done.append("Shared")
+    return done
+
+
 def snapshot(board):
     numbers = [n for n in board.numbers.values() if not n.get("text")]
     definitions = boards.load(board.path.parents[1] / "definitions.json", {"definitions": []})
@@ -177,15 +202,16 @@ def snapshot(board):
     for field, title in (("meaning", "Explained"), ("value", "Run"), ("compared", "Compared"), ("kept", "Kept"), ("in_trident", "Shared")):
         if any(field in n and (field == "value" or n[field]) for n in numbers):
             step = title
-    rows = [number_row(board, n, rules.get(n.get("kept"), {})) for n in numbers]
-    rows.sort(key=lambda row: ORDER.get(row["verdict"], ORDER[row["state"]]))
+    parsed, counts = {}, board.counts()
+    rows = [number_row(board, n, rules.get(n.get("kept"), {}), parsed) for n in numbers]
+    rows.sort(key=lambda row: ORDER[row["verdict"]])
     name = board.known.get("dashboard") or Path(board.known["source"]).name
     for tile in board.tiles.values():
         if re.sub(r"[^a-z0-9]+", "-", tile["page"].lower()).strip("-") == name:
             name = tile["page"]
             break
     return {"name": name, "tool": board.tool, "step": board.known.get("step", step),
-            "numbers": rows,
+            "done": finished_steps(board, numbers, rules, counts), "comparison_scope": comparison_scope(counts), "numbers": rows,
             "lists": [{k: row[k] for k in ("page", "title", "by", "rows", "why", "error") if k in row} for row in board.lists.values()]}
 
 
@@ -240,12 +266,14 @@ def run(project, options):
              "compare": "Compared", "dashboard": "Compared", "keep": "Kept", "shared": "Shared"}
     token = boards.CURRENT_STEP.set(steps.get(options.command))
     try:
-        reply = options.action(project, options)
+        lock = boards.project_lock(project) if options.command not in ("page", "numbers", "list") else nullcontext()
+        with lock:
+            reply = options.action(project, options)
+            if options.command == "keep":
+                try:
+                    reply.update(write_file(read_board(Path(reply["list"]).parent)))
+                except (OSError, ValueError, KeyError, TypeError, boards.Problem):
+                    reply["page_error"] = "The HTML page could not be written. The Markdown list is ready."
+            return reply
     finally:
         boards.CURRENT_STEP.reset(token)
-    if options.command == "keep":
-        try:
-            reply.update(write_file(read_board(Path(reply["list"]).parent)))
-        except (OSError, ValueError, KeyError, TypeError, boards.Problem):
-            reply["page_error"] = "The HTML page could not be written. The Markdown list is ready."
-    return reply

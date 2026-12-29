@@ -175,14 +175,14 @@ class CheckingTest(Case):
     def test_numbers_as_people_read_them(self):
         self.good('check', '--database', self.database())
         reply = self.good('compare', send={'n1': '€0.26K', 'N6 (status is paid)': '4'})
-        self.assertEqual({'right': 1, 'differs': 1}, {name: reply['counts'].get(name) for name in ('right', 'differs')})
+        self.assertEqual({'right in total': 1, 'differs': 1}, {name: reply['counts'].get(name) for name in ('right in total', 'differs')})
         self.assertIn('Gives 3 on the data, and 4 on the dashboard', reply['differs'][0]['how'])
         self.assertIn('There is no number', self.bad('compare', send={'Sales': '4'})['error'])
 
     def test_power_bi_keeps_money_with_four_decimals(self):
         """6130 / 7, as Power BI answered it. Anything further away is another number, and so is one that isn't rounded."""
         self.good('results', send=[{'id': 'n1', 'total': '875.714285714'}])
-        for seen, state in ((875.7143, 'right'), ('875.7143', 'right'), (875.7144, 'differs'), (875.71431, 'differs'), (875, 'differs')):
+        for seen, state in ((875.7143, 'right in total'), ('875.7143', 'right in total'), (875.7144, 'differs'), (875.71431, 'differs'), (875, 'differs')):
             with self.subTest(seen=seen):
                 self.good('compare', send=[{'id': 'n1', 'total': seen}])
                 self.assertEqual(state, self.states()['n1'])
@@ -194,7 +194,7 @@ class CheckingTest(Case):
 
     def test_sql_server_gives_six_digits(self):
         self.good('results', send=[{'id': 'n1', 'total': '1.20346e+06'}])
-        for seen, state in ((1203456.4, 'right'), (1203556.4, 'differs')):
+        for seen, state in ((1203456.4, 'right in total'), (1203556.4, 'differs')):
             self.good('compare', send=[{'id': 'n1', 'total': seen}])
             self.assertEqual(state, self.states()['n1'])
 
@@ -240,7 +240,7 @@ class CheckingTest(Case):
         self.assertEqual(['t3 n5 by region, by region'], reply['without_its_chart'])
         self.good('check', '--database', database)
         self.assertEqual(['n5 N5: the same in total, not compared by region'], self.good('compare', send={'N5': '260'})['right_in_total_only'])
-        self.assertNotIn('N5', self.rules_after_keep())
+        self.assertEqual(['N5'], self.good('keep')['moved_in_total_only'])
         self.assertIn('AS v', self.bad('write', 'n5', send={'chart': 'SELECT region, SUM(amount) FROM shop.orders GROUP BY 1'})['error'])
         running = 'SELECT region, SUM(SUM(amount)) OVER (ORDER BY region) AS v FROM shop.orders GROUP BY region'
         self.good('write', 'n5', send={'chart': running})
@@ -268,7 +268,7 @@ class CheckingTest(Case):
     def test_what_can_not_be_compared_stops_nothing_else(self):
         self.good('check', '--database', self.database())
         reply = self.good('compare', send={'N1': '260', 'N3': '4', 'Sales': '9'})
-        self.assertEqual((1, 2), (reply['counts']['right'], len(reply['could_not_compare'])))
+        self.assertEqual((1, 2), (reply['counts']['right in total'], len(reply['could_not_compare'])))
         self.assertEqual(['n1 N1: the same in total, not compared by region'], reply['right_in_total_only'])
 
     def test_a_chart_whose_own_query_fails(self):
@@ -278,7 +278,7 @@ class CheckingTest(Case):
         self.assertEqual(['t1'], [each['id'] for each in self.good('check', '--database', self.database())['charts_that_fail']])
         self.assertIn("own query fails", self.bad('compare', '--tile', 't1', send='Region,N1\nNorth,150\nSouth,110\n')['error'])
         reply = self.good('compare', send=self.power_bi())
-        self.assertEqual('right', self.states()['n1'], reply)
+        self.assertEqual('right in total', self.states()['n1'], reply)
         self.assertIn('N1 in n1 by region', reply['could_not_compare'][0])
 
     def test_a_list_of_rows_is_run_and_named_and_is_no_number(self):
@@ -529,13 +529,24 @@ print(json.dumps({{"status": {{"state": "SUCCEEDED"}}, "manifest": {{"schema": {
 
 class ShownNumbersTest(unittest.TestCase):
     def test_a_number_is_right_as_far_as_it_is_shown(self):
-        for ours, seen, same in ((1187432, '1.2M', True), (1287432, '1.2M', False), (.6341, '63.4%', True), (63.41, '63.4 %', True), (.6441, '63.4%', False),
-                                 ('118681.0', '£118,681', True), (118682, '£118,681', False), (-80.2, '(80)', True), (80, '(80)', False), (1234.5, '1.234,50 €', True),
-                                 (1234, '1.234', True), (1.2341, '1.234', True), (33800, '£33.8K', True), (-.031, '−3.1%', True), (1200, "CHF 1'200", True),
-                                 (None, '(Blank)', True), (5, '(Blank)', False), (None, '5', False), (1.5e9, '$1.5bn', True), (12345.6, '12 345,6 zł', True),
-                                 ('High', 'High', None), (5, 'n/a', None), (.1 + .2, .3, True), (118.681, '£118,681', False), ('25431876', '25,431,890', False),
-                                 (.37, '0%', None), (.63, '1%', None), (.5, '0.5%', None), (0, '0%', True), ('Infinity', '5', False), ('Infinity', 'Infinity', True),
-                                 ('1.186810005e+05', 118681.00049, True), ('12.5', 12.46, False), (1234567, '1,234,567', True)):
+        cases = ((1187432, '1.2M', True), (1287432, '1.2M', False), (.6341, '63.4%', True), (63.41, '63.4 %', True), (.6441, '63.4%', False),
+                 ('118681.0', '£118,681', True), (118682, '£118,681', False), (-80.2, '(80)', True), (80, '(80)', False), (1234.5, '1.234,50 €', True),
+                 (1234, '1.234', True), (1.2341, '1.234', True), (33800, '£33.8K', True), (-.031, '−3.1%', True), (1200, "CHF 1'200", True),
+                 (None, '(Blank)', True), (5, '(Blank)', False), (None, '5', False), (1.5e9, '$1.5bn', True), (12345.6, '12 345,6 zł', True),
+                 ('High', 'High', None), (5, 'n/a', None), (.1 + .2, .3, True), (118.681, '£118,681', False), ('25431876', '25,431,890', False),
+                 (.37, '0%', None), (.63, '1%', None), (.5, '0.5%', None), (0, '0%', True), ('Infinity', '5', False), ('Infinity', 'Infinity', True),
+                 ('1.186810005e+05', 118681.00049, True), ('12.5', 12.46, False), (1234567, '1,234,567', True),
+                 (1200000, '1.2M', True), (1140000, '1.2M', False), (33900, '£33.8K', False),
+                 (33845, '£33.8K', True), (1498000000, '$1.5bn', True), (1551000000, '$1.5bn', False),
+                 (-.033, '−3.1%', False), (-.03104, '−3.1%', True), (.424, '42.4 %', True), (42.41, '42.4 %', True),
+                 (.441, '42.4 %', False), (0.01, '1%', True), (.503, '0.50%', None), (0.007, '0.50%', False),
+                 (0, 'Blank', False), (None, 'n/a', None), ('null', None, True), (18, '--', False),
+                 (None, '∞', None), ('Infinity', '∞', True), (12345.59, '12 345,6 zł', True),
+                 (12345.67, '12 345,6 zł', False), (1234.49, '1.234,50 €', False), (1234.504, '1.234,50 €', True),
+                 (1201, "CHF 1'200", False), (1200.325, "CHF 1'200", True), (1235, '1.234', False),
+                 (1.235, '1.234', False), (80.2, '80', True), (-80.6, '(80)', False), (.3, .1 + .2, True),
+                 ('1.186810005e+05', 118681.0007, False))
+        for ours, seen, same in cases:
             self.assertIs(same, shown.agrees(ours, seen), (ours, seen))
         self.assertIs(True, shown.agrees(.005, '0.5%', share=True))
         self.assertIs(False, shown.agrees(.5, '0.5%', share=True))
@@ -587,7 +598,8 @@ class WholeDashboardTest(WholeCase):
         self.assertEqual((4, 4, [{'page': 'Site Performance', 'tiles': 6, 'translated': 6}]), (reply['numbers'], reply['translated'], reply['pages']))
         self.good('describe', send={'Rework Cost': {'name': 'Rework', 'other_names': ['snagging cost'], 'unit': 'GBP'}})
         self.assertTrue(self.good('check', '--database', self.data)['done'])
-        self.assertEqual({'right': 4}, self.good('compare', send={'Gross Margin': '£118,681', 'Rework': '£33.8K', 'Material Waste': '7,646.50', 'Late Jobs': '2'})['counts'])
+        compared = self.good('compare', send={'Gross Margin': '£118,681', 'Rework': '£33.8K', 'Material Waste': '7,646.50', 'Late Jobs': '2'})
+        self.assertEqual({'right': 2, 'right in total': 2}, compared['counts'])
         self.assertEqual(4, len(self.good('keep')['moved']))
         made = self.good('metrics', 'workspace_01team')
         self.assertEqual(4, len(made['items']))

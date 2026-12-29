@@ -1,7 +1,7 @@
 """Ask Power BI for its own totals and breakdowns."""
 import re
 
-from board import label, state
+from board import MOVED, label, state
 from checks import FACTS, PLACES
 
 
@@ -61,7 +61,7 @@ def query_for_power_bi(board, only=None, without=()):
     """One query that asks Power BI for its own numbers, or for one of them. Returns it with what it can't ask for."""
     tables, rows, left = [], [], []
     for number in [board.numbers[only]] if only else board.numbers.values():
-        if state(number) not in ("right", "right in total", "not compared", "differs"):
+        if state(number) not in (*MOVED, "not compared", "differs"):
             continue
         limits = in_dax(board, number["filters"])
         if limits is None or not number.get("in_model") or number["id"] in without:

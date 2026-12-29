@@ -3,20 +3,41 @@
 import json
 import os
 import re
+import tempfile
+import time
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
 
 import metric
 
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
 STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts")   # what checking adds to a number
-DECIDED = ("called", "other_names", "unit", "date", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference")   # what checking adds to a number
+DECIDED = ("called", "other_names", "unit", "date", "declared_text", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
 OPPOSITE = {"in": "not_in", "eq": "ne", "filter": "ne", "not_in": "in", "ne": "in", "contains": "not_contains", "not_contains": "contains",
             "starts_with": "not_starts_with", "not_starts_with": "starts_with", "is_null": "not_null", "not_null": "is_null"}
+
+
+ADDRESS_LOGIN = re.compile(r"(//)[^/?#\s'\"<>]+@")
+CREDENTIAL = re.compile(
+    r"""(?ix)(?<![\w-])((?:--)?(?:[\w]+[_-])*(?:password|passwd|pwd|token|secret|key|user[ _-]?(?:name|id)?|uid|authorization)"""
+    r"""['"]?\s*[:=]\s*|--(?:[\w]+-)*(?:password|passwd|pwd|token|secret|key|user(?:name)?|uid)\s+)"""
+    r"""(?:Bearer[ \t]+)?(?:"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?|\{[^}]*\}|[^\s;,&]+)"""
+)
+
+
+def warehouse_message(error):
+    text = ADDRESS_LOGIN.sub(r"\1[hidden]@", str(error))
+    return CREDENTIAL.sub(r"\1[hidden]", text)
 
 
 class Problem(Exception):
@@ -39,10 +60,52 @@ def load(path, otherwise=None):
 def put_text(path, text):
     """Put a file in place in one go. A link of that name, which a project from someone else can hold, is replaced and never followed."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_name(path.name + ".new")
-    new.unlink(missing_ok=True)
-    new.write_text(text, encoding="utf-8")
-    os.replace(new, path)
+    fd, name = tempfile.mkstemp(dir=path.parent, suffix=".new")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        replace_file(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def replace_file(name, path):
+    for _ in range(50 if os.name == "nt" else 0):
+        try:
+            os.replace(name, path)
+            return
+        except PermissionError:
+            time.sleep(0.02)
+    os.replace(name, path)
+
+
+@contextmanager
+def project_lock(project):
+    path = project / STATE / ".migration.lock"
+    if path.parent.is_symlink() or path.is_symlink():
+        raise Problem("The project's migration folder or lock is a link.")
+    path.parent.mkdir(exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "r+b") as stream:
+        until = time.monotonic() + 10
+        while True:
+            try:
+                if os.name == "nt":
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except (BlockingIOError, PermissionError):
+                left = until - time.monotonic()
+                if left <= 0:
+                    raise Problem("Another chat is working on this project. Try again when it finishes.") from None
+                time.sleep(min(0.02, left))
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                with suppress(OSError):
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def save(path, value):
@@ -113,7 +176,14 @@ def state(number):
         return "not run"
     if number.get("agrees") is None:
         return "not compared"
-    return "right in total" if number.get("written") and number.get("open_charts") else "right"
+    if number.get("open_charts"):
+        return "right in total" if number.get("compared", {}).get("total") else "right where compared"
+    if number.get("open_total"):
+        return "right where compared"
+    return "right"
+
+
+MOVED = ("right", "right in total", "right where compared")
 
 
 class Dashboard:
@@ -123,6 +193,9 @@ class Dashboard:
         self.tiles = {each["id"]: each for each in self.known["tiles"]}
         self.lists = {each["id"]: each for each in self.known.get("lists", [])}
         self.tool, self.dialect = NAMES[self.known["tool"]], self.known["dialect"]
+        for row in [*self.numbers.values(), *self.lists.values(), *(facts for tile in self.tiles.values() for facts in tile.get("checked", {}).values())]:
+            if "error" in row:
+                row["error"] = warehouse_message(row["error"])
 
     def save(self):
         if CURRENT_STEP.get():
@@ -143,6 +216,27 @@ class Dashboard:
     def charts_of(self, number):
         """The tiles that break this number down."""
         return [tile for tile in self.tiles_with(number) if tile["by"]]
+
+    def shown_at(self, number):
+        """Where the dashboard shows this number, so where it can be compared: by itself, and in each chart. One that only charts show has
+        no total of its own there. One that is on no tile can still be asked for."""
+        tiles = self.tiles_with(number)
+        alone = not number.get("by") and (not tiles or any(not tile["by"] for tile in tiles))
+        return ["total"] * alone + [tile["id"] for tile in tiles if tile["by"]]
+
+    def update_verdict(self, number):
+        compared = number.get("compared", {})
+        for field in ("agrees", "open_charts", "open_total"):
+            number.pop(field, None)
+        found = [same for place, same in compared.items() if same is not None and not (number.get("by") and place == "total")]
+        if found:
+            number["agrees"] = all(found)
+            still_open = [place for place in self.shown_at(number) if compared.get(place) is None]
+            number["open_charts"] = [place for place in still_open if place != "total"]
+            if "total" in still_open:
+                number["open_total"] = True
+        if number.get("agrees") is not False:
+            number.pop("accepted_difference", None)
 
     def queries(self, tile):
         """The query for each number on a tile, and what the number is called in it. One written by hand comes before the translation."""
@@ -218,6 +312,8 @@ def carry_over(known, before):
             continue
         pairs[was["id"]] = was, number
         number.update({field: was[field] for field in DECIDED if field in was})
+        if number.get("declared_text"):
+            number["text"] = True
         if was.get("formula") != number.get("formula"):
             since["changed"].append({"number": label(number), "before": was.get("formula"), "now": number.get("formula")})
         elif was.get("meaning"):
@@ -248,9 +344,11 @@ def carry_over(known, before):
         number.update({field: was[field] for field in ("sql", "by", "written", "instead_of", *RESULTS) if field in was and (was.get("written") or field in RESULTS)})
         if was.get("written") and was.get("tile"):
             number["tile"] = still[was["tile"]]
-        for field in ("compared", "apart"):
+        for field in ("compared", "apart", "seen_in_charts"):
             if field in was:
                 number[field] = {still.get(place, place): found for place, found in was[field].items() if place == "total" or place in still}
+        if any(place != "total" and place not in still and verdict is False for place, verdict in was.get("compared", {}).items()):
+            number.pop("accepted_difference", None)
     ran = {(each["title"], each.get("sql")): each for each in before.get("lists", [])}
     for each in known.get("lists", []):
         each.update({field: value for field, value in ran.get((each["title"], each.get("sql")), {}).items() if field == "rows"})

@@ -13,7 +13,7 @@
     migrate.py results [FILE]                           what they returned
     migrate.py dashboard [--fetch] [--without ID ...]   Power BI's own numbers: a query to paste there, or fetched with the person's sign-in
     migrate.py compare [FILE] [--tile ID]               the dashboard's own numbers, as the person reads or exports them
-    migrate.py keep [--also ID ...]                     keep what is right as rules in this project, and write the list of what moved
+    migrate.py keep [--also ID ...] [--drop NAME ...]    keep what is right as rules, or drop rules gone from the dashboard
     migrate.py offered                                  remember that sharing was offered in this project
     migrate.py mention-trident                          remember that the link to request access was shown in this project
     migrate.py metrics WORKSPACE_ID [--without ID ...]  the kept rules as metrics for Atlan Trident, in a file
@@ -29,6 +29,7 @@ import json
 import os
 import re
 import sys
+from tempfile import TemporaryDirectory
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -92,29 +93,34 @@ def command_read(project, options):
     options.read_tool = request["tool"]
     if options.dialect:
         request["dialect"] = options.dialect.lower()
-    home, work = project / STATE / "dashboards", project / STATE / "dashboards" / ".reading"
-    runtime.empty(work)
-    known = runtime.translate(request, work)
-    boards.with_their_breakdown(known)
-    known.update(source=request.get("link") or request["path"], read_on=date.today().isoformat())
-    path = home / metric.short_name(options.dashboard or known["dashboard"])
-    before = load(path / "dashboard.json")
-    if before and not options.dashboard and before["source"] != known["source"]:
-        names, had = ({number["name"] for number in each["numbers"]} for each in (known, before))
-        if len(names & had) * 2 < len(names):
-            raise Problem(f"Another dashboard here has this name too: {before['source']}. Read this one with a name of its own: --dashboard NAME.")
-    since = boards.carry_over(known, before) if before else None
-    boards.tell_apart(known)
-    runtime.empty(path / "engine")
-    (path / "engine").rmdir()
-    os.replace(work, path / "engine")
+    home = project / STATE / "dashboards"
+    home.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=home, prefix=".reading-") as name:
+        work = Path(name) / "engine"
+        work.mkdir()
+        known = runtime.translate(request, work)
+        boards.with_their_breakdown(known)
+        known.update(source=request.get("link") or request["path"], read_on=date.today().isoformat())
+        path = home / metric.short_name(options.dashboard or known["dashboard"])
+        before = load(path / "dashboard.json")
+        if before and not options.dashboard and before["source"] != known["source"]:
+            names, had = ({number["name"] for number in each["numbers"]} for each in (known, before))
+            if len(names & had) * 2 < len(names):
+                raise Problem(f"Another dashboard here has this name too: {boards.warehouse_message(before['source'])}. Read this one with a name of its own: --dashboard NAME.")
+        since = boards.carry_over(known, before) if before else None
+        boards.tell_apart(known)
+        runtime.empty(path / "engine")
+        (path / "engine").rmdir()
+        os.replace(work, path / "engine")
     save(path / "dashboard.json", known)
     board = Dashboard(path)
     for number in board.numbers.values():
         if "compared" in number:
-            comparisons.update_verdict(board, number)
+            board.update_verdict(number)
     board.save()
-    return {**migration_report.summary(board), **({} if since is None else {"since_last_time": since or "nothing changed"})}
+    return {**migration_report.summary(board), **({} if since is None else {"since_last_time": since or "nothing changed"}),
+            **({"previous_source": boards.warehouse_message(before["source"]), "note": "Kept what was already known about the numbers that stayed the same. Nothing was compared anew."}
+               if before and before["source"] != known["source"] else {})}
 
 
 # ---------------------------------------------------------------- look, describe, write
@@ -155,6 +161,8 @@ def command_describe(project, options):
         if about.get("date") and about["date"] not in number.get("dates", []):
             raise Problem(f"{name}: its date is one of these.", dates=number.get("dates", []))
         number.update({"called" if field == "name" else field: value for field, value in about.items()})
+        if about.get("text"):
+            number["declared_text"] = True
     names = [label(each).casefold() for each in board.numbers.values()]
     twice = sorted({name for name in names if names.count(name) > 1})
     if twice:
@@ -207,12 +215,16 @@ def text_from(options):
 
 def command_check(project, options):
     board = boards.current(project, options.dashboard)
-    for number in board.numbers.values() if options.again or options.fresh else ():
-        if options.fresh and "value" in number or "error" in number:
+    if options.fresh:
+        board.known["recheck"] = [
+            *(n["id"] for n in board.numbers.values() if ("value" in n or "error" in n) and not n.get("by") and not n.get("declared_text") and "sql" in n),
+            *(f"{t['id']}.{name}" for t in board.tiles.values() for name in t.get("checked", {}))]
+    for number in board.numbers.values() if options.again and not options.fresh else ():
+        if "error" in number:
             for field in boards.RESULTS:
                 number.pop(field, None)
-    for tile in board.tiles.values() if options.again or options.fresh else ():
-        tile["checked"] = {name: found for name, found in tile.get("checked", {}).items() if not options.fresh and "error" not in found}
+    for tile in board.tiles.values() if options.again and not options.fresh else ():
+        tile["checked"] = {name: found for name, found in tile.get("checked", {}).items() if "error" not in found}
     for each in board.lists.values():
         each.pop("error" if options.again else "rows", None) if options.again or options.fresh else None
         each.pop("error", None) if options.fresh else None
@@ -272,7 +284,7 @@ def compared(board, unclear=()):
                for each in board.numbers.values() if state(each) == "differs"]
     return {"ok": True, "counts": board.counts(), "differs": differs, "could_not_compare": list(unclear),
             "not_compared": [label(each) for each in board.numbers.values() if state(each) == "not compared"],
-            "right_in_total_only": [f"{each['id']} {label(each)}: {migration_report.how_it_was_checked(board, each)}" for each in board.numbers.values() if each.get("agrees") and each.get("open_charts")]}
+            "right_in_total_only": [f"{each['id']} {label(each)}: {migration_report.how_it_was_checked(board, each)}" for each in board.numbers.values() if state(each) == "right in total"]}
 
 
 def command_compare(project, options):
@@ -313,9 +325,11 @@ def in_a_breakdown(board, number):
 
 
 def can_be_kept(number, also):
+    kind = state(number)
     if number["id"] in also:
-        return "sql" in number and state(number) not in ("fails", "text")
-    return state(number) == "right" or state(number) == "not compared" and not number.get("written")
+        return "sql" in number and kind not in ("fails", "text")
+    return kind in boards.MOVED or kind == "not compared" and not number.get("written") or (
+        kind == "differs" and number.get("accepted_difference"))
 
 
 def its_sql(rule):
@@ -326,20 +340,34 @@ def together(was, rule, number):
     """The rule as it is kept: what someone added to it here, such as a meaning or an exclusion, stays."""
     ours = was.get("dashboard") == rule["dashboard"] and number.get("meaning")
     was = {field: value for field, value in was.items() if field not in ("by", "column", "broken_down")}
+    rules = {**rule.get("rules", {}), **was["rules"]} if isinstance(was.get("rules"), dict) else rule.get("rules", {})
+    if number.get("date") and "date_column" in rule.get("rules", {}):
+        rules["date_column"] = number["date"]
     return {**was, **rule, **({} if ours or not was.get("meaning") else {"meaning": was["meaning"]}), "sql": rule["sql"].split("\n"),
-            **({"rules": {**rule.get("rules", {}), **was["rules"]}} if isinstance(was.get("rules"), dict) else {})}
+            **({"rules": rules} if rules or isinstance(was.get("rules"), dict) else {})}
 
 
 def command_keep(project, options):
     board = boards.current(project, options.dashboard)
-    if not any("value" in each for each in board.numbers.values()):
-        raise Problem("Nothing has run on the data yet. Run check first, so that only numbers that work are kept.")
+    ran = any("value" in each for each in board.numbers.values())
     also = {board.one(each)["id"] for each in options.also}
     path = project / STATE / "definitions.json"
     kept = load(path, {"definitions": []})["definitions"]
     by_name = {each["name"].casefold(): each for each in kept}
-    reply = {"moved": [], "kept_but_not_compared": [], "kept_although_it_differs": [], "has_another_rule": [], "no_longer_kept": []}
-    for number in board.numbers.values():
+    active = {str(each.get("kept")).casefold() for each in board.numbers.values()}
+    gone = {key: rule["name"] for key, rule in by_name.items() if rule.get("dashboard") == board.path.name and key not in active}
+    if not ran and not gone:
+        raise Problem("Nothing has run on the data yet. Run check first, so that only numbers that work are kept.")
+    reply = {"moved": [], "moved_in_total_only": [], "moved_where_compared": [], "kept_but_not_compared": [], "kept_although_it_differs": [],
+             "has_another_rule": [], "no_longer_kept": []}
+    for name in options.drop:
+        key = name.casefold()
+        if key not in gone:
+            raise Problem(f"{name} is not a kept rule gone from this dashboard.", still_kept_but_gone=list(gone.values()))
+        reply["no_longer_kept"].append(gone.pop(key))
+        del by_name[key]
+    for number in board.numbers.values() if ran else ():
+        kind = state(number)
         rule = rule_for(board, number) if can_be_kept(number, also) else None
         before = by_name.get(str(number.get("kept")).casefold(), {})
         if before.get("dashboard") == board.path.name and (not rule or before["name"].casefold() != rule["name"].casefold()):
@@ -349,20 +377,30 @@ def command_keep(project, options):
         if not rule:
             continue
         was = by_name.get(rule["name"].casefold(), {})
-        if was and its_sql(was) != rule["sql"] and was.get("dashboard") != board.path.name:
+        if rule["name"].casefold() in gone or was and its_sql(was) != rule["sql"] and was.get("dashboard") != board.path.name:
             reply["has_another_rule"].append({"name": rule["name"], "came_from": was.get("came_from"), "sql": its_sql(was)})
             continue
         number["kept"] = rule["name"]
-        reply["moved" if number.get("agrees") else "kept_although_it_differs" if number.get("agrees") is False else "kept_but_not_compared"].append(rule["name"])
-        by_name[rule["name"].casefold()] = together(was, rule, number)
+        reply["moved" if kind in boards.MOVED else "kept_although_it_differs" if kind == "differs" else "kept_but_not_compared"].append(rule["name"])
+        if kind == "right in total":
+            reply["moved_in_total_only"].append(rule["name"])
+        if kind == "right where compared":
+            reply["moved_where_compared"].append(rule["name"])
+        if kind == "differs" and number["id"] in also:
+            number["accepted_difference"] = True
+        by_name[rule["name"].casefold()] = together(was or (before if before.get("dashboard") == board.path.name else {}), rule, number)
+    reply["still_kept_but_gone"] = list(gone.values())
     save(path, {"about": ABOUT, "definitions": sorted(by_name.values(), key=lambda each: each["name"].casefold())})
     board.save()
     for each in board.lists.values():
         if "sql" in each:
             boards.put_text(board.path / "lists" / f"{metric.short_name(each['title'])}.sql", each["sql"] + "\n")
     listed = board.path / "what-moved.md"
-    boards.put_text(listed, migration_report.what_moved(board))
+    boards.put_text(listed, migration_report.what_moved(board, gone.values()))
     texts = board.counts().get("text", 0)
+    reply["comparison_scope"] = migration_report.comparison_scope(
+        {"right": len(reply["moved"]) - len(reply["moved_in_total_only"]) - len(reply["moved_where_compared"]),
+         "right in total": len(reply["moved_in_total_only"]), "right where compared": len(reply["moved_where_compared"])})
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed)}
 
 
@@ -406,6 +444,9 @@ def command_metrics(project, options):
     without = {board.one(each)["id"] for each in options.without}
     rules = {each["name"]: each for each in load(project / STATE / "definitions.json", {"definitions": []})["definitions"]}
     for number in (each for each in board.numbers.values() if each.get("kept") and each["id"] not in without):
+        if state(number) == "differs" and not number.get("accepted_difference"):
+            left.append({"name": number["kept"], "why": "It differs from the dashboard."})
+            continue
         rule = {**rule_for(board, number), **{field: rules[number["kept"]][field] for field in ("meaning", "trident") if field in rules.get(number["kept"], {})}}
         if number.get("in_another_way"):
             by = ", ".join(board.tiles[number["in_another_way"]]["by"])
@@ -503,7 +544,7 @@ def parse(arguments):
     add("results", command_results, file)
     add("dashboard", command_dashboard, (("--fetch",), {"action": "store_true"}), (("--without",), {"nargs": "+", "default": []}))
     add("compare", command_compare, file, (("--tile",), {}))
-    add("keep", command_keep, (("--also",), {"nargs": "+", "default": []}))
+    add("keep", command_keep, (("--also",), {"nargs": "+", "default": []}), (("--drop",), {"nargs": "+", "default": []}))
     add("offered", command_sharing)
     add("mention-trident", command_sharing)
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))

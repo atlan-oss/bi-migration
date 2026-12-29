@@ -14,11 +14,13 @@ import sqlite3
 import subprocess
 import time
 from contextlib import closing
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import metric
 import shown
-from board import Problem, by_itself, label, state
+from board import Problem, by_itself, label, state, warehouse_message
 
 FACTS, PLACES = ("parts", "total", "low", "high"), ("low_at", "high_at")
 TEXT = {"bigquery": "STRING", "databricks": "STRING", "sqlite": "TEXT", "tsql": "NVARCHAR(200)"}
@@ -68,15 +70,17 @@ def to_run(board):
 
 def not_run_yet(board):
     """Every number first, and then the breakdowns of those that turned out to be numbers and not texts, and the lists."""
-    first = {}
-    for number in [each for each in board.numbers.values() if state(each) == "not run" and not each.get("by")]:
+    first, pending = {}, set(board.known.get("recheck", []))
+    for number in [each for each in board.numbers.values() if (state(each) == "not run" or each["id"] in pending) and not each.get("by")]:
         try:
             first[number["id"]] = query_for(number["id"], by_itself(number, "v"), board.dialect)
         except Problem as error:   # one odd query says so itself, and stops nothing else
             record(board, {"id": number["id"], "error": str(error)})
     return first or {**{f"{tile['id']}.{number}": query_for_chart(f"{tile['id']}.{number}", sql, value, None if number in tile.get("written", {}) else tile.get("part"), board.dialect)
                      for tile in board.tiles.values() if tile["by"] for number, (sql, value) in board.queries(tile).items()
-                     if number not in tile.get("checked", {}) and state(board.numbers[number]) not in ("fails", "text")},
+                     if (number not in tile.get("checked", {}) or f"{tile['id']}.{number}" in pending)
+                     and (state(board.numbers[number]) not in ("fails", "text")
+                          or board.numbers[number].get("tile") == tile["id"] and f"{tile['id']}.{number}" in pending)},
                      **{each["id"]: query_for_list(each["id"], each["sql"], board.dialect) for each in board.lists.values() if "sql" in each and not {"rows", "error"} & set(each)}}
 
 
@@ -124,20 +128,62 @@ def find(board, name):
 
 def record(board, row):
     """What one query returned, or that it failed."""
+    if "error" in row:
+        row = {**row, "error": warehouse_message(row["error"])[:500]}
+    pending = board.known.get("recheck", [])
+    if row["id"] in pending:
+        pending.remove(row["id"])
     if row["id"] in board.lists:
+        if "error" not in row:
+            board.lists[row["id"]].pop("error", None)
         board.lists[row["id"]].update({"error": row["error"]} if "error" in row else {"rows": row.get("parts")})
         return
     tile, number = find(board, row["id"])
     if tile:
-        tile.setdefault("checked", {})[number["id"]] = {"error": row["error"]} if "error" in row else {fact: row.get(fact) for fact in (*FACTS, *PLACES)}
-    if not tile or tile["id"] == number.get("tile"):   # its own query, or the only tile where it means something
+        checked = tile.setdefault("checked", {})
+        before = checked.get(number["id"], {})
+        result = {"error": row["error"]} if "error" in row else {fact: row.get(fact) for fact in (*FACTS, *PLACES)}
+        if ("error" in before or "error" in result or number["id"] not in checked
+                or any(not same_value(before.get(fact), result[fact]) for fact in FACTS)
+                or any(before.get(place) != result[place] for place in PLACES)):
+            forget_comparison(number, tile["id"])
+            checked[number["id"]] = result
+    if not tile or tile["id"] == number.get("tile"):
+        changed = "error" in row or "value" not in number or not same_value(number["value"], row.get("total"))
+        if not tile and changed:
+            forget_comparison(number, "total")
         number.pop("error", None)
+        if not number.get("declared_text"):
+            number.pop("text", None)
         if "error" in row:
+            number.pop("value", None)
             number["error"] = row["error"]
         else:
-            number["value"] = row.get("total")
+            if changed:
+                number["value"] = row.get("total")
             if number["value"] is not None and shown.as_number(number["value"]) is None:
                 number["text"] = True
+    board.update_verdict(number)
+
+
+def same_value(before, after):
+    if isinstance(before, bool) or isinstance(after, bool):
+        return before is after
+    if before == after:
+        return True
+    try:
+        return Decimal(str(before)) == Decimal(str(after))
+    except InvalidOperation:
+        return False
+
+
+def forget_comparison(number, place):
+    if number.get("compared", {}).pop(place, None) is False:
+        number.pop("accepted_difference", None)
+    for field in ("apart", "seen_in_charts"):
+        number.get(field, {}).pop(place, None)
+    if place == "total":
+        number.pop("seen", None)
 
 
 TOO_LONG = "It took longer than ten minutes."
@@ -160,11 +206,12 @@ def failed(board, given):
     names = asked.get(Path(str(given.get("file", ""))).name)
     if not names:
         raise Problem('Say which file failed: {"file": "1.sql", "error": "..."}', files=list(asked))
+    error = warehouse_message(given["error"])
     if len(names) == 1:
-        record(board, {"id": names[0], "error": str(given["error"])[:500]})
+        record(board, {"id": names[0], "error": error})
         return what_is_left(board)
     queries = to_run(board)
-    bad, fine = split_by(given["error"], [name for name in names if name in queries], queries)
+    bad, fine = split_by(error, [name for name in names if name in queries], queries)
     run = [each for part in (*bad, fine) for each in in_files(board, {name: queries[name] for name in part})]
     board.save()
     return {"ok": True, "run": run, "next": "One of these fails and the rest is fine. Run them, and give each result to: results"}
@@ -185,20 +232,23 @@ def one_run(words, sql, folder):
     except subprocess.TimeoutExpired:
         return None, TOO_LONG
     except OSError as error:
-        raise Problem(f"The command could not run: {error}") from None
+        raise Problem(f"The command could not run: {warehouse_message(error)}") from None
     finally:
         file.unlink()
     if isinstance(rows, list) and rows and all("id" in row for row in rows):
         return rows, None
-    return None, TOO_LONG if isinstance(rows, dict) and rows.get("waiting") else rows.get("error") if isinstance(rows, dict) and "error" in rows else said
+    return None, TOO_LONG if isinstance(rows, dict) and rows.get("waiting") else warehouse_message(rows["error"]) if isinstance(rows, dict) and "error" in rows else said
 
 
 def printed(words, text):
     """What a command printed as rows, and what it said when there are none."""
     words = [shutil.which(words[0]) or words[0], *words[1:]]   # on Windows some of them are .cmd files
+    env = {**os.environ, "SNOWFLAKE_CLI_SQL_LOCAL_ONLY": "true"}   # text in a query can't make snow fetch a script
+    env.setdefault("PGOPTIONS", "-c default_transaction_read_only=on")
     done = subprocess.run(words, input=text, capture_output=True, encoding="utf-8", errors="replace", timeout=LONGEST_WAIT,
-                          env={**os.environ, "SNOWFLAKE_CLI_SQL_LOCAL_ONLY": "true"})   # so that text in a query can't make snow fetch a script
-    return rows_in(done.stdout) if not done.returncode else None, " ".join((done.stderr or done.stdout).split())[-600:] or "it printed nothing"
+                          env=env)
+    said = warehouse_message(done.stderr or done.stdout)
+    return rows_in(done.stdout) if not done.returncode else None, " ".join(said.split())[-600:] or "it printed nothing"
 
 
 def words_of(command):
@@ -208,11 +258,15 @@ def words_of(command):
 
 
 def with_a_tool(board, command):
+    folder = board.path / "check"
+    folder.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=folder) as name:
+        return run_with_tool(board, words_of(command), Path(name))
+
+
+def run_with_tool(board, words, folder):
     """Run what is left with the person's own command line tool. A query that can't be wrong tells a bad query from a bad command, first and
     before any number is blamed. Everything is saved as it comes in, so that a run that was stopped goes on where it was."""
-    words, folder = words_of(command), board.path / "check"
-    folder.mkdir(exist_ok=True)
-
     def still_works(since):
         _, said = one_run(words, "SELECT 'n0' AS id, '1' AS total", folder)
         if said:
@@ -241,8 +295,12 @@ def with_a_tool(board, command):
 
 def on_a_file(board, path):
     """Run what is left on a local SQLite file, which is opened to read only."""
-    if not path.is_file() or path.open("rb").read(15) != b"SQLite format 3":
-        raise Problem(f"{path.name} is not a SQLite database. For a warehouse, leave --database out.")
+    not_sqlite = f"{path.name} is not a SQLite database. For a warehouse, leave --database out."
+    if not path.is_file():
+        raise Problem(not_sqlite)
+    with path.open("rb") as stream:
+        if stream.read(15) != b"SQLite format 3":
+            raise Problem(not_sqlite)
     schemas = {name.split(".")[0].lower() for each in board.numbers.values() for name in each.get("tables", []) if "." in name} - {"main", "temp"}
     if len(schemas) > 10:
         raise Problem(f"The dashboard's tables are in {len(schemas)} schemas, and one SQLite file can stand for ten.")
@@ -251,11 +309,13 @@ def on_a_file(board, path):
             con.execute(f'ATTACH ? AS "{schema}"', (path.as_uri() + "?mode=ro",))
         con.execute("PRAGMA query_only = ON")
         while queries := to_run(board):
-            for name, query in queries.items():
+            for count, (name, query) in enumerate(queries.items(), 1):
                 try:
                     record(board, dict(zip(("id", *FACTS, *PLACES), con.execute(query).fetchone() or (name, 0))))
                 except sqlite3.Error as error:
                     record(board, {"id": name, "error": str(error)})
+                if count % MOST_IN_ONE == 0 or count == len(queries):
+                    board.save()
     return what_is_left(board)
 
 

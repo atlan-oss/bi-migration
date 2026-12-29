@@ -9,16 +9,12 @@ SLACK = {"tsql": 1e-5}   # SQL Server writes a float with six digits
 TOTALS = re.compile(r"\b(?:grand total|total(?: g[eé]n[eé]ral)?|totals|gesamt\w*|summe|totaal|totale|итого)\b|総計|合計|总计", re.I)
 
 
-def update_verdict(board, number):
-    """Right when everything that was compared agrees. A chart that wasn't compared stays open: a running total is right in total and can
-    be wrong in every month. A number that only means something in a chart is right when that chart is."""
-    compared = number.get("compared", {})
-    for field in ("agrees", "open_charts"):
-        number.pop(field, None)
-    found = [same for place, same in compared.items() if same is not None and not (number.get("by") and place == "total")]
-    if found:
-        number["agrees"] = all(found)
-        number["open_charts"] = [tile["id"] for tile in board.charts_of(number) if compared.get(tile["id"]) is None]
+def compare_total(board, number, seen, same):
+    compared = number.setdefault("compared", {})
+    if (same is False or compared.get("total") is False) and (compared.get("total"), number.get("seen")) != (same, seen):
+        number.pop("accepted_difference", None)
+    number["seen"], compared["total"] = seen, same
+    board.update_verdict(number)
 
 
 def another_place(ours, theirs):
@@ -39,14 +35,25 @@ def compare_facts(board, tile, number, seen, found):
     number.setdefault("apart", {}).pop(tile["id"], None)
     if how:
         number["apart"][tile["id"]] = how
-    number.setdefault("compared", {})[tile["id"]] = False if how else None if None in found.values() else True
-    update_verdict(board, number)
+    place, same = tile["id"], False if how else None if None in found.values() else True
+    compared = number.setdefault("compared", {})
+    if same is False or compared.get(place) is False:
+        seen_in_charts = number.setdefault("seen_in_charts", {})
+        evidence = {fact: seen.get(fact) for fact in (*FACTS, *PLACES)} if same is False else None
+        if (compared.get(place), seen_in_charts.get(place)) != (same, evidence):
+            number.pop("accepted_difference", None)
+        if evidence is None:
+            seen_in_charts.pop(place, None)
+        else:
+            seen_in_charts[place] = evidence
+    compared[place] = same
+    board.update_verdict(number)
 
 
 def only_money_rounding(ours, seen, parts):
     """Power BI keeps an amount of money with four decimals: 6130 / 7 is 875.7143 there. A chart's total adds up that rounding of each part."""
     ours, seen = shown.as_number(ours), shown.as_number(seen)
-    if ours is None or seen is None or round(seen, 4) != seen:
+    if ours is None or seen is None or (ours.is_integer() and seen.is_integer()) or round(seen, 4) != seen:
         return False
     return abs(ours - seen) <= min(0.0000501 * parts, abs(seen) / 1000)
 
@@ -68,9 +75,7 @@ def compare_rows(board, rows):
             parts = shown.as_number(row.get("parts")) or 1
             compare_facts(board, tile, number, row, {fact: same(ours.get(fact), row.get(fact), parts if fact == "total" else 1) for fact in FACTS})
         else:
-            number["seen"] = row.get("total")
-            number.setdefault("compared", {})["total"] = same(number["value"], row.get("total"))
-            update_verdict(board, number)
+            compare_total(board, number, row.get("total"), same(number["value"], row.get("total")))
     return unclear
 
 
@@ -91,9 +96,7 @@ def compare_shown(board, given):
             unclear.append(f"{label(number)} hasn't run on the data yet. Run check first.")
         else:
             same = shown.agrees(number["value"], seen, mark, shown.is_share(number.get("format")), SLACK.get(board.dialect, 1e-9))
-            number["seen"] = seen
-            number.setdefault("compared", {})["total"] = same
-            update_verdict(board, number)
+            compare_total(board, number, seen, same)
             done += 1
             if same is None:
                 unclear.append(f"{label(number)}: {seen} can't be compared with {number['value']} for certain. Ask for it with more digits, or without the percent sign.")
@@ -145,8 +148,8 @@ def compare_column(board, tile, number, cells):
             seen.update({fact: " ".join(cells[values.index(edge)][0]) for fact, edge in zip(PLACES, (low, high)) if values.count(edge) == 1})
 
         def same(fact, mine, value, room=room):
-            mine = shown.as_number(mine)
-            return mine is not None and abs(mine - value) <= room[fact] * 1.0001 + abs(value) * 1e-9 + shown.left_out(mine)
+            number = shown.as_number(mine)
+            return number is not None and shown.within(mine, number, value, room[fact] * 1.0001 + abs(value) * 1e-9 + shown.left_out(number))
         tried.append((sum(not same(fact, ours[fact], seen[fact]) for fact in FACTS), way, seen, same))
     _, _, seen, same = min(tried, key=lambda each: each[:2])
     compare_facts(board, tile, number, seen, {fact: same(fact, ours.get(fact), seen.get(fact)) for fact in FACTS})

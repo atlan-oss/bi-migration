@@ -1,7 +1,7 @@
 """Summaries of what a dashboard contains and how its numbers were checked."""
 import metric
 import shown
-from board import label, state
+from board import MOVED, label, state
 
 
 def refusal_sentence(why):
@@ -47,11 +47,25 @@ def how_it_was_checked(board, number):
     if not number.get("agrees"):
         return "not compared with the dashboard"
     charts = [board.tiles[each] for each in number.get("open_charts", [])]
+    if state(number) == "right where compared" and not number.get("by"):
+        return "the same in the charts compared, total wasn't compared"
     so_far = "the same" if any(place != "total" for place, same in number["compared"].items() if same) else "the same in total"
     return "the same" if not charts else f"{so_far}, not compared by {', '.join(charts[0]['by'])}"
 
 
-def what_moved(board):
+def comparison_scope(counts):
+    full, total, parts = (counts.get(kind, 0) for kind in MOVED)
+    if not (total or parts):
+        return ""
+    lines = [f"{full} {'gives the same everywhere it appears' if full == 1 else 'give the same everywhere they appear'}."]
+    if total:
+        lines.append(f"{total} {'gives the same in total. At least one chart still needs comparison.' if total == 1 else 'give the same in total. Their charts still need comparison.'}")
+    if parts:
+        lines.append(f"{parts} {'matches' if parts == 1 else 'match'} where compared. More comparisons are needed.")
+    return " ".join(lines)
+
+
+def what_moved(board, gone=()):
     """The list a person can hand on: every number on the dashboard, and what became of it."""
     def cell(text):
         return " ".join(str("" if text is None else text).split()).replace("|", "\\|")
@@ -61,19 +75,28 @@ def what_moved(board):
                 *("| " + " | ".join(cell(fill(each)) for _, fill in columns) + " |" for each in numbers), ""]
     numbers = [each for each in board.numbers.values() if not each.get("text")]
     texts = [label(each) for each in board.numbers.values() if each.get("text")]
-    moved = [each for each in numbers if each.get("kept") and each.get("agrees")]
-    waiting = [each for each in numbers if each.get("kept") and each.get("agrees") is None]
-    anyway = [each for each in numbers if each.get("kept") and each.get("agrees") is False]
-    rest = [each for each in numbers if not each.get("kept")]
+    moved, waiting, anyway, rest = [], [], [], []
+    for each in numbers:
+        kind = state(each)
+        if each.get("kept") and kind in MOVED:
+            moved.append(each)
+        elif each.get("kept") and kind in ("not compared", "not run"):
+            waiting.append(each)
+        elif each.get("kept") and kind == "differs" and each.get("accepted_difference"):
+            anyway.append(each)
+        else:
+            rest.append(each)
     name, meaning = ("Number", label), ("What it is", lambda each: each.get("meaning"))
     where = ("Where", lambda each: "; ".join(board.places(each)[:3]) or "on no tile")
     data = ("On the data", lambda each: shown.plainly(each["value"], each.get("format")) if shows_a_value(each) else f"by {', '.join(each['by'])}" if each.get("by") else None)
     why = {"differs": lambda each: how_it_differs(board, each), "fails": lambda each: "Its query fails: " + each["error"][:200],
            "not run": lambda each: "Has not run on the data", "not translated": lambda each: refusal_sentence(each["why"]) or each["why"][:200],
            "not compared": lambda each: "Its SQL is written by hand, and not compared with the dashboard yet",
-           "right": lambda each: "Right, but another rule here has this name", "right in total": lambda each: how_it_was_checked(board, each)}
+           **{kind: lambda each: "Another rule here has this name" for kind in MOVED}}
+    scope = comparison_scope({kind: sum(state(each) == kind for each in moved) for kind in MOVED})
     lines = [f"# {board.known['dashboard']}: what moved", "",
-             f"{len(moved)} of {len(numbers)} numbers moved from {board.tool}: they give what the dashboard shows. Read on {board.known['read_on']}.", ""]
+             f"{len(moved)} of {len(numbers)} numbers moved from {board.tool}" +
+             (f". {scope}" if scope else ": they give what the dashboard shows.") + f" Read on {board.known['read_on']}.", ""]
     if moved:
         lines += ["## Moved", *table(moved, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
     if waiting:
@@ -82,6 +105,8 @@ def what_moved(board):
         lines += ["## Kept because someone asked, although it differs", *table(anyway, [name, meaning, where, ("How it differs", lambda each: how_it_differs(board, each))])]
     if rest:
         lines += ["## Not moved", *table(rest, [name, where, ("Why", lambda each: why[state(each)](each)), ("Its formula", lambda each: each.get("formula"))])]
+    if gone:
+        lines += ["## Still kept, though gone from the dashboard", *table(gone, [("Rule", str)])]
     if board.lists:
         lines += ["## Lists of rows", "", "They show rows and no number, so there is nothing to compare. Each query is in the folder `lists`, beside this file.",
                   *table(board.lists.values(), [("List", lambda each: each["title"]), ("Columns", lambda each: ", ".join(each["by"])),
