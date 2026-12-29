@@ -133,7 +133,7 @@ def installed_python() -> str:
         raise ValueError(_UV_HELP)
     try:
         result = subprocess.run(
-            [str(Path(uv).absolute()), "python", "find", "--system", "--no-project", "--no-config",
+            [str(Path(uv).absolute()), "python", "find", "--system", "--no-project", "--no-config", "--no-cache",   # a sandbox may keep it from writing there
              "--offline", "--no-python-downloads", ">=3.11,<3.14"],
             cwd=ROOT, env=environment(), stdin=subprocess.DEVNULL, capture_output=True,
             timeout=10,

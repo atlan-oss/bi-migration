@@ -22,7 +22,7 @@ with mock.patch.object(sys, 'path', sys.path.copy()):
     spec.loader.exec_module(setup)
 runtime = setup.locked_runtime
 INFO = subprocess.CompletedProcess([], 0, b'{"python":"3.13.1","platform":"darwin","machine":"arm64"}', b'')
-WHICH = shutil.which   # the real one: `setUp` replaces it
+WHICH, FIND = shutil.which, runtime.installed_python   # the real ones: `setUp` replaces them
 MISS = subprocess.CompletedProcess([], 1, b'', b'network connectivity is disabled')
 
 
@@ -103,6 +103,14 @@ class Bootstrap(unittest.TestCase):
             with mock.patch.dict(os.environ, {**env, 'PATH': str(linked)}, clear=True):
                 os.environ.pop('UV_RUN_RECURSION_DEPTH', None)
                 self.assertEqual('python3', runtime.python_launcher(), 'without uv it is the person\'s own')
+
+    def test_a_newer_python_is_found_without_writing_to_the_package_folder(self):
+        # In Codex's sandbox uv may not write there, so a step that only looks for Python would ask the person.
+        self.uv.return_value = subprocess.CompletedProcess([], 0, sys.executable.encode(), b'')
+        self.assertEqual(sys.executable, FIND())
+        asked = self.uv.call_args.args[0]
+        self.assertEqual(['python', 'find'], asked[1:3])
+        self.assertIn('--no-cache', asked)
 
     def test_missing_and_damaged_tools_name_their_recovery_commands(self):
         self.uv.return_value = subprocess.CompletedProcess([], 1, b'core', b'private diagnostic')
