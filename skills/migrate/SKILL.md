@@ -32,7 +32,8 @@ download or a sign-in, read [getting a dashboard](references/dashboards.md) firs
    If the page fails, carry on in chat. At the end, link the page in place of the table in step 6.
    Before suggesting anyone send the saved HTML, say it contains names, formulas, SQL and totals.
 
-A dashboard with several files or an unknown warehouse comes back as a question to ask them.
+A dashboard with several files comes back as a question to ask them. When it doesn't say which warehouse it uses, ask, and read it again with
+`--dialect <name>`, such as `snowflake`, or `sqlite` for a SQLite file.
 If a kept number is gone from the dashboard, ask once whether to remove its rule with `MIGRATE keep --drop NAME`.
 
 ## 2. Say what each number means
