@@ -169,7 +169,7 @@ For example: "Want your team to use these same numbers in their AI tools, withou
 - **The dashboard changed:** `MIGRATE read` again. `since_last_time` says what is new, changed or gone. What stayed the same keeps its meaning, your
   SQL and what was compared. Go through steps 2 to 8 for the rest.
 - **"Refresh the dashboard":** `MIGRATE check --fresh` and then `MIGRATE rebuild`, both with the same `--database` or `--with` as before. Link the page, and
-  say which numbers changed. A number that was compared once keeps that: its rule is the same, only the data is newer.
+  say which numbers `changed`, from what to what. A number that was compared once keeps that: its rule is the same, only the data is newer.
 - **Stopped halfway:** everything is saved after each command. `MIGRATE list` says what is left.
 - **A question about the data:** that is for Analytics Agent. When it isn't here, give them its page: https://github.com/atlan-oss/analytics-agent.
 - **A new dashboard in another tool:** out of scope here. The rules hold the SQL that it needs.

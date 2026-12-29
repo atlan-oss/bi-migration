@@ -630,13 +630,16 @@ def command_rebuild(project, options):
     if file.is_symlink() or file.exists() and board.known.get("rebuilt") != file.name:
         raise Problem(f"{file.name} is in this folder already and isn't from here. Move or rename it, then run this again.")
     boards.put_text(file, drawn.page(made))
-    board.known["rebuilt"] = file.name
+    now = {f"{page['title']}: {each['title']}": each["text"] for page in made["pages"] for each in page["tiles"]}
+    before = board.known.get("on_the_page", {})
+    changed = [{"title": place.split(": ", 1)[1], "before": before[place], "now": text} for place, text in now.items() if before.get(place, text) != text]
+    board.known.update(rebuilt=file.name, on_the_page=now)
     board.save()
     tiles, charts = ([each for page in made["pages"] for each in page[kind]] for kind in ("tiles", "charts"))
     empty = [each["title"] for each in charts if not each["parts"]]
     return {"ok": True, "file": str(file), "tiles": len(tiles), "charts": len(charts), "left_out": missing,
             **({"charts_without_data": empty} if empty else {}), **({"words_to_check": words} if words else {}),
-            "still_to_compare": waiting,
+            **({"changed": changed} if changed else {}), **({"still_to_compare": waiting} if waiting else {}),
             "next": "Link the file. After comparing more, or changing a note, run rebuild again: it writes the same file. To refresh it: check --fresh, then rebuild."}
 
 

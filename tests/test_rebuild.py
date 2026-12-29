@@ -58,7 +58,7 @@ class RebuildTest(Case):
             spec, *_ = rebuild.spec(board, rebuild.parts_of(board, database=Path(database)))
             return spec.get('subtitle'), [each['status'] for kind in ('tiles', 'charts') for each in spec['pages'][0][kind]]
         self.assertEqual(('None of these numbers is compared with Power BI yet.', ['', '']), made())
-        self.assertEqual(2, self.good('rebuild', '--database', database)['still_to_compare'])
+        self.assertEqual({'tiles': ['Revenue'], 'charts': ['n1 by region']}, self.good('rebuild', '--database', database)['still_to_compare'])
         self.good('compare', send={'n1': '£190'})
         self.assertEqual((None, ['The same as in Power BI', 'Not compared with Power BI yet']), made())
         self.good('compare', '--tile', 't2', '--database', database, send='region,N1\nNorth,150\nEast,60\nSouth,-20')
@@ -100,9 +100,13 @@ class RebuildTest(Case):
         with closing(sqlite3.connect(database)) as con:
             con.execute("INSERT INTO orders VALUES ('North', 10)")
             con.commit()
+        path = self.state / 'dashboards/shop/dashboard.json'
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding='utf-8')), 'on_the_page': {'Overview: Revenue': '£190'}}), encoding='utf-8')   # its last page
         self.good('check', '--fresh', '--database', database)
         page = self.good('rebuild', '--database', database)
-        self.assertEqual(1, page['still_to_compare'], 'the chart never was')
+        self.assertEqual({'charts': ['n1 by region']}, page['still_to_compare'], 'the number was')
+        self.assertEqual([{'title': 'Revenue', 'before': '£190', 'now': '£200'}], page['changed'])
+        self.assertNotIn('changed', self.good('rebuild', '--database', database))
         html = Path(page['file']).read_text(encoding='utf-8')
         self.assertIn('£200', html)
         self.assertIn(f'The same rule as in Power BI, compared on {before}', html)
@@ -148,7 +152,7 @@ class RebuildTest(Case):
         self.assertEqual('someone else wrote this', mine.read_text(encoding='utf-8'))
         mine.unlink()
         reply = self.good('rebuild', '--database', database)
-        self.assertEqual((str(mine), 1, 1, 2), (reply['file'], reply['tiles'], reply['charts'], reply['still_to_compare']))
+        self.assertEqual((str(mine), 1, 1), (reply['file'], reply['tiles'], reply['charts']))
         self.assertNotIn('North', json.dumps(reply))
         html = mine.read_text(encoding='utf-8')
         for text in ('Revenue', 'North', '£150', '-£20', 'None of these numbers is compared with Power BI yet.'):

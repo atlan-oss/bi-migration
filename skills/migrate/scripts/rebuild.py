@@ -141,7 +141,7 @@ def drawn_chart(board, tile, number, found):
 
 
 def spec(board, parts):
-    """The whole page, what of the dashboard isn't on it, and how many of its parts still have to be compared."""
+    """The whole page, what of the dashboard isn't on it, and which of its parts still have to be compared."""
     pages, missing = {}, []
     for tile in board.tiles.values():
         page = pages.setdefault(tile["page"], {"title": tile["page"], "tiles": [], "charts": []})
@@ -157,7 +157,8 @@ def spec(board, parts):
         raise Problem("There is no number on this dashboard to put on a page.")
     everything = [each for page in pages.values() for each in (*page["tiles"], *page["charts"])]
     tool, states = tool_of(board), {each["status"] for each in everything}
-    waiting = sum(each["status"].startswith("Not compared") for each in everything)
+    waiting = {kind: [each["title"] for page in pages.values() for each in page[kind] if each["status"].startswith("Not compared")] for kind in ("tiles", "charts")}
+    waiting = {kind: names for kind, names in waiting.items() if names}
     once = {f"Not compared with {tool} yet": f"None of these numbers is compared with {tool} yet.", f"The same as in {tool}": f"Every number here is the same as in {tool}."}
     only = min(states)
     if only.startswith("The same rule"):
