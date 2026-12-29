@@ -30,7 +30,7 @@ A dashboard that you give as a file is read on your computer and sent nowhere.
   user cache (`~/.cache`), which only your user can open. The token stops working after about an hour. You can delete the file at
   any time.
 - **Which packages you agreed to:** `atlan/bi-migration/setup.json` in your user cache. The packages themselves are in uv's cache.
-- **While it saves to Trident:** a temporary folder with the metrics and a one-time secret, which only you can open. It is removed
+- **While it saves to Trident:** a temporary folder with the metrics, which only you can open. It is removed
   once the metrics are sent. One that was never sent is removed the next time you save metrics, if it is over an hour old by then.
 
 It never asks for a password, key or token in the conversation. If you ask it to remember where you share things, it writes the
