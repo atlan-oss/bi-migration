@@ -2,7 +2,7 @@
   "name": "bi-migration",
   "displayName": "BI Migration",
   "version": "1.0.0",
-  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. It turns each number into SQL, runs it read-only and compares it with the dashboard. Keep rules in your project or share metrics in Atlan Trident. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
+  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. It turns each number into SQL, runs it read-only and compares it with the dashboard. Keep rules in your project, where Analytics Agent can use them, or share metrics in Atlan Trident. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
   "author": {
     "name": "Atlan",
     "url": "https://atlan.com"
