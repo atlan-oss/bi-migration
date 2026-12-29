@@ -63,7 +63,7 @@ class Dashboards(unittest.TestCase):
             self.assertEqual((report['partial'], report['gaps']), (0, []))
             # The numbers are also asked without their breakdown. Those are number::1 and so on, and are not tiles.
             # SQLite alone tells É from é. Nothing else may be said about these samples.
-            self.assertEqual([tile for tile in report['quality']['widgets'] if tile['grade'] != 'exact' and 'SQLite tells an accented small letter' not in tile['reason']], [])
+            self.assertEqual([tile for tile in report['quality']['widgets'] if '::number::' not in tile['unit_id'] and tile['grade'] != 'exact' and 'SQLite tells an accented small letter' not in tile['reason']], [])
             self.assertEqual([tile['title'] for tile in got['tiles'] if 'sql' not in tile], [])
             return {tile['title']: tile['sql'] for tile in got['tiles']}
 
