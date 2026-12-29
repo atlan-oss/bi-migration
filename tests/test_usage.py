@@ -220,7 +220,14 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
         """An agent reads this reply right before it answers. A step further up in the skill was missed."""
         database = self.board()
         self.assertTrue(self.migrate("check", "--database", database, **self.sandbox)["ok"])
-        keep = lambda: self.migrate("keep", **self.sandbox).get("offer_to_share")
+
+        def keep():
+            reply = self.migrate("keep", **self.sandbox)
+            if reply.get("offer_to_share"):   # the last thing an agent reads before it answers
+                self.assertRegex(reply["next"], "offered.*mention-trident.*step 7")
+                self.assertEqual([key for key in reply if key != "usage_step"][-1], "next")
+            return reply.get("offer_to_share")
+
         self.assertIsNone(keep(), "nothing was compared yet")
         self.assertTrue(self.migrate("compare", send={"n1": 4000}, **self.sandbox)["ok"])
         self.assertIsNone(keep(), "it differs")

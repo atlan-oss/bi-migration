@@ -277,7 +277,7 @@ def run(project, options):
                 try:
                     written = write_file(read_board(boards.current_path(project, options.dashboard)))
                     if options.command == "keep":
-                        reply.update(written)
+                        reply = {**{key: reply[key] for key in reply if key != "next"}, **written, **({"next": reply["next"]} if "next" in reply else {})}
                 except (OSError, ValueError, KeyError, TypeError, boards.Problem):
                     reply["page_error"] = "The HTML page could not be written. The Markdown list is ready."
             return reply

@@ -389,6 +389,11 @@ def together(was, rule, number):
             **({"rules": rules} if rules or isinstance(was.get("rules"), dict) else {})}
 
 
+# An agent reads this right before it answers. In the skill alone, Codex missed it.
+OFFER = ("One step is left before you answer. If a tool's name ends in registry__list_workspaces, run: offered. If none does, run: mention-trident. "
+         "When it works, the answer ends with the offer from step 7 of the migrate skill. Leave this out if they said that they don't want to share these numbers.")
+
+
 def command_keep(project, options):
     board = boards.current(project, options.dashboard)
     if any("sql" in each for each in board.lists.values()):
@@ -447,12 +452,12 @@ def command_keep(project, options):
     reply["comparison_scope"] = migration_report.comparison_scope(
         {"right": len(reply["moved"]) - len(reply["moved_in_total_only"]) - len(reply["moved_where_compared"]),
          "right in total": len(reply["moved_in_total_only"]), "right where compared": len(reply["moved_where_compared"])})
-    # Read right before the answer, so an agent doesn't forget how it ends.
     to_share = any(number.get("kept") in reply["moved"] and not number.get("trident") and not by_name[number["kept"].casefold()].get("trident")
                    for number in board.numbers.values())
     if to_share and not offered_lately(project / STATE, by_name.values()):
         reply["offer_to_share"] = True
-    return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed)}
+    return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed),
+            **({"next": OFFER} if reply.get("offer_to_share") else {})}
 
 
 # ---------------------------------------------------------------- Atlan Trident
