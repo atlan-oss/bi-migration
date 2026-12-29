@@ -157,10 +157,11 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
         self.assertEqual([e["doc"] for e in events], ["described", "ran", "compared", "kept", "sharing-came-up", "metrics-made", "metrics-shared"])
         self.assertEqual([e["step"] for e in events], list(range(1, 8)))
         self.assertEqual(len({e["session"] for e in events}), 1)
+        version = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
         for event in events:
             self.assertEqual(set(event), FIELDS)
             self.assertEqual(tuple(event[key] for key in ("v", "event", "plugin", "plugin_version", "skill", "trigger")),
-                             (1, "skill_load", "bi-migration", "1.0.0", "migrate", "skill_tool"))
+                             (1, "skill_load", "bi-migration", version, "migrate", "skill_tool"))
             for private in ("Sample revenue", "4242", "orders", "workspace_id", "metric_sample", str(self.project)):
                 self.assertNotIn(private, json.dumps(event))
 
