@@ -271,6 +271,38 @@ def current(project, name):
     return Dashboard(current_path(project, name))
 
 
+def renamed(sql, was, now, tables):
+    """The query with one table, or the place of several, called by its new name. What stands in quotes as a text stays."""
+    found = list(metric.TOKENS.finditer(sql))
+    words, parts, last = [metric.bare(each[0]).casefold() for each in found], [], 0
+    wanted = [word for part in was for word in (part, ".")][:-1]
+    for at in range(len(found) - len(wanted) + 1):
+        ends = at + len(wanted)
+        inside = words[ends:ends + 1] == ["."]
+        whole = len(was) > 1 or inside and any(each.startswith(f"{was[0]}.{''.join(words[ends + 1:ends + 2])}") for each in tables)
+        if words[at:ends] == wanted and words[at - 1:at] != ["."] and whole:
+            parts += [sql[last:found[at].start()], now]
+            last = found[ends - 1].end()
+    return "".join([*parts, sql[last:]])
+
+
+def rename_tables(known, moved, asked=None):
+    """The dashboard names tables that have another place now. Every query asks for them there."""
+    rows = [*known["numbers"], *known["tiles"], *known.get("lists", [])]
+    tables = sorted({name for row in rows for name in row.get("tables", [])})
+    plain = [".".join(metric.bare(part) for part in name.split(".")).casefold() for name in tables]
+    for old, new in moved.items():
+        was = [metric.bare(part.strip()).casefold() for part in old.split(".")]
+        before = json.dumps(rows)
+        for row in rows:
+            if row.get("sql"):
+                row["sql"] = renamed(row["sql"], was, new, plain)
+            if row.get("tables"):
+                row["tables"] = [renamed(name, was, new, plain) for name in row["tables"]]
+        if json.dumps(rows) == before and (asked is None or old in asked):
+            raise Problem(f"No table of this dashboard is called {old}, or is inside it.", tables=tables[:50])
+
+
 DATE_PART = re.compile(r"(YEAR|QUARTER|MONTH|WEEK|WEEKDAY|DAY|HOUR|MINUTE|SECOND)(-TRUNC)?\((.+)\)", re.S)
 
 

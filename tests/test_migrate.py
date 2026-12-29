@@ -767,6 +767,15 @@ class OtherDashboardsTest(WholeCase):
         self.assertIn("status = 'Paid'", made['sql'], 'with the choice the report is saved with')
         self.assertIn('no model that can be asked', self.bad('dashboard')['error'])
 
+    def test_the_tables_are_somewhere_else_now(self):
+        """The queries name the new place, also when the dashboard is read again, and what was found stays."""
+        self.read(self.report)
+        reply = self.good('read', self.report, '--dialect', 'sqlite', '--moved', 'site=main')
+        self.assertNotIn('site.', json.dumps([each.get('sql') for each in self.good('numbers', 'n1', 'n2')['numbers']]))
+        again = self.good('read', self.report, '--dialect', 'sqlite')
+        self.assertEqual((reply['numbers'], 'nothing changed'), (again['numbers'], again['since_last_time']))
+        self.assertIn('OLD=NEW', self.bad('read', self.report, '--moved', 'site')['error'])
+
     def test_what_cannot_be_read(self):
         (self.folder / 'notes.txt').write_text('x')
         for where, word in ((self.folder / 'notes.txt', "can't be read"), (self.folder / 'none.pbix', 'no file'), (self.project, 'no Power BI or Tableau file'),

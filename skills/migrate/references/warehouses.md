@@ -36,5 +36,5 @@ Use a query tool that is already here, or one their company connected in Atlan T
 
 ## The tables have another name now
 
-When every query fails because a table is missing, the dashboard may point to an old database. Ask where the tables are now. Don't guess. When it was
-the role that couldn't see them, run the check with `--again` once that is solved: it runs only what failed.
+When every query fails because a table is missing, the dashboard may point to an old database. Ask where the tables are now. Don't guess. Then
+read the dashboard again with `--moved <old>=<new>`, such as `--moved OLD_DB.SALES=NEW_DB.MART`: every query asks there from then on. When it was the role that couldn't see them, run the check with `--again` once that is solved: it runs only what failed.

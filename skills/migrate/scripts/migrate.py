@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Move the numbers on a Power BI or Tableau dashboard into metrics, and check each one against the dashboard.
 
-    migrate.py read FILE_FOLDER_OR_LINK [--dialect D]   read a dashboard and turn every number on it into SQL
+    migrate.py read FILE_FOLDER_OR_LINK [--dialect D]   read a dashboard and turn every number on it into SQL. With --moved OLD=NEW: its tables
+                                                        have another place now, such as --moved OLD_DB.SALES=NEW_DB.MART
     migrate.py page [--file]                            open the migration page or write a copy for offline viewing
     migrate.py numbers [ID ...] [--after ID]            every number in short, or some of them with their SQL
     migrate.py describe                                 names and meanings, as JSON on standard input: {"n1": {"meaning": "..."}}
@@ -96,6 +97,8 @@ def command_read(project, options):
     options.read_tool = request["tool"]
     if options.dialect:
         request["dialect"] = options.dialect.lower()
+    if not all(re.fullmatch(r"[^=]+=[^=]+", each) for each in options.moved):
+        raise Problem("Give each as OLD=NEW, such as --moved OLD_DB.SALES=NEW_DB.MART")
     home = project / STATE / "dashboards"
     home.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=home, prefix=".reading-") as name:
@@ -111,6 +114,9 @@ def command_read(project, options):
             names, had = ({number["name"] for number in each["numbers"]} for each in (known, before))
             if len(names & had) * 2 < len(names):
                 raise Problem(f"Another dashboard here has this name too: {boards.warehouse_message(before['source'])}. Read this one with a name of its own: --dashboard NAME.")
+        moved = dict(each.split("=") for each in options.moved)
+        known["moved"] = {**(before or {}).get("moved", {}), **moved}
+        boards.rename_tables(known, known["moved"], asked=moved)
         since = boards.carry_over(known, before) if before else None
         boards.tell_apart(known)
         runtime.empty(path / "engine")
@@ -544,7 +550,7 @@ def parse(arguments):
         command.set_defaults(action=run, run=page.run)
     file = (("file",), {"nargs": "?"})
     add("page", page.command, (("--file",), {"action": "store_true"}))
-    add("read", command_read, (("where",), {}), (("--dialect",), {}))
+    add("read", command_read, (("where",), {}), (("--dialect",), {}), (("--moved",), {"nargs": "+", "default": []}))
     add("numbers", command_numbers, (("ids",), {"nargs": "*"}), (("--after",), {}))
     add("describe", command_describe)
     add("write", command_write, (("id",), {}))

@@ -80,6 +80,27 @@ class BreakdownsTest(unittest.TestCase):
         boards.name_date_parts(power_bi)
         self.assertEqual(['YEAR(x)'], power_bi['tiles'][0]['by'], 'a column of the model can have any name')
 
+    def test_tables_that_moved_are_renamed_in_every_query_and_nowhere_else(self):
+        def known():
+            return {'numbers': [{'sql': 'SELECT SUM(t.x) FROM "OLD_DB".sales.orders t WHERE t.note = \'OLD_DB.sales.orders\'', 'tables': ['OLD_DB.sales.orders']}, {'why': 'no'}],
+                    'tiles': [{'sql': 'SELECT s.sales FROM (SELECT * FROM old_db . SALES.items) s JOIN other.sales.orders o ON 1=1', 'tables': ['OLD_DB.sales.items', 'other.sales.orders']}],
+                    'lists': [{'sql': 'SELECT a FROM OLD_DB.sales2.orders'}]}
+        moved = known()
+        boards.rename_tables(moved, {'old_db.sales': 'NEW.mart'})
+        self.assertEqual('SELECT SUM(t.x) FROM NEW.mart.orders t WHERE t.note = \'OLD_DB.sales.orders\'', moved['numbers'][0]['sql'])
+        self.assertEqual('SELECT s.sales FROM (SELECT * FROM NEW.mart.items) s JOIN other.sales.orders o ON 1=1', moved['tiles'][0]['sql'])
+        self.assertEqual(('SELECT a FROM OLD_DB.sales2.orders', ['NEW.mart.items', 'other.sales.orders']), (moved['lists'][0]['sql'], moved['tiles'][0]['tables']))
+        one = known()
+        boards.rename_tables(one, {'OLD_DB.sales.orders': 'NEW.mart.orders_v2'})
+        self.assertIn('FROM NEW.mart.orders_v2 t', one['numbers'][0]['sql'])
+        alias = {'numbers': [{'sql': 'SELECT SUM(shop.amount) FROM shop.orders shop', 'tables': ['shop.orders']}], 'tiles': []}
+        boards.rename_tables(alias, {'shop': 'mart'})
+        self.assertEqual('SELECT SUM(shop.amount) FROM mart.orders shop', alias['numbers'][0]['sql'], 'a table can be called like the place it is in')
+        boards.rename_tables(known(), {'gone.sales': 'x.y'}, asked=())   # said before, and the dashboard names the new place itself by now
+        with self.assertRaisesRegex(boards.Problem, 'No table') as problem:
+            boards.rename_tables(known(), {'sales.orders': 'x.y'})
+        self.assertIn('OLD_DB.sales.orders', problem.exception.details['tables'])
+
     def test_each_chart_calls_its_joined_table_j1(self):
         board = Board().chart(('Products', 'Area'), 'j1.area', [PRODUCTS]).chart(('Places', 'Area'), 'j1.area', [PLACES]).chart(('Products', 'Category'), 'j2.category', [PLACES, PRODUCTS])
         self.assertEqual({'Products Area', 'Places Area', 'Category'}, set(board.ways()))
