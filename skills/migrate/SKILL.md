@@ -8,6 +8,10 @@ description: "Move the numbers on a Power BI or Tableau dashboard into checked m
 At the end, every number on the dashboard has moved, or is on a list with the reason why not. **Moved means one thing: it gives what the
 dashboard shows.** Never say it because a query runs: a wrong query runs too. Say what was compared, and what wasn't.
 
+**This moves the numbers. It draws no new dashboard.** When they ask to rebuild or replace the dashboard, or for a page like it, say so in your first
+answer, before any question: the numbers come first, each one checked, and then you can build them a page with charts from the same SQL. Do that after
+step 7, or as soon as they want it, and say on the page and in your answer which of its numbers are compared with the dashboard.
+
 `MIGRATE` below is short for `python3 "<this skill's folder>/scripts/migrate.py"`, and `PREPARE` for the same with `prepare.py`. Write it
 out in full in every command: kept in a shell variable, it fails. Run it from the person's project folder. When `python3` is
 missing or opens an installer, read [without Python](references/without-python.md) first, on Windows too. Every command prints JSON, and an error
@@ -28,7 +32,8 @@ download or a sign-in, read [getting a dashboard](references/dashboards.md) firs
    in the dashboard.
 3. Immediately run `MIGRATE page --dashboard <name from read>`. Open its address in a visible pane beside the chat if the app
    supports it, otherwise in the browser. If neither opens, use `MIGRATE page --file --dashboard <name>` and link the file.
-   Say in one line where the page opened, or where the file is. It shows each number as you work. Keep the details there.
+   Say in one line where the page opened, or where the file is. It shows each number as you work. Keep the details there. Call it the report on the
+   move, so that nobody takes it for their dashboard.
    If the page fails, carry on in chat. At the end, link the page in place of the table in step 7.
    Before suggesting anyone send the saved HTML, say it contains names, formulas, SQL and totals.
 

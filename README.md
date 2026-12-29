@@ -23,6 +23,8 @@ A dashboard holds years of decisions about what a number means: which orders cou
 are locked in its formulas. This plugin takes them out as SQL that people and AI tools can use, and shows which ones you can
 trust. A query that runs can still be wrong, so it compares each number with the dashboard and says which ones aren't compared yet.
 
+It moves the numbers and draws no new dashboard. If you want one, your AI tool can build a page with charts from the same SQL.
+
 ## How it works
 
 1. **Reads the dashboard,** every page of it, and turns each number into SQL.
