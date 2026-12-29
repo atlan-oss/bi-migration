@@ -360,6 +360,20 @@ class EngineUpdates(Repo):
             with self.assertRaisesRegex(release.Refused, 'uv.lock'):
                 release.check_pr(self.first, self.root, 'ann', api=self.github)
 
+    def test_an_ordinary_pull_request_cannot_swap_the_engine(self):
+        """Only the file with the packages changes, so nothing else in the pull request would show it."""
+        base, path = self.git('rev-parse', 'HEAD'), self.root / 'uv.lock'
+        locked = path.read_text(encoding='utf-8')
+        path.write_text(locked + '\n# another package\n', encoding='utf-8')
+        self.commit()
+        release.check_pr(base, self.root, 'ann', api=self.github)
+        for changed in (locked.replace('sha256:' + 'a' * 64, 'sha256:' + 'c' * 64), locked.replace('size = 123', 'size = 124'),
+                        locked.replace('atlan-oss/analytics-agent', 'someone/analytics-agent')):
+            path.write_text(changed, encoding='utf-8')
+            self.commit()
+            with self.subTest(changed), self.assertRaisesRegex(release.Refused, 'uv.lock'):
+                release.check_pr(base, self.root, 'ann', api=self.github)
+
     def test_prepare_rejects_an_asset_without_a_fingerprint(self):
         del self.engine('1.1.0')['assets'][0]['digest']
         with self.assertRaisesRegex(release.Refused, 'fingerprint'):

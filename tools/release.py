@@ -242,9 +242,24 @@ def check_release(root, base, before, after, author, api):
     return f'Merging this releases {after}{", a MAJOR version" if major else ""}.'
 
 
+def check_engine(root, base, api):
+    """uv.lock alone decides which engine people download, so it has to name the published file and its fingerprint."""
+    current = engine_pin(root, 'HEAD')
+    if not current or not git(root, 'diff', '--name-only', base, 'HEAD', '--', *PINS):
+        return
+    tag = f'engine-v{current[2]}'
+    release = api(f'{ENGINE_RELEASES}/tags/{tag}')
+    if not public_engine(release) or release['tag_name'] != tag:
+        raise Refused(f'{tag} is not a published engine release.')
+    if engine_files(root, 'HEAD', current, release)[PINS[1]] != git(root, 'show', f'HEAD:{PINS[1]}', strip=False):
+        raise Refused(f'The engine in uv.lock is not the file that {tag} published.')
+
+
 def check_pr(base, root='.', author='', api=github):
     base = git(root, 'merge-base', base, 'HEAD')
     before, after = version_at(root, base), version_at(root, 'HEAD')
+    if before in (None, after):
+        check_engine(root, base, api)
     if before is None:
         return f'Merging this releases {after}, the first version.'
     if before != after:
