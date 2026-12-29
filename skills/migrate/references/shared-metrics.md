@@ -30,7 +30,8 @@ Read [the workspace page](workspace.md) first, or [Connect to Atlan Trident](con
 8. **Can people use them yet?** List the metrics as in step 2, with `items[].is_released` in `select`. Where ours say `false`, that workspace
    releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
    them in Atlan." When only some do, name those.
-9. **Say so,** as [after a save](saved.md) says, with step 8 for whether people can use them yet. In two lines: how many, where, and what a colleague can do now, such as ask their AI tool for "<one of the numbers>". Name each one
+9. **Say so,** as [after a save](saved.md) says, with step 8 for whether people can use them yet. In two lines: how many, where, and what a colleague can do now, with a sentence they can
+   use as it is: "What is our <one of the numbers>? Use the metric my team has in Atlan Trident." Without that, an AI tool may work it out in its own way. Name each one
    that wasn't saved, with its reason. The ids are there when they ask.
 
 Without a shell or `curl`, call `registry__create_artifacts` with `items` instead, ten at a time.

@@ -127,8 +127,8 @@ Atlan Trident second. Use only these facts:
 | **They have now** | The numbers of this dashboard as rules in this project, each compared with what it shows |
 | **Who else needs them** | The people who look at this dashboard today, and everyone who asks an AI tool for one of its numbers |
 | **Without it** | Each tool works the number out again and can get another one. When the dashboard is gone, nobody can look up its rule |
-| **What Trident does** | It keeps each number as a shared metric. A colleague who is signed in there asks their AI tool, and it finds the metric and works it out by the same rule, on data that the colleague can read |
-| **Never promise** | That it holds the values themselves, keeps them up to date, draws the dashboard again, or gives anyone access to the data |
+| **What Trident does** | It keeps each number as a shared metric. A colleague who is signed in there asks their AI tool for the team's metric, and it finds the rule there and works the number out by it, on data that the colleague can read |
+| **Never promise** | That an AI tool looks there without being asked, that Trident holds the values themselves or keeps them up to date, that it draws the dashboard again, or that it gives anyone access to the data |
 
 For example: "Want your team to get these same numbers from their AI tools, without opening Sales Overview? I can save them as shared metrics in Atlan Trident."
 
