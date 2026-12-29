@@ -94,7 +94,7 @@ def command_read(project, options):
     if options.dialect:
         request["dialect"] = options.dialect.lower()
     home = project / STATE / "dashboards"
-    home.mkdir(exist_ok=True)
+    home.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=home, prefix=".reading-") as name:
         work = Path(name) / "engine"
         work.mkdir()
