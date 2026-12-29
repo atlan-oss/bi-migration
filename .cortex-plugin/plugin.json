@@ -1,7 +1,7 @@
 {
   "name": "bi-migration",
-  "version": "1.0.0",
-  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. It turns each number into SQL, runs it read-only and compares it with the dashboard. Keep rules in your project, where Analytics Agent can use them, or share metrics in Atlan Trident. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
+  "version": "1.1.0",
+  "description": "Migrate, rebuild or replace your BI dashboards. You get a new page with the same tiles and charts, drawn read-only from your own data. It compares the numbers with the old dashboard's and lists what differs or can't be moved. Keep each number's SQL and meaning in your project, or share them with your team as metrics in Atlan Trident. Reads Power BI and Tableau files, and takes any other dashboard, such as from Looker or Metabase, from its SQL or a screenshot. Sends anonymous usage events: the skill, page or step and a random session ID. DO_NOT_TRACK=1 turns them off.",
   "author": {
     "name": "Atlan",
     "url": "https://atlan.com"
@@ -10,20 +10,24 @@
   "repository": "https://github.com/atlan-oss/bi-migration",
   "license": "Apache-2.0",
   "keywords": [
-    "atlan",
-    "analytics",
-    "metrics",
     "bi-migration",
+    "migration",
+    "dashboard-migration",
     "power-bi",
     "tableau",
     "dashboards",
     "dax",
+    "metrics",
     "semantic-layer",
     "sql",
+    "analytics",
     "snowflake",
     "databricks",
     "bigquery",
-    "postgresql"
+    "postgresql",
+    "looker",
+    "metabase",
+    "atlan"
   ],
   "displayName": "BI Migration"
 }

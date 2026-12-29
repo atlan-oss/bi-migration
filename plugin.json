@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "bi-migration",
-  "version": "1.0.0",
-  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. It turns each number into SQL, runs it read-only and compares it with the dashboard. Keep rules in your project, where Analytics Agent can use them, or share metrics in Atlan Trident. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
+  "version": "1.1.0",
+  "description": "Migrate, rebuild or replace your BI dashboards. You get a new page with the same tiles and charts, drawn read-only from your own data. It compares the numbers with the old dashboard's and lists what differs or can't be moved. Keep each number's SQL and meaning in your project, or share them with your team as metrics in Atlan Trident. Reads Power BI and Tableau files, and takes any other dashboard, such as from Looker or Metabase, from its SQL or a screenshot. Sends anonymous usage events: the skill, page or step and a random session ID. DO_NOT_TRACK=1 turns them off.",
   "author": {
     "name": "Atlan",
     "url": "https://atlan.com"
@@ -11,27 +11,31 @@
   "repository": "https://github.com/atlan-oss/bi-migration",
   "license": "Apache-2.0",
   "keywords": [
-    "atlan",
-    "analytics",
-    "metrics",
     "bi-migration",
+    "migration",
+    "dashboard-migration",
     "power-bi",
     "tableau",
     "dashboards",
     "dax",
+    "metrics",
     "semantic-layer",
     "sql",
+    "analytics",
     "snowflake",
     "databricks",
     "bigquery",
-    "postgresql"
+    "postgresql",
+    "looker",
+    "metabase",
+    "atlan"
   ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "BI Migration",
-        "shortDescription": "Move a dashboard's numbers into checked metrics",
-        "longDescription": "Give it a Power BI or Tableau dashboard, as a file or a link. BI Migration turns every number on it into SQL and says what each one means in plain words. It runs each number once on your own data, in Snowflake, Databricks, BigQuery, PostgreSQL or another warehouse or database that you can query, and compares it with the dashboard's own number. What is right is kept as a rule in your project, and you see which numbers aren't compared yet. What differs or couldn't be moved is on a list, with the reason. If you want, it saves them as metrics to Atlan Trident for your team. It never changes your dashboard or your data. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
+        "shortDescription": "Migrate or rebuild your BI dashboards",
+        "longDescription": "Give it a Power BI or Tableau dashboard, as a file or a link, or any other one, such as from Looker or Metabase, as its SQL or a screenshot, and say that you want to migrate, rebuild or replace it. You get a new page of your own with its tiles and charts, drawn from your data in Snowflake, Databricks, BigQuery, PostgreSQL or another warehouse or database that you can query. It is one file that works offline, not a copy of the old layout. BI Migration turns every number on the dashboard into SQL, says in plain words what it means, and compares it with the old dashboard's own number. You see which numbers match, which differ and which aren't compared yet. What couldn't be moved is on a list, with the reason. Keep the rules in your project, or save them for your team as metrics in Atlan Trident. It never changes your dashboard or your data. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
         "developerName": "Atlan",
         "category": "Data & Analytics",
         "capabilities": [
@@ -41,8 +45,8 @@
         ],
         "websiteURL": "https://atlan.com",
         "defaultPrompt": [
-          "Move the Power BI report in this folder to metrics.",
-          "Move this Tableau workbook to metrics: sales-overview.twbx",
+          "Rebuild this Power BI dashboard for me, we want to stop using Power BI.",
+          "Migrate this Tableau workbook: sales-overview.twbx",
           "Which numbers on this dashboard can't be moved, and why?"
         ],
         "brandColor": "#2026D2",

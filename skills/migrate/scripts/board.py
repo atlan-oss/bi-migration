@@ -202,7 +202,7 @@ class Dashboard:
         self.numbers = {each["id"]: each for each in self.known["numbers"]}
         self.tiles = {each["id"]: each for each in self.known["tiles"]}
         self.lists = {each["id"]: each for each in self.known.get("lists", [])}
-        self.tool, self.dialect = NAMES[self.known["tool"]], self.known["dialect"]
+        self.tool, self.dialect = NAMES.get(self.known["tool"]) or self.known["tool_name"], self.known["dialect"]
         for row in [*self.numbers.values(), *self.lists.values(), *(facts for tile in self.tiles.values() for facts in tile.get("checked", {}).values())]:
             if "error" in row:
                 row["error"] = warehouse_message(row["error"])

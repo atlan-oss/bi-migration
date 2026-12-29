@@ -59,7 +59,7 @@ def day(text):
 
 
 def tool_of(board):
-    return TOOLS.get(board.known.get("tool"), "the dashboard")
+    return TOOLS.get(board.known.get("tool")) or board.known.get("tool_name", "the dashboard")
 
 
 def says(board, number, place):

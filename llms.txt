@@ -1,6 +1,6 @@
 # BI Migration
 
-> A plugin by Atlan that moves the numbers on a Power BI or Tableau dashboard into checked metrics. It works in Claude, Codex and other tools that read Agent Skills.
+> A plugin by Atlan to migrate, rebuild or replace BI dashboards: Power BI and Tableau files, and any other, such as from Looker or Metabase, from its SQL or a screenshot. You get a new page on your own data, and its numbers are compared with the old dashboard's. It works in Claude, Codex and other tools that read Agent Skills.
 
 ## Install
 

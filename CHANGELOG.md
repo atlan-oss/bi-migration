@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+- It takes any other dashboard too: from its own SQL, as a Metabase export holds it, or from a screenshot. A number
+  only counts as moved once its SQL gives what the dashboard shows, and a rounded number such as $1.2M is not enough for that.
+- In Codex, it now says when the sandbox is what stops its tools, and asks to run that one command outside it. Before, it told you to set them up
+  again or to update uv, which did not help.
+- The packages stay in one place, so that a new chat finds them.
+- An install no longer holds files that only matter to people who work on the plugin.
+- The description says first what you can do with it: migrate, rebuild or replace your BI dashboards.
+- Since 1.0.0, "Rebuild this dashboard for me" gives you a page of your own with its tiles and charts, on your data. It isn't a copy of the old
+  layout. "Refresh the dashboard" brings it up to date.
+
 ## 1.0.0
 
 - Give it a Power BI or Tableau dashboard, as a file or a link. It turns every number on it into SQL, and says what each one means.
