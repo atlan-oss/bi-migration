@@ -1,0 +1,54 @@
+name: Publish a new version
+
+# A version change on main starts this workflow. Once CI passes, it releases that version on stable.
+on:
+  push:
+    branches: [main]
+    paths: [.claude-plugin/plugin.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  due:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      plugin: ${{ steps.due.outputs.plugin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - id: due
+        run: python3 tools/release.py due | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  publish:
+    needs: due
+    if: needs.due.outputs.plugin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.due.outputs.plugin }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tools/release.py publish "$SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.due.outputs.plugin }}

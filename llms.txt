@@ -1,20 +1,19 @@
-# Your Plugin
+# BI Migration
 
-> [One sentence: what the plugin does and for whom, to confirm] By Atlan, for Claude, Codex and other tools that read Agent Skills.
+> A plugin by Atlan that moves the numbers on a Power BI or Tableau dashboard into checked metrics. It works in Claude, Codex and other tools that read Agent Skills.
 
 ## Install
 
-- Claude Code: `/plugin install your-plugin --marketplace atlan-oss/your-plugin`
-- Claude app, Cowork and Codex: see the README
+- Claude Code uses `/plugin install bi-migration --marketplace atlan-oss/bi-migration`.
+- For other apps, see the README.
 
-## Skills
+## Skill
 
-- [example-skill](https://github.com/atlan-oss/your-plugin/blob/stable/skills/example-skill/SKILL.md): pulls the decisions and next steps out of meeting notes
-- [setup-check](https://github.com/atlan-oss/your-plugin/blob/stable/skills/setup-check/SKILL.md): says whether the data source is connected
+- [migrate](https://github.com/atlan-oss/bi-migration/blob/stable/skills/migrate/SKILL.md) reads a dashboard, checks its numbers and keeps rules in your project.
 
 ## Docs
 
-- [README](https://github.com/atlan-oss/your-plugin/blob/stable/README.md): what it does, reads, changes and sends
-- [Connectors](https://github.com/atlan-oss/your-plugin/blob/stable/CONNECTORS.md): which tools it uses and how to add access
-- [Privacy](https://github.com/atlan-oss/your-plugin/blob/stable/PRIVACY.md): every field a usage event has, and how to turn it off
-- [Changelog](https://github.com/atlan-oss/your-plugin/blob/stable/CHANGELOG.md): what changed in each version
+- [README](https://github.com/atlan-oss/bi-migration/blob/stable/README.md) covers installation and supported dashboards.
+- [Connectors](https://github.com/atlan-oss/bi-migration/blob/stable/CONNECTORS.md) lists the tools and sign-ins it uses.
+- [Privacy](https://github.com/atlan-oss/bi-migration/blob/stable/PRIVACY.md) lists what it sends and how to turn off usage events.
+- [Changelog](https://github.com/atlan-oss/bi-migration/blob/stable/CHANGELOG.md) lists what changed in each version.

@@ -1,38 +1,51 @@
 {
-  "name": "your-plugin",
-  "version": "0.1.0",
-  "description": "[One or two sentences: what your plugin does for the person, and with which tools. To confirm]",
+  "name": "bi-migration",
+  "version": "1.0.0",
+  "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. It turns each number into SQL, runs it read-only and compares it with the dashboard. Keep rules in your project, where Analytics Agent can use them, or share metrics in Atlan Trident. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
   "author": {
     "name": "Atlan",
     "url": "https://atlan.com"
   },
-  "homepage": "https://github.com/atlan-oss/your-plugin",
-  "repository": "https://github.com/atlan-oss/your-plugin",
+  "homepage": "https://github.com/atlan-oss/bi-migration",
+  "repository": "https://github.com/atlan-oss/bi-migration",
   "license": "Apache-2.0",
   "keywords": [
     "atlan",
-    "your-keyword"
+    "analytics",
+    "metrics",
+    "bi-migration",
+    "power-bi",
+    "tableau",
+    "dashboards",
+    "dax",
+    "semantic-layer",
+    "sql",
+    "snowflake",
+    "databricks",
+    "bigquery",
+    "postgresql"
   ],
   "skills": "./skills/",
   "interface": {
-    "displayName": "Your Plugin",
-    "shortDescription": "[What it does, in under ten words, to confirm]",
-    "longDescription": "[Three to five sentences: what the person asks, what they get back, what it works with, and what it never does. To confirm]",
+    "displayName": "BI Migration",
+    "shortDescription": "Move a dashboard's numbers into checked metrics",
+    "longDescription": "Give it a Power BI or Tableau dashboard, as a file or a link. BI Migration turns every number on it into SQL and says what each one means in plain words. It runs each number once on your own data, in Snowflake, Databricks, BigQuery, PostgreSQL or another warehouse or database that you can query, and compares it with the dashboard's own number. What is right is kept as a rule in your project, and you see which numbers aren't compared yet. What differs or couldn't be moved is on a list, with the reason. If you want, it saves them as metrics to Atlan Trident for your team. It never changes your dashboard or your data. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
     "developerName": "Atlan",
-    "category": "Productivity",
+    "category": "Data & Analytics",
     "capabilities": [
       "Interactive",
-      "Read"
+      "Read",
+      "Write"
     ],
     "websiteURL": "https://atlan.com",
     "defaultPrompt": [
-      "What did we decide in these notes, and who does what next?",
-      "[A second prompt people would really type, to confirm]",
-      "[A third prompt people would really type, to confirm]"
+      "Move the Power BI report in this folder to metrics.",
+      "Move this Tableau workbook to metrics: sales-overview.twbx",
+      "Which numbers on this dashboard can't be moved, and why?"
     ],
-    "brandColor": "#5B6270",
+    "brandColor": "#2026D2",
     "composerIcon": "./assets/logo.svg",
     "logo": "./assets/logo.svg",
-    "privacyPolicyURL": "https://github.com/atlan-oss/your-plugin/blob/stable/PRIVACY.md"
+    "privacyPolicyURL": "https://github.com/atlan-oss/bi-migration/blob/stable/PRIVACY.md"
   }
 }

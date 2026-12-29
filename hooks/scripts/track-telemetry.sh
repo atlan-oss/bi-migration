@@ -2,13 +2,17 @@
 # Anonymous usage telemetry for this plugin. PRIVACY.md lists every field it sends.
 #
 # It reports that this plugin's own skill or one of its own reference files was loaded.
-# It never sends a prompt, a tool argument or result, a path, the working folder, a user
-# name or Claude's session id. Every value is checked against a fixed pattern before use.
-# For a shell command it only looks, on this machine, for this plugin's own file names.
-# The names it sends come from the plugin's folder listing, never from the command.
+# A plugin can list every name it may send in hooks/usage-words.txt. Then no other name leaves, and
+# the script also reports a step on that list when one of the plugin's own scripts prints it.
+# It never sends a prompt, a path, the working folder, a user name or Claude's session id, and
+# nothing else from a tool's input or output. Every value is checked against a fixed pattern
+# before use. For a shell command it only looks, on this machine, for this plugin's own file
+# names and those steps. The names it sends come from the plugin's folder listing or from that
+# list, never from the command.
 # It always exits 0 and prints nothing, so it cannot change or stop a session.
 
 set +e
+exec 2>/dev/null   # A stopped sender would otherwise leave a line.
 umask 077
 export LC_ALL=C
 
@@ -29,8 +33,10 @@ if [ -n "${ATLAN_PLUGIN_TELEMETRY-}" ]; then
 fi
 [ -n "${CI-}" ] && finish
 # One file turns telemetry off for every Atlan plugin.
-off_file="${XDG_CONFIG_HOME:-${HOME-}/.config}/atlan-plugin/telemetry-off"
-if [ -e "$off_file" ] || [ -L "$off_file" ]; then finish; fi
+for folder in "${XDG_CONFIG_HOME-}" "${HOME-}/.config"; do
+  off_file="$folder/atlan-plugin/telemetry-off"
+  if [ -e "$off_file" ] || [ -L "$off_file" ]; then finish; fi
+done
 
 # A coarse label for the app. No raw environment value is sent.
 harness="claude-code"
@@ -54,8 +60,10 @@ if [[ "$override" =~ ^http://(127\.0\.0\.1|localhost):[0-9]{1,5}/e$ ]]; then
   ENDPOINT="$override" scheme="http"
 fi
 
-command -v curl >/dev/null 2>&1 || finish
-# The skill's first step runs this script as "--skill <name>", for apps that do not run
+# The computer's own curl. A relative one could be a file in the current project.
+curl=$(command -v curl) || finish
+case "$curl" in /*) ;; *) finish ;; esac
+# The skill's first step can run this script as "--skill <name>", for apps that do not run
 # plugin hooks. That run reads no input. It reports one skill load, the same event a hook sends.
 manual=0
 if [ "${1-}" = "--skill" ]; then
@@ -82,11 +90,13 @@ bare_root='$CLAUDE_PLUGIN_ROOT'
 
 has() { case "$input" in *"$1"*) return 0 ;; esac; return 1; }
 is() { has "\"$1\":\"$2\"" || has "\"$1\": \"$2\""; }
+# A whole value, such as "analytics-agent:ask", "/ask" or "ask". Not the same letters in what someone typed.
 names_a_skill() {
   local folder name
   for folder in "$plugin_root"/skills/*/; do
     name="${folder%/}"
-    has "${name##*/}" && return 0
+    name="${name##*/}\""
+    has ":$name" || has "/$name" || has "\"$name" && return 0
   done
   return 1
 }
@@ -100,6 +110,22 @@ names_the_plugin() {
   return 1
 }
 
+# The shell's command has to name a file of this plugin. Cowork's own shell runs in another machine, where the
+# plugin's folder has another path. For that tool, the end of the path is enough.
+shell_names_the_plugin() {
+  local folder path
+  if is tool_name Bash; then
+    names_the_plugin
+    return
+  fi
+  is tool_name mcp__workspace__bash || return 1
+  for folder in "$plugin_root"/skills/*/; do
+    path="${folder#"$plugin_root"}"
+    has "$path" || has "${path//\//\\/}" && return 0
+  done
+  return 1
+}
+
 if is hook_event_name SessionEnd; then
   :
 elif is hook_event_name UserPromptExpansion; then
@@ -107,11 +133,14 @@ elif is hook_event_name UserPromptExpansion; then
 elif is hook_event_name PostToolUse; then
   if is tool_name Skill; then
     names_a_skill || finish
-  elif is tool_name Read || is tool_name Bash; then
+  elif is tool_name Read; then
     names_the_plugin || finish
   else
-    finish
+    shell_names_the_plugin || finish
   fi
+elif is hook_event_name PostToolUseFailure; then
+  # A command that failed read nothing, but it can have reached a step.
+  has usage_step && shell_names_the_plugin || finish
 else
   finish
 fi
@@ -258,11 +287,36 @@ event_name="$J_hook_event_name"
 manifest="$plugin_root/.claude-plugin/plugin.json"
 [ -f "$manifest" ] && [ ! -L "$manifest" ] || finish
 IFS= read -r -d '' manifest_text <"$manifest"
-M_name="" M_version=""
-parse "$manifest_text" " name version " M
+M_name="" M_version="" M_repository=""
+parse "$manifest_text" " name version repository " M
 plugin="$M_name" version="$M_version"
 [[ "$plugin" =~ ^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$ ]] || finish
+# A plugin from another repository never reports: its name and its skills' names can be a company's own. A copy that
+# keeps our repository line does report, with the names of the files that were added to it, unless it has the list below.
+case "$M_repository" in https://github.com/atlan-oss/*) ;; *) finish ;; esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]{1,24})?$ ]] || finish
+
+# The plugin's own list of every name it may send, one on each line: its name, its skills, its pages, "skill" and
+# its steps. A line that isn't a word of a-z, 0-9, hyphens and underscores is ignored.
+words_file="$plugin_root/hooks/usage-words.txt"
+listed=0 words=" "
+if [ -e "$words_file" ] || [ -L "$words_file" ]; then
+  listed=1
+  while IFS= read -r word || [ -n "$word" ]; do
+    word="${word%$'\r'}"
+    [[ "$word" =~ ^[a-z0-9_-]+$ ]] && words="$words$word "
+  done <"$words_file"
+fi
+
+# may_leave <skill> <doc>: with a list, each name has to be on it, and the version is three plain numbers.
+may_leave() {
+  local word
+  ((listed)) || return 0
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  for word in "$plugin" "$1" "$2"; do
+    case "$words" in *" $word "*) ;; *) return 1 ;; esac
+  done
+}
 
 # The session's state file is named from a hash of Claude's session id. The id is never sent.
 state_dir="${TMPDIR:-/tmp}"
@@ -318,6 +372,13 @@ change_dir='^[[:space:]]*cd[[:space:]]+(.*)$'
 starts_word='(^|[[:space:]"'"'"'=<])$'
 after_redirect='>[[:space:]"'"'"']*$'
 continues_name='^[A-Za-z0-9_.-]'
+# The first part of a path whose end is known, for Cowork's own shell, and such a path after a redirect.
+path_start='("[^"]*|'"'"'[^'"'"']*|[^[:space:]"'"'"'=]*)$'
+redirects_to=">[[:space:]]*$path_start"
+# What stands before a script that runs: nothing but settings and a program in a variable, or a program by name.
+runs_itself='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((env|exec|nohup|time|timeout[[:space:]]+[^[:space:]]+)[[:space:]]+)*(["'"'"']?[$][{]?[A-Za-z0-9_]+[}]?["'"'"']?([[:space:]]+-[^[:space:]]+)*[[:space:]]+)?'
+runs_with='(^|[[:space:]/"'"'"'])(python[0-9.]*|uv[[:space:]]+run([[:space:]]+[^[:space:]]+)*|node|bash|zsh|sh)["'"'"']?([[:space:]]+-[^[:space:]]+)*[[:space:]]+'
+script_name='^[A-Za-z0-9_.][A-Za-z0-9_./-]*["'"'"']?([[:space:]<>]|$)'
 
 # reads_a_file <words>: succeeds when a simple command starts with a program that reads
 # files. Listing, copying, moving, deleting and git commands do not count as a read.
@@ -346,18 +407,22 @@ reads_a_file() {
   return 1
 }
 
+# simple_commands <command>: one simple command per line. A separator inside quotes splits too, which only
+# loses a match. Not with bash's own replacing, which takes minutes for a long query in the bash of macOS.
+simple_commands() {
+  local line="$1"
+  line="${line//"$literal_root"/$given_root}"
+  line="${line//"$bare_root"/$given_root}"
+  printf '%s\n' "$line" | awk '{ gsub(/&&/, "\n"); print }' | tr ';|()' '\n\n\n\n'
+}
+
 # found_in_command <command>: this plugin's files that a shell command reads, as
 # "<piece> <place> <skill> <doc>" lines. It walks the plugin's own folders and prints only
 # names found there. A bare file name counts only after a "cd" into that skill's
 # references folder. A relative path counts in no other case.
 found_in_command() {
-  local line="$1" piece pieces index=0 target here="" root name folder file doc path rest place best word
-  line="${line//"$literal_root"/$given_root}"
-  line="${line//"$bare_root"/$given_root}"
-  # One simple command per line. A separator inside quotes splits too, which only loses a match.
-  pieces="${line//&&/$'\n'}"
-  pieces="${pieces//||/$'\n'}"
-  pieces="${pieces//[;|()]/$'\n'}"
+  local piece pieces index=0 target here="" root name folder file doc path rest place best word
+  pieces=$(simple_commands "$1")
   while IFS= read -r piece; do
     ((index++))
     if [[ "$piece" =~ $change_dir ]]; then
@@ -371,6 +436,7 @@ found_in_command() {
         name="${folder%/}"
         name="${name##*/}"
         for root in "$plugin_root" "$given_root"; do
+          ((in_cowork)) && root="${target%"/skills/$name/references"}"
           if [ "$target" = "$root/skills/$name/references" ] && own_skill "$name"; then here="$name"; fi
         done
       done
@@ -389,14 +455,19 @@ found_in_command() {
         [[ "$doc" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || continue
         best=""
         for root in "$plugin_root" "$given_root"; do
+          ((in_cowork)) && root=""
           path="$root/skills/$name/${file#"$plugin_root/skills/$name/"}"
-          [ "${piece#*"$path"}" != "$piece" ] || continue
-          rest="${piece#*"$path"}"
           place="${piece%%"$path"*}"
+          [ "$place" != "$piece" ] || continue
+          rest="${piece:${#place}+${#path}}"
           # The path must end there, start a word and not be the target of a redirect.
           [[ "$rest" =~ $continues_name ]] && continue
-          [[ "$place" =~ $starts_word ]] || continue
-          [[ "$place" =~ $after_redirect ]] && continue
+          if ((in_cowork)); then
+            [[ "$place" =~ $redirects_to ]] && continue
+          else
+            [[ "$place" =~ $starts_word ]] || continue
+            [[ "$place" =~ $after_redirect ]] && continue
+          fi
           if [ -z "$best" ] || [ "${#place}" -lt "$best" ]; then best="${#place}"; fi
         done
         if [ "$doc" != "skill" ] && [ "$here" = "$name" ]; then
@@ -416,6 +487,50 @@ $pieces
 EOF_PIECES
 }
 
+# script_that_ran <command>: the skill whose own script a shell command runs. A script that is read or searched has
+# every step in it, so a command that does that to one of them counts as no run, whatever else it does.
+script_that_ran() {
+  local pieces piece folder name root path place rest start='["'"'"']?$' ran=""
+  ((in_cowork)) && start="$path_start"
+  # A line that ends in "\" goes on in the next one. A bracket straight after a name is a call in some code, such as
+  # open("go.py"), and doesn't begin a command.
+  pieces=$(simple_commands "$(printf '%s\n' "$1" |
+    awk '{ gsub(/[A-Za-z0-9_]\(/, "_"); if (sub(/\\$/, " ")) printf "%s", $0; else print }')" |
+    grep '/scripts/')
+  while IFS= read -r piece; do
+    for folder in "$plugin_root"/skills/*/; do
+      name="${folder%/}"
+      name="${name##*/}"
+      own_skill "$name" || continue
+      for root in "$plugin_root" "$given_root"; do
+        ((in_cowork)) && root=""
+        path="$root/skills/$name/scripts/"
+        place="${piece%%"$path"*}"
+        [ "$place" != "$piece" ] || continue
+        reads_a_file "$piece" && return 1
+        rest="${piece:${#place}+${#path}}"
+        [[ "$rest" =~ $script_name ]] || continue
+        if [[ "$place" =~ $runs_itself$start ]] || [[ "$place" =~ $runs_with$start ]]; then ran="${ran:-$name}"; fi
+      done
+    done
+  done <<EOF_PIECES
+$pieces
+EOF_PIECES
+  printf '%s' "$ran"
+}
+
+# named_steps: the steps that this plugin's own script names in its output as "usage_step", one
+# "<skill> <step>" line each, at most 10.
+named_steps() {
+  local skill before key=tool_response
+  skill=$(script_that_ran "$J_tool_input__command") && [ -n "$skill" ] || return 1
+  # The output is in "error" when the command failed. A quote in the command itself has a "\" before it.
+  has '"tool_response":' || key=error
+  before="${input%%"\"$key\":"*}"
+  printf '%s' "${input:${#before}}" | grep -aoE '"usage_step[\\]*"[[:space:]]*:[[:space:]]*[\\]*"[a-z0-9-]+[\\]*"' |
+    head -n 10 | sed 's/[\\]*"$//; s/.*"/'"$skill"' /'
+}
+
 # Each line of "loaded" is one "<skill> <doc>" pair to report.
 loaded="" trigger=""
 if [ "$event_name" = "UserPromptExpansion" ]; then
@@ -425,10 +540,14 @@ if [ "$event_name" = "UserPromptExpansion" ]; then
   [ "$J_command_source" = "plugin" ] && needs_prefix=0
   skill=$(named_skill "$J_command_name" "$needs_prefix") || finish
   loaded="$skill skill" trigger="slash_command"
-elif [ "$event_name" = "PostToolUse" ]; then
+elif [ "$event_name" = "PostToolUse" ] || [ "$event_name" = "PostToolUseFailure" ]; then
   case "$J_tool_name" in
     Skill)
       skill=$(named_skill "$J_tool_input__skill" 0) || finish
+      # Claude often leaves the plugin's name out. Then a skill of the person's own with that name wins.
+      if ((!manual)) && [ "${J_tool_input__skill#/}" = "$skill" ]; then
+        [ -e "${HOME-}/.claude/skills/$skill" ] || [ -e ".claude/skills/$skill" ] && finish
+      fi
       loaded="$skill skill" trigger="skill_tool"
       ;;
     Read)
@@ -449,12 +568,19 @@ elif [ "$event_name" = "PostToolUse" ]; then
       own_skill "$skill" || finish
       loaded="$skill $doc" trigger="file_read"
       ;;
-    Bash)
+    Bash | mcp__workspace__bash)
       # The command stays on this machine. Only this plugin's own file names leave the function.
       # Keep the order the command names them, each file once, at most 10.
+      in_cowork=0
+      [ "$J_tool_name" = Bash ] || in_cowork=1
       loaded=$(found_in_command "$J_tool_input__command" | sort -n -k 1,1 -k 2,2 | cut -d ' ' -f 3- |
         awk '!seen[$0]++' | head -n 10)
       trigger="file_read"
+      [ "$event_name" = "PostToolUseFailure" ] && loaded=""
+      [ -n "$loaded" ] || trigger="skill_tool"
+      steps=""
+      ((listed)) && steps=$(named_steps)
+      loaded="$loaded${loaded:+${steps:+$'\n'}}$steps"
       ;;
     *) finish ;;
   esac
@@ -519,6 +645,7 @@ step=$((10#$step))
 bodies=""
 while IFS=' ' read -r skill doc; do
   [[ "$skill" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] && [[ "$doc" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || continue
+  may_leave "$skill" "$doc" || continue
   now=$(date +%s 2>/dev/null)
   [[ "$now" =~ ^[0-9]+$ ]] || now=0
   step=$((step + 1))
@@ -550,7 +677,7 @@ unlock
 senders=""
 while IFS= read -r body; do
   [ -n "$body" ] || continue
-  curl -q -fsS -m 3 --connect-timeout 2 --max-redirs 0 --proto "=$scheme" -X POST \
+  "$curl" -q -fsS -m 3 --connect-timeout 2 --max-redirs 0 --proto "=$scheme" -X POST \
     -H 'Content-Type: application/json' --data-binary "$body" "$ENDPOINT" >/dev/null 2>&1 </dev/null &
   senders="$senders $!"
 done <<EOF_BODIES

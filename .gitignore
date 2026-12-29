@@ -1,13 +1,11 @@
 __pycache__/
 *.pyc
 .DS_Store
-Thumbs.db
-desktop.ini
 .venv/
 
 # Credentials never belong here.
 .env
 .env.*
 
-# What an eval run writes.
-evals/results/
+# What the plugin keeps in a project.
+.atlan-analytics/

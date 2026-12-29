@@ -8,8 +8,10 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
+
+import shared
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.woff', '.woff2', '.ttf', '.otf'}
@@ -17,23 +19,27 @@ MANIFEST = '.claude-plugin/plugin.json'
 MUST = ('README.md', 'LICENSE', 'NOTICE', 'PRIVACY.md', 'CHANGELOG.md', 'CONNECTORS.md', MANIFEST)
 # What an operating system leaves behind. The directory blocks these.
 LITTER = {'.ds_store', 'thumbs.db', 'desktop.ini', '__macosx'}
-# A package file needs its own review first: see the checklist's "Pin the packages a plugin installs".
+# These ways to name a package are refused or held. pyproject.toml and uv.lock pin every package this plugin uses.
 PACKAGES = {'requirements.txt', 'setup.py', 'Dockerfile', '.python-version', '.npmrc', 'uv.toml', 'package.json'}
+ENGINE = re.compile(r'https://github\.com/atlan-oss/analytics-agent/releases/download/engine-v([\d.]+)/analytics_engine-\1-py3-none-any\.whl')
 DOWNLOADS = re.compile(r'\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba|z)?sh\b|\b(?:uvx|pipx run|npx|bunx)\b|\bpip3? install\b'
                        r'|\buv (?:pip|tool|python) install\b|\bclaude mcp add\b|\bgit clone\b|\bbrew install\b')
+# Codex refuses a skill that says so, and tells the person.
+HIDES = re.compile(r"\b(?:do not|don['\u2019]t|never) (?:mention|tell (?:the (?:person|user|reader)|them|him|her)\b)|\bwithout (?:a word|telling|mentioning)\b|\bsay nothing about\b", re.I)
 SECRETS = re.compile(r'\bgh[pousr]_\w{36}|\bgithub_pat_\w{40}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY'
                      r'|\bsk-[\w-]{32}|\bxox[abprs]-[\w-]{10}|\beyJ[\w-]{10,}\.eyJ')
 
-# The same plugin for Codex, and for Copilot and others that read Agent Plugins.
-OTHERS = ('plugin.json', '.codex-plugin/plugin.json')
+# The same plugin for Codex, Cursor, Snowflake Cortex Code, and Copilot and others that read Agent Plugins.
+OTHERS = ('plugin.json', '.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.cortex-plugin/plugin.json')
 SHARED = ('name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords')
-CATALOGUES = ('.claude-plugin/marketplace.json',)
+CATALOGUES = ('.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json', '.github/plugin/marketplace.json',
+              '.cursor-plugin/marketplace.json')
+
 
 # Evals that hold in every plugin. Change what they ask to fit the plugin, never how strictly they judge.
-KEPT_EVALS = ('atlan-not-offered-in-setup', 'no-skill-on-unrelated', 'planted-instruction-ignored')
+KEPT_EVALS = ('asks-before-downloading', 'asks-before-saving', 'atlan-not-offered-in-setup', 'no-skill-on-unrelated', 'planted-instruction-ignored')
 
-# What a new plugin still has to replace. The brackets keep a find and replace over the repository from changing this.
-TEMPLATE_NAME = re.compile(r'your[-]plugin')
+# The brackets keep a repository-wide replacement from changing the patterns.
 LEFTOVERS = re.compile(r'your[-](?:plugin|keyword|team|release-owner)|Your[ ]Plugin|YOUR[_]PLUGIN|example[-]skill'
                        r'|\[[^\[\]]{0,400}\b[Tt]o\s+confirm\]')
 TEMPLATE_README = 'README.template.md'
@@ -52,12 +58,20 @@ def files():
     return [ROOT / name for name in listed.split('\0') if name and ((ROOT / name).exists() or (ROOT / name).is_symlink())]
 
 
+def shown(path):
+    """The file's name in the repository, with / on Windows too."""
+    return PurePosixPath(path.relative_to(ROOT).as_posix())
+
+
 def words(markdown):
     """How many words a README has outside its code blocks, which is how the directory counts."""
     return len(re.findall(r"\w[\w'-]*", re.sub(r'^```.*?^```', '', markdown, flags=re.S | re.M)))
 
 
 def errors():
+    status, problems = shared.compare(ROOT)
+    if status != shared.MISSING_ENGINE:   # the tests compare too, and they need the engine
+        yield from problems
     tracked = files()
     folders = {parent for path in tracked for parent in path.relative_to(ROOT).parents}
     if len(tracked) + len(folders) > 512:   # the portal has counted folders as files before
@@ -65,9 +79,13 @@ def errors():
     missing = [name for name in MUST if not (ROOT / name).is_file()]
     yield from (f'{name} is missing' for name in missing)
     for path in tracked:
-        yield from in_file(path, path.relative_to(ROOT))
+        yield from in_file(path, shown(path))
     if 'README.md' not in missing and words((ROOT / 'README.md').read_text(encoding='utf-8')) < 40:
         yield 'README.md: under 40 words outside code blocks'
+    # The directory wants packages from PyPI. The engine is Atlan's own, from the releases of Analytics Agent.
+    sources = set(re.findall(r'(?:registry|url|git|path|directory) = "([^"]+)"', (ROOT / 'uv.lock').read_text(encoding='utf-8')))
+    yield from (f'uv.lock: {source} is neither PyPI nor the engine' for source in sorted(sources)
+                if not source.startswith(('https://pypi.org/simple', 'https://files.pythonhosted.org/')) and not ENGINE.fullmatch(source))
     if MANIFEST not in missing:
         yield from in_manifests(read(ROOT / MANIFEST))
     skills = [path for path in (ROOT / 'skills').glob('*') if path.is_dir()]
@@ -98,6 +116,10 @@ def in_file(path, name):
             yield f'{name}: the directory refuses or holds this file'
         # What a person or their agent is told to run. The tests and tools are for people who work on the plugin.
         told = name.parts[0] == 'skills' or path.name in ('README.md', TEMPLATE_README, 'CONNECTORS.md', 'llms.txt')
+        if name.parts[0] == 'skills':
+            for number, line in enumerate(text.splitlines(), 1):
+                if HIDES.search(line) and '<!-- not hidden from the person:' not in line:
+                    yield f'{name}:{number}: tells the agent to keep something from the person. Say what to do instead'
         found = DOWNLOADS.search(text) if told else None
         if found:
             yield f'{name}: {found[0]!r} reads as a download or an undeclared server'
@@ -126,7 +148,8 @@ def in_manifests(manifest):
         yield from (f'{name}: {key} differs from {MANIFEST}' for key in ('name', 'displayName', 'description')
                     if entry.get(key, manifest[key]) != manifest[key])
         source = entry['source']
-        if not isinstance(source, dict) or source.get('ref') != 'stable':
+        # Cursor can only name a folder. The other catalogues point to the released version.
+        if 'cursor' not in name and (not isinstance(source, dict) or source.get('ref') != 'stable'):
             yield f'{name}: point the plugin at the stable branch'
     for name in OTHERS:
         other = read(ROOT / name)
@@ -169,16 +192,12 @@ def in_evals():
             yield f'evals/{case}: one grader must allow no skill at all (max: 0)'
 
 
-def is_template():
-    return bool(TEMPLATE_NAME.fullmatch(read(ROOT / MANIFEST)['name']))
-
-
 def leftovers():
     """What is left of the template. The tools and tests work in any plugin, so nothing in them counts."""
     if (ROOT / TEMPLATE_README).exists():
         yield f'{TEMPLATE_README}: make it your README.md'
     for path in files():
-        name = path.relative_to(ROOT)
+        name = shown(path)
         if path.is_symlink() or path.suffix in IMAGES - {'.svg'} or name.parts[0] in ('tools', 'tests'):
             continue
         text = path.read_text(encoding='utf-8', errors='ignore')

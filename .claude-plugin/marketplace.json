@@ -1,22 +1,22 @@
 {
   "$schema": "https://code.claude.com/schemas/marketplace.json",
-  "name": "your-plugin",
-  "description": "Your Plugin by Atlan: [what it does, in one short line, to confirm]",
+  "name": "atlan-bi-migration",
+  "description": "BI Migration by Atlan: move a dashboard's numbers into checked metrics.",
   "owner": {
     "name": "Atlan",
     "url": "https://atlan.com"
   },
   "plugins": [
     {
-      "name": "your-plugin",
-      "displayName": "Your Plugin",
+      "name": "bi-migration",
+      "displayName": "BI Migration",
       "source": {
         "source": "url",
-        "url": "https://github.com/atlan-oss/your-plugin.git",
+        "url": "https://github.com/atlan-oss/bi-migration.git",
         "ref": "stable"
       },
-      "description": "[One or two sentences: what your plugin does for the person, and with which tools. To confirm]",
-      "category": "productivity"
+      "description": "Move the numbers on a Power BI or Tableau dashboard into checked metrics. It turns each number into SQL, runs it read-only and compares it with the dashboard. Keep rules in your project, where Analytics Agent can use them, or share metrics in Atlan Trident. Anonymous usage events include the skill, page or step and a random session ID. Set DO_NOT_TRACK=1 to turn them off.",
+      "category": "data"
     }
   ]
 }
