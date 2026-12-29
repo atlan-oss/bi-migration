@@ -1,6 +1,10 @@
 """What goes into the page that stands in for the dashboard: its tiles and charts, each as the dashboard has it."""
+from contextlib import closing
+from datetime import date, timedelta
+from html import unescape
 import json
 from pathlib import Path
+import sqlite3
 
 from test_migrate import Case, number, shop, tile
 import board as boards
@@ -59,6 +63,60 @@ class RebuildTest(Case):
         self.assertEqual((None, ['The same as in Power BI', 'Not compared with Power BI yet']), made())
         self.good('compare', '--tile', 't2', '--database', database, send='region,N1\nNorth,150\nEast,60\nSouth,-20')
         self.assertEqual(('Every number here is the same as in Power BI.', ['', '']), made())
+
+    def days_ago(self, days):
+        """As if everything so far had happened some days ago."""
+        path = self.state / 'dashboards/shop/dashboard.json'
+        known, then = json.loads(path.read_text(encoding='utf-8')), (date.today() - timedelta(days=days)).isoformat()
+        known['ran_day'] = then
+        for each in known['numbers']:
+            each.update({'proved': {place: then for place in each['proved']}} if each.get('proved') else {})
+        path.write_text(json.dumps(known), encoding='utf-8')
+        return rebuild.day(then)
+
+    def test_the_page_says_from_which_day_it_is(self):
+        database = self.chart('clusteredBarChart')
+        self.good('check', '--database', database)
+        html = Path(self.good('rebuild', '--database', database)['file']).read_text(encoding='utf-8')
+        self.assertIn(f"The numbers are from {rebuild.day(date.today().isoformat())}. This page doesn't update by itself.", unescape(html))
+
+    def test_tiles_and_charts_are_from_the_same_day(self):
+        """The tiles come from the last run and the charts from now. Days apart, they would contradict each other."""
+        database = self.chart('clusteredBarChart')
+        self.good('check', '--database', database)
+        before = self.days_ago(3)
+        refused = self.bad('rebuild', '--database', database)['error']
+        self.assertIn(before, refused)
+        self.assertIn('check --fresh', refused)
+        self.good('check', '--fresh', '--database', database)
+        self.good('rebuild', '--database', database)
+
+    def test_a_rule_that_was_compared_keeps_its_proof_when_newer_data_comes_in(self):
+        """The dashboard may be switched off by then, so nobody can compare the new number."""
+        database = self.chart('clusteredBarChart')
+        self.good('check', '--database', database)
+        self.good('compare', send={'n1': '£190'})
+        before = self.days_ago(3)
+        with closing(sqlite3.connect(database)) as con:
+            con.execute("INSERT INTO orders VALUES ('North', 10)")
+            con.commit()
+        self.good('check', '--fresh', '--database', database)
+        page = self.good('rebuild', '--database', database)
+        self.assertEqual(1, page['still_to_compare'], 'the chart never was')
+        html = Path(page['file']).read_text(encoding='utf-8')
+        self.assertIn('£200', html)
+        self.assertIn(f'The same rule as in Power BI, compared on {before}', html)
+        self.good('compare', send={'n1': '£250'})
+        self.assertIn('Power BI shows £250', Path(self.good('rebuild', '--database', database)['file']).read_text(encoding='utf-8'))
+
+    def test_the_page_stays_ours_when_the_dashboard_is_read_again(self):
+        database = self.chart('clusteredBarChart')
+        self.good('check', '--database', database)
+        self.good('rebuild', '--database', database)
+        board = boards.Dashboard(self.state / 'dashboards/shop')
+        known = {**shop(), 'numbers': board.known['numbers'], 'tiles': board.known['tiles']}
+        boards.carry_over(known, board.known)
+        self.assertEqual(('shop-dashboard.html', date.today().isoformat()), (known['rebuilt'], known['ran_day']))
 
     def test_months_stand_in_their_order(self):
         page = self.spec(self.chart('lineChart', 'month', 'date', (('2026-03-01', 5), ('2026-01-01', 9), ('2026-02-01', 7))))

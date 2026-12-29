@@ -1,6 +1,6 @@
 ---
 name: migrate
-description: "Move the numbers on a Power BI or Tableau dashboard into checked metrics. Use when someone wants to migrate, move or replace a dashboard, or turn its measures into SQL or metrics. Not for a question about data."
+description: "Move the numbers on a Power BI or Tableau dashboard into checked metrics. Use when someone wants to migrate, move, rebuild or replace a dashboard, refresh the rebuilt one, or turn its measures into SQL or metrics. Not for a question about data."
 ---
 
 # Move a dashboard's numbers
@@ -81,7 +81,8 @@ Only when they want the dashboard rebuilt or replaced. Do it as soon as the numb
    `MIGRATE describe`. Write it for someone who never saw the old words: "Labour spent fixing snags, at hourly rates", without "not hours". What was wrong
    belongs in your answer, in one line. Then run `MIGRATE rebuild` again. Leave words that are true as they are.
 3. Your answer starts with a link to that page and one line on what it shows. Then say that nothing on it is compared with the dashboard yet, name what is in
-   `left_out` or `charts_without_data`, and go on with step 6: what you need from them to compare.
+   `left_out` or `charts_without_data`. Add one sentence on how to get newer numbers, in words that they can say, never as a command: "Say 'refresh the
+   dashboard' when you want today's numbers." Go on with step 6: what you need from them to compare.
 
 After each comparison, and when you wrote SQL for a number in step 5, run `MIGRATE rebuild` again. It writes the same file.
 
@@ -167,6 +168,8 @@ For example: "Want your team to use these same numbers in their AI tools, withou
   same name with another rule comes back under `has_another_rule`: show both and ask which one counts.
 - **The dashboard changed:** `MIGRATE read` again. `since_last_time` says what is new, changed or gone. What stayed the same keeps its meaning, your
   SQL and what was compared. Go through steps 2 to 8 for the rest.
+- **"Refresh the dashboard":** `MIGRATE check --fresh` and then `MIGRATE rebuild`, both with the same `--database` or `--with` as before. Link the page, and
+  say which numbers changed. A number that was compared once keeps that: its rule is the same, only the data is newer.
 - **Stopped halfway:** everything is saved after each command. `MIGRATE list` says what is left.
 - **A question about the data:** that is for Analytics Agent. When it isn't here, give them its page: https://github.com/atlan-oss/analytics-agent.
 - **A new dashboard in another tool:** out of scope here. The rules hold the SQL that it needs.

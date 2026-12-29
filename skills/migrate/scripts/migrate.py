@@ -243,6 +243,8 @@ def command_check(project, options):
     fresh = options.fresh or changed
     if ran_on:
         board.known["ran_on"] = ran_on
+    if fresh or not any("value" in number for number in board.numbers.values()):
+        board.known["ran_day"] = date.today().isoformat()
     if fresh:
         board.known.pop("one_row_each", None)
         board.known["recheck"] = [
@@ -607,6 +609,8 @@ def command_rebuild(project, options):
     board = boards.current(project, options.dashboard)
     if not any("value" in number for number in board.numbers.values()):
         raise Problem("No number has run on the data yet. Run check first.")
+    if board.known.get("ran_day", date.today().isoformat()) != date.today().isoformat():
+        raise Problem(f"The numbers ran on {rebuild.day(board.known['ran_day'])}. Run check --fresh first, with the same --database or --with, so that tiles and charts are from the same day.")
     database = Path(options.database).expanduser().resolve() if options.database else None
     if database and options.command_line:
         raise Problem("Give either --database or --with.")
@@ -633,7 +637,7 @@ def command_rebuild(project, options):
     return {"ok": True, "file": str(file), "tiles": len(tiles), "charts": len(charts), "left_out": missing,
             **({"charts_without_data": empty} if empty else {}), **({"words_to_check": words} if words else {}),
             "still_to_compare": waiting,
-            "next": "Link the file. After comparing more, or changing a note, run rebuild again: it writes the same file."}
+            "next": "Link the file. After comparing more, or changing a note, run rebuild again: it writes the same file. To refresh it: check --fresh, then rebuild."}
 
 
 def command_list(project, options):

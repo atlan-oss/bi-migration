@@ -7,6 +7,7 @@ import tempfile
 import time
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from datetime import date
 from pathlib import Path
 
 import metric
@@ -19,7 +20,7 @@ else:
 STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part")
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved")
 DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
@@ -246,6 +247,11 @@ class Dashboard:
                 number["open_total"] = True
         if number.get("agrees") is not False:
             number.pop("accepted_difference", None)
+        for place, same in compared.items():   # the day on which the rule gave the dashboard's number, which newer data doesn't undo
+            if same:
+                number.setdefault("proved", {}).setdefault(place, date.today().isoformat())
+            elif same is False:
+                number.get("proved", {}).pop(place, None)
 
     def queries(self, tile):
         """The query for each number on a tile, and what the number is called in it. One written by hand comes before the translation."""
@@ -370,7 +376,7 @@ def carry_over(known, before):
     def key(number):
         return number["name"], json.dumps(number["filters"], sort_keys=True)
 
-    known.update({field: before[field] for field in ("ran_on", "one_row_each") if field in before})
+    known.update({field: before[field] for field in ("ran_on", "ran_day", "one_row_each", "rebuilt") if field in before})
     old, pairs = {key(each): each for each in before["numbers"]}, {}
     since = {"new": [], "changed": [], "translated_anew": [], "charts": [], "gone": []}
     for number in known["numbers"]:
@@ -412,7 +418,7 @@ def carry_over(known, before):
         number.update({field: was[field] for field in ("sql", "by", "written", "instead_of", *RESULTS) if field in was and (was.get("written") or field in RESULTS)})
         if was.get("written") and was.get("tile"):
             number["tile"] = still[was["tile"]]
-        for field in ("compared", "apart", "seen_in_charts"):
+        for field in ("compared", "apart", "seen_in_charts", "proved"):
             if field in was:
                 number[field] = {still.get(place, place): found for place, found in was[field].items() if place == "total" or place in still}
         if "every_part" in was:

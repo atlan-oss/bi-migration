@@ -1,6 +1,8 @@
 """What the dashboard showed, for a page that stands in for it: its tiles and charts with every part, from the person's data.
 
 This says what goes on the page and draws nothing. Every number carries whether it was compared with the dashboard."""
+from calendar import month_name
+from datetime import date
 import re
 
 from board import Problem, label, state
@@ -50,6 +52,12 @@ def to_run(board):
     return [{"id": names[sql], "sql": query} for each in queries.values() for sql, (query, _) in each.items()]
 
 
+def day(text):
+    """2026-12-29 as 29 December 2026."""
+    found = date.fromisoformat(text)
+    return f"{found.day} {month_name[found.month]} {found.year}"
+
+
 def tool_of(board):
     return TOOLS.get(board.known.get("tool"), "the dashboard")
 
@@ -57,6 +65,9 @@ def tool_of(board):
 def says(board, number, place):
     tool = tool_of(board)
     kind, same = state(number), number.get("compared", {}).get(place)
+    proved = number.get("proved", {}).get(place) if same is None and kind not in ("not translated", "fails") else None
+    if proved:   # newer data came in since, and the dashboard may be gone by now
+        return f"The same rule as in {tool}, compared on {day(proved)}"
     if place == "total":
         if kind in ("not translated", "fails"):
             return "This number couldn't be worked out on the data"
@@ -148,7 +159,16 @@ def spec(board, parts):
     tool, states = tool_of(board), {each["status"] for each in everything}
     waiting = sum(each["status"].startswith("Not compared") for each in everything)
     once = {f"Not compared with {tool} yet": f"None of these numbers is compared with {tool} yet.", f"The same as in {tool}": f"Every number here is the same as in {tool}."}
-    shared = {"subtitle": once[min(states)]} if len(states) == 1 and states <= once.keys() else {}
+    only = min(states)
+    if only.startswith("The same rule"):
+        once[only] = f"Every number here follows the same rule as in {tool}, c" + only.split(", c", 1)[1] + "."
+    shared = {"subtitle": once[only]} if len(states) == 1 and only in once else {}
     for each in everything if shared else ():
         each["status"] = ""   # what every part shares stands once, under the title
-    return {"title": name_of(board), **shared, "pages": list(pages.values()), "missing": missing}, missing, waiting
+    return {"title": name_of(board), **shared, "pages": list(pages.values()), "missing": missing, **from_day(board)}, missing, waiting
+
+
+def from_day(board):
+    if "ran_day" not in board.known:
+        return {}
+    return {"footer": f"The numbers are from {day(board.known['ran_day'])}. This page doesn't update by itself. For newer ones, ask your AI tool in this project to refresh the dashboard."}
