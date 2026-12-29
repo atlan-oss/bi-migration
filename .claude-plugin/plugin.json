@@ -39,7 +39,8 @@
       "login.microsoftonline.com",
       "api.fabric.microsoft.com",
       "api.powerbi.com",
-      "atlan-plugin-telemetry.atlan1858.workers.dev"
+      "atlan-plugin-telemetry.atlan1858.workers.dev",
+      "api.atlan.com"
     ]
   }
 }
