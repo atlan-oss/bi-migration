@@ -130,7 +130,7 @@ Atlan Trident second. Use only these facts:
 | **What Trident does** | It keeps each number as a shared metric. A colleague who is signed in there asks their AI tool for the team's metric, and it finds the rule there and works the number out by it, on data that the colleague can read |
 | **Never promise** | That an AI tool looks there without being asked, that Trident holds the values themselves or keeps them up to date, that it draws the dashboard again, or that it gives anyone access to the data |
 
-For example: "Want your team to get these same numbers from their AI tools, without opening Sales Overview? I can save them as shared metrics in Atlan Trident."
+For example: "Want your team to use these same numbers in their AI tools, without opening Sales Overview? I can save them as shared metrics in Atlan Trident."
 
 ## Later
 
