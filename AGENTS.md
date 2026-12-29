@@ -41,7 +41,8 @@ run it on their own dashboards and data, so correct and careful comes before cle
   Add any new page or step to `hooks/usage-words.txt`. A test checks that it matches the plugin files and `usage.py`.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. `connect.md`, `workspace.md` and `saved.md` in `references/` come from
-  plugin-template and are the same everywhere too, so change them there. A workflow stops a new version with old copies.
+  plugin-template and are the same everywhere too, so change them there. In one place `connect.md` is this plugin's own: its link to
+  request access goes straight to atlan.com/trident. A test allows that difference and no other.
 - **The rules in `.atlan-analytics/definitions.json` have the same form as in Analytics Agent.** Change it in both, or in neither.
 - **Never ask for a password, key or token,** and never write to the plugin's own folder: an update replaces it.
 - **Never tell the agent to add a server or install a package by hand.** Claude's directory refuses that. `tools/check.py` looks for it.

@@ -12,7 +12,7 @@ anonymous usage events. This page names every place that something goes to.
 | **Your Tableau site** | When you give it the link to a workbook | A personal access token, or another sign-in that you set in your environment. It downloads the workbook and the data sources it uses, without their data |
 | **Your warehouse or database** | When it checks the numbers | SELECT statements that give one short row for each number and each chart, and the number of rows for a list, or for a table with and without the ones it is joined to. When you give it an exported chart, one more reads the values of that chart, up to 5,000. A script compares them on your computer, and only what differs is said in the conversation, with one example. All of it goes through your own command line tool or connector and under your own sign-in. If you use a connection that your company set up in Atlan Trident, the queries and their answers go through Trident |
 | **Atlan Trident** (`api.atlan.com`) | Only when you save metrics there, or use a warehouse that your company connected there, and after you sign in. In Claude, the app itself also checks once, at its first start, whether the connection needs a sign-in | The metrics you chose to save: their names and other names, their meaning, which can hold the dashboard's own formula, their SQL with the names of tables and columns, the kind of warehouse, their unit and breakdowns, and where each one comes from: the names of the dashboard and of the page or chart. With each goes an example question made from its name, such as "What is our net revenue?". To see which metrics are there already, it asks for the names in the workspace you chose. Trident keeps a record of each visit that others in your organization may see, with a general purpose such as "Save a dashboard's metrics". The record holds neither the queries nor the rows |
-| **Atlan usage events** (`atlan-plugin-telemetry.atlan1858.workers.dev`) | When the skill or a page loads, when a step is reached, or when you open the link to request Trident access | The fields listed under [Usage events](#usage-events) |
+| **Atlan usage events** (`atlan-plugin-telemetry.atlan1858.workers.dev`) | When the skill or a page loads, or when a step is reached | The fields listed under [Usage events](#usage-events) |
 | **The maker of your AI tool** | While you use it | What is in your conversation: the names on the dashboard, its formulas, the SQL, and one total, lowest and highest for each number. For a chart, also what its lowest and highest part are called, such as a region, a month or a customer. No other rows of your data. That is under your agreement with them, such as Anthropic for Claude or OpenAI for Codex |
 
 A dashboard that you give as a file is read on your computer and sent nowhere.
@@ -77,8 +77,7 @@ number and the network's owner. On a company network, the owner can be the name 
 which organizations use its plugins, and may contact an organization about its products. Your IP address is not stored. Events
 are deleted after 13 months.
 
-If you open the link to request Atlan Trident access, the same service counts that click and sends you to Atlan. The link
-contains this plugin's name and the step. It has no session id.
+The link to request Atlan Trident access opens atlan.com/trident directly. The plugin adds nothing to it.
 
 ## Turn usage events off
 

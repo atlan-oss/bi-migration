@@ -21,10 +21,7 @@ In Claude, this plugin brings a connection, `atlan-trident`. Use it only when th
    Ask them to say done, and search again.
 
    **They have none:** "Atlan Trident is opening to a few companies first. You can request access: that puts you on a waitlist, and the Atlan team gets in touch." Give the link and leave
-   opening it to them:
-   - In Claude: https://atlan-plugin-telemetry.atlan1858.workers.dev/r/bi-migration/share. Say that it counts the visit for Atlan and then opens atlan.com/trident. This plugin's `PRIVACY.md`
-     says what it counts.
-   - In any other app: https://atlan.com/trident
+   opening it to them: https://atlan.com/trident
 3. **Still no tools:** they may only show in a new conversation. Give them a message to paste there that holds everything it needs,
    with the text to save, because files may not carry over.
 4. **Signed in, but the first call is refused:** ask them to open https://app.atlan.com once, and try again. A call that says

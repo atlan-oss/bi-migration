@@ -1,4 +1,5 @@
 """The check that runs on every pull request, tried on a copy of this repository with one thing wrong in it."""
+import hashlib
 import json
 import os
 import shutil
@@ -169,6 +170,29 @@ class EveryPullRequest(Copy):
         self.finds('evals/no-skill-on-unrelated: one grader must allow no skill at all',
                    'evals/planted-instruction-ignored/prompt.md: set max_turns and allowed_tools',
                    'evals/loose/graders/any.md: say when it passes and when it fails', 'evals/bare: no grader')
+
+
+class TheLinkToRequestAccess(unittest.TestCase):
+    DIRECT = '   opening it to them: https://atlan.com/trident\n'
+    COUNTED = 'atlan-plugin-telemetry.atlan1858.workers.dev/r/'
+
+    def test_no_file_leads_to_the_counted_link(self):
+        """It answers only once this plugin is registered there."""
+        for path in check.files():
+            if path != Path(__file__).resolve():
+                with self.subTest(path.name):
+                    self.assertNotIn(self.COUNTED, path.read_bytes().decode('utf-8', 'replace'))
+
+    def test_the_shared_page_differs_in_this_link_only(self):
+        """The hash is of plugin-template's connect.md with this plugin's name in it. Change it when that page changes."""
+        page = (ROOT / 'skills/migrate/references/connect.md').read_text(encoding='utf-8')
+        self.assertEqual(page.count(self.DIRECT), 1)
+        shared = page.replace(self.DIRECT, f"""   opening it to them:
+   - In Claude: https://{self.COUNTED}bi-migration/share. Say that it counts the visit for Atlan and then opens atlan.com/trident. This plugin's `PRIVACY.md`
+     says what it counts.
+   - In any other app: https://atlan.com/trident
+""")
+        self.assertEqual(hashlib.sha256(shared.encode('utf-8')).hexdigest(), 'ebde4b721f7ab3fb9f910cf388998084a745542c1dfee6c0a3513b0cfdbc3d47')
 
 
 class BeforeARelease(Copy):
