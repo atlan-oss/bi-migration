@@ -1,7 +1,8 @@
 # BI Migration
 
-Move the numbers on a Power BI or Tableau dashboard into metrics, each one checked against the dashboard. A plugin by Atlan for
-the AI tool you already use: Claude, Codex, GitHub Copilot, Cursor, Snowflake Cortex Code and others.
+Migrate, rebuild or replace a Power BI or Tableau dashboard, for example when you leave Power BI. You get a new page with its tiles and
+charts, drawn from your own data, and see which of its numbers match the old dashboard. A plugin by Atlan for the AI tool you already
+use: Claude, Codex, GitHub Copilot, Cursor, Snowflake Cortex Code and others.
 
 ```text
 You    Move the dashboard in sales-overview.pbix to metrics.
@@ -60,7 +61,7 @@ beside `what-moved.md`. The HTML works offline and includes names, formulas, SQL
   one that holds the same data.
 - **A `.pbix` that only connects to a model somewhere else.** It holds no formulas. Use the report's link.
 - **A report in My workspace by its link.** Download it and use the file.
-- **Building the dashboard again** in another tool. You get its numbers, not its pages.
+- **A copy of the old layout,** or the dashboard built in another BI tool. You get one new page with its tiles and charts.
 - **Some formulas.** They are on the list. Your AI tool can write the SQL for one, and it only counts when it gives the dashboard's number.
 
 ## Install
@@ -119,8 +120,8 @@ or 3.13. The first time, it says which packages those are and asks before it dow
 
 ## Try it
 
-- "Move the Power BI report in this folder to metrics."
-- "Move this Tableau workbook: sales-overview.twbx"
+- "Rebuild this Power BI dashboard for me, we want to stop using Power BI."
+- "Migrate this Tableau workbook: sales-overview.twbx"
 - "Which numbers on this dashboard can't be moved, and why?"
 
 The rules are kept in `.atlan-analytics/definitions.json` in your project, where a team can commit them.
