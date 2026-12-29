@@ -99,6 +99,7 @@ def command_read(project, options):
         work = Path(name) / "engine"
         work.mkdir()
         known = runtime.translate(request, work)
+        boards.name_date_parts(known)
         boards.with_their_breakdown(known)
         known.update(source=request.get("link") or request["path"], read_on=date.today().isoformat())
         path = home / metric.short_name(options.dashboard or known["dashboard"])

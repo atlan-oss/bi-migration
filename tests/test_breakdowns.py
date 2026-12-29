@@ -8,6 +8,7 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1] / 'skills/migrate/scripts'
 sys.path.insert(0, str(SCRIPTS))
 sys.dont_write_bytecode = True
+import board as boards  # noqa: E402
 import breakdowns  # noqa: E402
 
 DATA = """
@@ -63,6 +64,21 @@ class BreakdownsTest(unittest.TestCase):
         self.assertEqual({'paid': 210, 'open': 50}, board.by('Status'))
         self.assertEqual({'Bikes': 150, 'Gear': 80, None: 30}, board.by('Category'))
         self.assertEqual(board.number['value'], sum(board.by('Category').values()))
+
+    def test_tableau_date_breakdowns_get_the_name_that_people_use(self):
+        """Tableau's own MONTH-TRUNC(order_date) would become the name of a breakdown in the team's metric."""
+        known = {'tool': 'tableau', 'tables': [{'name': 'Orders', 'called': 'Orders', 'columns': {
+                    'order_date': 'date', 'MONTH-TRUNC(order_date)': None, 'YEAR(Order Date (UTC))': None, 'WEEKDAY(order_date)': None}}],
+                 'tiles': [{'by': ['MONTH-TRUNC(order_date)', 'region']}, {'by': ['YEAR(Order Date (UTC))']}, {'by': ['WEEKDAY(order_date)']}],
+                 'lists': [{'by': ['MONTH(order_date)']}], 'numbers': []}
+        boards.name_date_parts(known)
+        self.assertEqual([['order_date month', 'region'], ['Order Date (UTC) year'], ['order_date day of the week'], ['order_date month of the year']],
+                         [each['by'] for each in known['tiles'] + known['lists']])
+        self.assertEqual({'order_date': 'date', 'order_date month': 'date', 'Order Date (UTC) year': 'date', 'order_date day of the week': 'int64'},
+                         known['tables'][0]['columns'])
+        power_bi = {'tool': 'powerbi', 'tables': [], 'tiles': [{'by': ['YEAR(x)']}]}
+        boards.name_date_parts(power_bi)
+        self.assertEqual(['YEAR(x)'], power_bi['tiles'][0]['by'], 'a column of the model can have any name')
 
     def test_each_chart_calls_its_joined_table_j1(self):
         board = Board().chart(('Products', 'Area'), 'j1.area', [PRODUCTS]).chart(('Places', 'Area'), 'j1.area', [PLACES]).chart(('Products', 'Category'), 'j2.category', [PLACES, PRODUCTS])

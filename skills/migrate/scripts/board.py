@@ -271,6 +271,30 @@ def current(project, name):
     return Dashboard(current_path(project, name))
 
 
+DATE_PART = re.compile(r"(YEAR|QUARTER|MONTH|WEEK|WEEKDAY|DAY|HOUR|MINUTE|SECOND)(-TRUNC)?\((.+)\)", re.S)
+
+
+def name_date_parts(known):
+    """Tableau calls the months of a chart MONTH-TRUNC(order_date), and the twelve months of any year MONTH(order_date). Here they are
+    order_date month, and order_date month of the year."""
+    if known["tool"] != "tableau":
+        return
+
+    def named(name):
+        found = DATE_PART.fullmatch(name)
+        if not found:
+            return name, None
+        part, whole, field = found[1].lower(), found[2] or found[1] == "YEAR", found[3]
+        if whole:
+            return f"{field} {part}", "date" if part not in ("hour", "minute", "second") else "datetime"
+        return f"{field} " + {"weekday": "day of the week", "day": "day of the month", "hour": "hour of the day"}.get(
+            part, f"{part} of the {'year' if part in ('quarter', 'month', 'week') else 'hour' if part == 'minute' else 'minute'}"), "int64"
+    for tile in [*known["tiles"], *known.get("lists", [])]:
+        tile["by"] = [named(each)[0] for each in tile["by"]]
+    for table in known["tables"]:
+        table["columns"] = {named(name)[0]: named(name)[1] or kind for name, kind in table["columns"].items()}
+
+
 def with_their_breakdown(known):
     """Some formulas only mean something in a breakdown, such as a rank, a share of the total or a running total. When the dashboard shows one
     only that way, its rule is the query of that chart: on its own, a running total is the total."""
