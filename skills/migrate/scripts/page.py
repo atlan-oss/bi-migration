@@ -273,9 +273,11 @@ def run(project, options):
         lock = boards.project_lock(project) if options.command not in ("page", "numbers", "list") else nullcontext()
         with lock:
             reply = options.action(project, options)
-            if options.command == "keep":
+            if options.command in ("keep", "shared"):
                 try:
-                    reply.update(write_file(read_board(Path(reply["list"]).parent)))
+                    written = write_file(read_board(boards.current_path(project, options.dashboard)))
+                    if options.command == "keep":
+                        reply.update(written)
                 except (OSError, ValueError, KeyError, TypeError, boards.Problem):
                     reply["page_error"] = "The HTML page could not be written. The Markdown list is ready."
             return reply

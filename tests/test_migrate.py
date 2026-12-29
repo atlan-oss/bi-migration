@@ -399,6 +399,14 @@ class CheckingTest(Case):
         self.assertIn('all of them already', self.bad('metrics', 'workspace_01team')['error'])
         self.assertEqual(3, len(self.good('metrics', 'workspace_01other')['items']))
 
+    def test_the_page_that_stays_says_that_the_metrics_are_shared(self):
+        self.good('check', '--database', self.database())
+        page = Path(self.good('keep')['file'])
+        self.assertFalse('"step": "Shared"' in page.read_text(encoding='utf-8'))
+        self.good('metrics', 'workspace_01team')
+        self.good('shared', 'workspace_01team', send={'N1': 'metric_01a', 'N2': 'metric_01b', 'N6 (status is paid)': 'metric_01c'})
+        self.assertTrue('"step": "Shared"' in page.read_text(encoding='utf-8'))
+
     def test_receipts_belong_to_the_workspace_that_prepared_them(self):
         self.good('check', '--database', self.database())
         self.good('keep')
