@@ -747,7 +747,7 @@ class OtherDashboardsTest(WholeCase):
     def test_a_tableau_workbook_with_formulas_on_no_sheet(self):
         reply = self.read(FIXTURES / 'tableau/box-office-pulse.twb')
         self.assertEqual((7, {'Total Fees', 'Avg Ticket Price', 'Tickets per Order'}), (reply['numbers'], set(reply['on_no_tile'])))
-        self.assertEqual(['Tickets per Order'], [each['name'] for each in reply['not_translated']])
+        self.assertEqual((7, None), (reply['translated'], reply.get('not_translated')), 'the average over orders too, which counts at another level')
         sales = next(each for each in self.good('numbers')['numbers'] if each['name'] == 'Gross Sales')
         self.assertEqual(['t.event_date', 't.order_date', 't.order_ts'], sales['dates'])
         self.assertIn(sales['id'], reply['which_date'])
