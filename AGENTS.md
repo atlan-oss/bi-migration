@@ -40,7 +40,7 @@ run it on their own dashboards and data, so correct and careful comes before cle
 - **The hook is shared with Analytics Agent.** Keep `hooks/hooks.json` and `hooks/scripts/track-telemetry.sh` byte for byte.
   Add any new page or step to `hooks/usage-words.txt`. A test checks that it matches the plugin files and `usage.py`.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
-  a person with several of them signs in once. `references/connect.md` is meant to be the same everywhere
+  a person with several of them signs in once. `references/connect.md` comes from plugin-template and is the same everywhere
   too, so keep what fits only this plugin out of it.
 - **The rules in `.atlan-analytics/definitions.json` have the same form as in Analytics Agent.** Change it in both, or in neither.
 - **Never ask for a password, key or token,** and never write to the plugin's own folder: an update replaces it.
