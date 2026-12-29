@@ -48,6 +48,11 @@ class Board:
                             'sql': sql, 'checked': {number: {'parts': 2, 'total': str(total)}}, **more}
         return self
 
+    def count_rows(self):
+        for name, tables in breakdowns.joins_used(self).items():
+            cursor = self.con.execute(checks.query_for_joins(name, tables, 'sqlite'))
+            checks.record(self, dict(zip((each[0] for each in cursor.description), cursor.fetchone())))
+
     def ways(self):
         self.tables, found = breakdowns.ways(self, self.number)
         return {each['name']: each['sql'] for each in found}
@@ -129,10 +134,15 @@ class BreakdownsTest(unittest.TestCase):
         self.assertEqual(board.number['value'], total)
         self.assertEqual([], ways)
 
-    def test_a_count_chart_must_add_up_to_the_unfiltered_count(self):
-        board = Board().chart(('Twice', 'Label'), 'j1.label', [TWICE], number='n2', formula='COUNT(*)')
-        board.numbers['n2']['compared'] = {'t1': True}
-        self.assertEqual({}, board.ways())
+    def test_a_join_that_finds_one_row_each_serves_every_number_of_the_table(self):
+        """No count on the dashboard has to prove it: the rows are counted with the join and without."""
+        board = Board(where="t.status = 'paid'").chart(('Products', 'Category'), 'j1.category', [PRODUCTS], number='n2', formula='NULLIF(COUNT(*), 0)', where="t.status = 'open'")
+        board.chart(('Twice', 'Label'), 'j1.label', [TWICE], number='n2', formula='SUM(0)')
+        self.assertEqual({}, board.ways(), 'nothing is known yet')
+        board.count_rows()
+        self.assertEqual({'Category'}, set(board.ways()))
+        self.assertEqual({'Bikes': 100, 'Gear': 80, None: 30}, board.by('Category'))
+        self.assertEqual(board.number['value'], sum(board.by('Category').values()))
 
     def test_a_chart_with_mixed_spellings_uses_its_grouping_key(self):
         board = Board()
@@ -165,6 +175,7 @@ class BreakdownsTest(unittest.TestCase):
 
     def test_what_another_number_of_the_same_table_is_broken_down_by(self):
         board = Board().chart(('Products', 'Category'), 'j1.category', [PRODUCTS], number='n2', formula='COUNT(*)')
+        board.count_rows()
         self.assertEqual({'Bikes': 150, 'Gear': 80, None: 30}, board.by('Category'))
 
     def test_a_chart_that_works_the_number_out_in_another_way(self):

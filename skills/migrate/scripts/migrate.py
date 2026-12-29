@@ -244,6 +244,7 @@ def command_check(project, options):
     if ran_on:
         board.known["ran_on"] = ran_on
     if fresh:
+        board.known.pop("one_row_each", None)
         board.known["recheck"] = [
             *(n["id"] for n in board.numbers.values() if ("value" in n or "error" in n) and not n.get("by") and not n.get("declared_text") and "sql" in n),
             *(f"{t['id']}.{name}" for t in board.tiles.values() for name in t.get("checked", {}))]

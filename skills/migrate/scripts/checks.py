@@ -21,7 +21,7 @@ from tempfile import TemporaryDirectory
 import metric
 import shown
 from board import Problem, by_itself, inside_state, label, put_text, state, warehouse_message
-from breakdowns import folded_part
+from breakdowns import JOINS, folded_part, joins_used
 
 SUMMARY_FACTS = ("parts", "total", "low", "high")
 FACTS, PLACES = (*SUMMARY_FACTS, "in_order", "mixed"), ("low_at", "high_at")
@@ -105,6 +105,13 @@ def query_for_list(name, sql, dialect):
             + f" FROM (\n{sql.strip().rstrip(';')}\n) q")
 
 
+def query_for_joins(name, tables, dialect):
+    """How many rows a table has alone, and how many with these joins. As many: each row finds at most one."""
+    kind = TEXT.get(dialect, "VARCHAR")
+    return (f"SELECT '{name}' id,a.c parts,CAST(b.c AS {kind}) total," + ",".join(f"CAST(NULL AS {kind}) {fact}" for fact in (*FACTS[2:], *PLACES))
+            + f" FROM (SELECT COUNT(*) c FROM {tables.first}) a CROSS JOIN (SELECT COUNT(*) c FROM {tables.text()}) b")
+
+
 def to_run(board):
     """What to send to the data next. A dashboard can come from anyone and hold SQL of its own, so a query that does more than read is never sent."""
     while True:
@@ -133,7 +140,8 @@ def not_run_yet(board):
                      if (before is None or f"{tile['id']}.{number}" in pending or part and order and not {"in_order", "error"} & before.keys())
                      and (state(board.numbers[number]) not in ("fails", "text")
                           or board.numbers[number].get("tile") == tile["id"] and f"{tile['id']}.{number}" in pending)},
-                     **{each["id"]: query_for_list(each["id"], each["sql"], board.dialect) for each in board.lists.values() if "sql" in each and not {"rows", "error"} & set(each)}}
+                     **{each["id"]: query_for_list(each["id"], each["sql"], board.dialect) for each in board.lists.values() if "sql" in each and not {"rows", "error"} & set(each)},
+                     **{name: query_for_joins(name, tables, board.dialect) for name, tables in joins_used(board).items() if name not in board.known.get("one_row_each", {})}}
 
 
 def in_files(board, queries):
@@ -187,6 +195,9 @@ def record(board, row):
     pending = board.known.get("recheck", [])
     if row["id"] in pending:
         pending.remove(row["id"])
+    if str(row["id"]).startswith(JOINS):   # one that fails proves nothing, and nobody has to do anything about it
+        board.known.setdefault("one_row_each", {})[row["id"]] = "error" not in row and same_value(row.get("parts"), row.get("total"))
+        return
     if row["id"] in board.lists:
         if "error" not in row:
             board.lists[row["id"]].pop("error", None)
