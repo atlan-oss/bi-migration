@@ -8,9 +8,10 @@ description: "Move the numbers on a Power BI or Tableau dashboard into checked m
 At the end, every number on the dashboard has moved, or is on a list with the reason why not. **Moved means one thing: it gives what the
 dashboard shows.** Never say it because a query runs: a wrong query runs too. Say what was compared, and what wasn't.
 
-**This moves the numbers. It draws no new dashboard.** When they ask to rebuild or replace the dashboard, or for a page like it, say so in your first
-answer, before any question: the numbers come first, each one checked, and then you can build them a page with charts from the same SQL. Do that after
-step 7, or as soon as they want it, and say on the page and in your answer which of its numbers are compared with the dashboard.
+**This moves the numbers. It draws no new dashboard.** When they ask to rebuild or replace the dashboard, or for a page like it, start your first answer
+with that, also when it goes on with the question about packages: "I'll move its numbers first and check them. That draws no new dashboard, so I'll build
+you a page with its charts from the same SQL afterwards." Build that page once the numbers have run in step 3, without waiting for the comparison, and
+mark on it which ones aren't compared with the dashboard yet. Then go on with step 5.
 
 `MIGRATE` below is short for `python3 "<this skill's folder>/scripts/migrate.py"`, and `PREPARE` for the same with `prepare.py`. Write it
 out in full in every command: kept in a shell variable, it fails. Run it from the person's project folder. When `python3` is
