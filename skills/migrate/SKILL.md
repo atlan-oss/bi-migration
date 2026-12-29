@@ -29,7 +29,8 @@ download or a sign-in, read [getting a dashboard](references/dashboards.md) firs
    - Otherwise: "To read dashboards I need <n> packages from <source>, <download_size>. They stay in a cache on your computer. Shall I get them?"
 
    On a yes, run `PREPARE --apply` with the
-   same word. On a no, stop. When the plan lists `python_download`, [without Python](references/without-python.md) says what to ask instead.
+   same word. On a no, or without an answer, stop: never read the dashboard's file yourself, and never write into `.atlan-analytics/` by hand. A
+   number that didn't come through `MIGRATE` looks checked and isn't. When the plan lists `python_download`, [without Python](references/without-python.md) says what to ask instead.
    After an update of this plugin, the first use may fetch the new versions of these same packages. Ask again only for another source.
    Leave the packages in their usual folder, and never set `UV_CACHE_DIR` or `XDG_CACHE_HOME` yourself: the next chat looks for them there. When
    `PREPARE` or `MIGRATE read` says that the app's sandbox keeps the tools from starting, as in Codex, ask for your app's permission to run that one
