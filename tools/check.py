@@ -5,7 +5,6 @@
     check.py --release    the same, and nothing is left of the template: run it before the first release
 """
 import json
-import os
 import re
 import subprocess
 import sys
@@ -71,7 +70,7 @@ def words(markdown):
 
 def errors():
     status, problems = shared.compare(ROOT)
-    if status != shared.MISSING_ENGINE or os.environ.get('CI'):
+    if status != shared.MISSING_ENGINE:   # the tests compare too, and they need the engine
         yield from problems
     tracked = files()
     folders = {parent for path in tracked for parent in path.relative_to(ROOT).parents}

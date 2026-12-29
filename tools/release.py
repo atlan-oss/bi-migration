@@ -76,10 +76,12 @@ def github(path, method='GET', body=None):
 
 
 def version_at(root, ref):
+    """None before the plugin is there. A new repository starts as the template, which is another plugin."""
     try:
-        return json.loads(git(root, 'show', f'{ref}:{MANIFEST}'))['version']
+        manifest = json.loads(git(root, 'show', f'{ref}:{MANIFEST}'))
     except subprocess.CalledProcessError:
         return None
+    return manifest['version'] if manifest['name'] == NAME else None
 
 
 def notes(root, ref):

@@ -1,5 +1,6 @@
 """The check that runs on every pull request, tried on a copy of this repository with one thing wrong in it."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -43,6 +44,12 @@ class Copy(unittest.TestCase):
 class EveryPullRequest(Copy):
     def test_this_repository_passes(self):
         self.assertEqual(list(check.errors()), [])
+
+    def test_without_the_engine_the_shared_files_wait_for_the_tests(self):
+        """GitHub's check job has no engine. The tests run with it, and fail when it is missing."""
+        with mock.patch.dict(os.environ, {'CI': 'true'}), \
+                mock.patch.object(check.shared, 'compare', return_value=(check.shared.MISSING_ENGINE, ['not installed'])):
+            self.assertEqual(list(check.errors()), [])
 
     def test_required_files(self):
         for name in check.MUST:

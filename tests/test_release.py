@@ -155,6 +155,18 @@ class CheckingAPullRequest(Repo):
     def test_the_first_one_releases_the_version_it_names(self):
         self.assertIn('Merging this releases 1.0.0', self.check(base=self.empty))
 
+    def test_the_first_one_replaces_the_template(self):
+        """A new repository starts as plugin-template, which has a version of its own."""
+        self.git('checkout', '-q', self.empty)
+        self.write(release.MANIFEST, json.dumps({'name': 'your-plugin', 'version': '0.1.0'}))
+        template = self.commit()
+        self.git('checkout', '-q', self.first, '--', '.')
+        self.assertIn('Merging this releases 1.0.0, the first version', self.check(base=template))
+        self.write('pyproject.toml', f'[project]\ndependencies = ["analytics-engine @ {release.ENGINE_URL}engine-v9.0.0/analytics_engine-9.0.0-py3-none-any.whl"]\n')
+        self.commit()
+        with self.assertRaisesRegex(release.Refused, 'not a published engine'):
+            release.check_pr(template, self.root, 'ann', api=self.github)
+
     def test_a_change_to_the_plugin_needs_a_note(self):
         self.publish()
         self.write('skills/migrate/SKILL.md', 'new')
