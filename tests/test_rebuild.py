@@ -66,10 +66,10 @@ class RebuildTest(PageCase):
             board = boards.Dashboard(self.state / 'dashboards/shop')
             spec, *_ = rebuild.spec(board, rebuild.parts_of(board, database=Path(database)))
             return spec.get('subtitle'), [each['status'] for kind in ('tiles', 'charts') for each in spec['pages'][0][kind]]
-        self.assertEqual(('None of these numbers is compared with Power BI yet.', ['', '']), made())
+        self.assertEqual((None, ['', '']), made())
         self.assertEqual({'tiles': ['Revenue'], 'charts': ['n1 by region']}, self.good('rebuild', '--database', database)['still_to_compare'])
         self.good('compare', '--filters', 'none', send={'n1': '£190'})
-        self.assertEqual((None, ['The same as in Power BI', 'Not compared with Power BI yet']), made())
+        self.assertEqual(('1 of these 2 numbers and charts were compared with Power BI and are the same.', ['', '']), made())
         self.good('compare', '--filters', 'none', '--tile', 't2', '--database', database, send='region,N1\nNorth,150\nEast,60\nSouth,-20')
         self.assertEqual(('Every number here is the same as in Power BI.', ['', '']), made())
 
@@ -164,9 +164,31 @@ class RebuildTest(PageCase):
         self.assertEqual((str(mine), 1, 1), (reply['file'], reply['tiles'], reply['charts']))
         self.assertNotIn('North', json.dumps(reply))
         html = mine.read_text(encoding='utf-8')
-        for text in ('Revenue', 'North', '£150', '-£20', 'None of these numbers is compared with Power BI yet.'):
-            self.assertIn(text, html)
+        for text in ('Revenue', 'North', '£150', '-£20', "<footer>The formulas are the ones from Power BI. The numbers haven't been compared with what Power BI shows."):
+            self.assertIn(text, unescape(html))
+        self.assertNotIn('Not compared', html)
         self.good('rebuild', '--database', database)   # its own file, again
+
+    def test_a_new_chat_can_find_the_skill_from_the_page_or_dashboard(self):
+        database = self.chart()
+        self.good('check', '--database', database)
+        page = Path(self.good('rebuild', '--database', database)['file']).read_text(encoding='utf-8')
+        message = 'Made by the BI Migration plugin. To refresh or change it, use its skill "migrate" (bi-migration:migrate) in this project. An edit by hand is lost at the next refresh.'
+        self.assertTrue(page.startswith(f'<!doctype html>\n<!-- {message} -->\n'))
+        known = json.loads((self.state / 'dashboards/shop/dashboard.json').read_text(encoding='utf-8'))
+        self.assertEqual(('about', message.replace('change it', 'change this dashboard')), next(iter(known.items())))
+
+    def test_a_chart_title_says_what_it_is_broken_down_by(self):
+        database = self.chart(by='project_name')
+        path = self.state / 'dashboards/shop/dashboard.json'
+        for title, expected in (('Gross margin', 'Gross margin by project name'), ('Gross margin per project', 'Gross margin per project'),
+                                ('Gross margin over time', 'Gross margin over time'), ('Project name totals', 'Project name totals'),
+                                ('Gross margin by project', 'Gross margin by project')):
+            with self.subTest(title=title):
+                known = json.loads(path.read_text(encoding='utf-8'))
+                known['tiles'][1]['title'] = title
+                path.write_text(json.dumps(known), encoding='utf-8')
+                self.assertEqual(expected, self.spec(database)['charts'][0]['title'])
 
     def test_text_from_the_data_is_never_part_of_the_page(self):
         database = self.chart('clusteredBarChart', rows=(('<script>alert(1)</script>', 5), ('B', 3)))
@@ -180,8 +202,10 @@ class RebuildTest(PageCase):
         database = self.chart('clusteredBarChart')
         self.good('check', '--database', database)
         self.good('compare', '--filters', 'none', send=[{'id': 'n1', 'parts': 1, 'total': 190}, {'id': 't2.n1', 'parts': 3, 'total': 190, 'low': -20, 'high': 150, 'low_at': 'South', 'high_at': 'North'}])
-        page = self.spec(database)
-        self.assertEqual(('The same as in Power BI', 'The same as in Power BI in total, lowest and highest'), (page['tiles'][0]['status'], page['charts'][0]['status']))
+        page = Path(self.good('rebuild', '--database', database)['file']).read_text(encoding='utf-8')
+        self.assertIn('Every number here is the same as in Power BI.', page)
+        self.assertIn('only the total, lowest and highest were compared', page)
+        self.assertNotIn('class="status"', page)
         self.good('compare', '--filters', 'none', send={'n1': '£250'})
         self.assertEqual('Power BI shows £250', self.spec(database)['tiles'][0]['status'])
 

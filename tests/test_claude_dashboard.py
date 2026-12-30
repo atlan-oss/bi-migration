@@ -51,6 +51,20 @@ class ClaudeDashboardTest(PageCase):
     def rows(self, reply):
         return reply['rows']
 
+    def test_comparison_scope_is_said_once_and_the_reply_keeps_what_waits(self):
+        database = self.ready()
+        first, _ = self.rebuilt(database)
+        rows = {row['key']: row for row in first['rows']}
+        self.assertEqual('', rows['subtitle']['shown'])
+        self.assertTrue(rows['footer']['shown'].startswith("The formulas are the ones from Power BI. The numbers haven't been compared"))
+        self.assertEqual({'tiles': ['Revenue'], 'charts': ['n1 by region']}, first['still_to_compare'])
+        self.good('compare', '--filters', 'none', send={'n1': '£190'})
+        first, _ = self.rebuilt(database)
+        rows = {row['key']: row for row in first['rows']}
+        self.assertEqual('1 of these 2 numbers and charts were compared with Power BI and are the same.', rows['subtitle']['shown'])
+        self.assertTrue(all(not row['state'] for row in rows.values()))
+        self.assertEqual({'charts': ['n1 by region']}, first['still_to_compare'])
+
     def test_the_file_holds_every_number_exactly_with_its_text_and_its_query(self):
         first = self.good('rebuild', '--claude', '--database', self.ready())
         data = json.loads(Path(first['upload']).read_text(encoding='utf-8'))

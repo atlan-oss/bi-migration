@@ -18,6 +18,8 @@ else:
     import fcntl
 
 STATE = ".atlan-analytics"
+REFRESH_PAGE = ('Made by the BI Migration plugin. To refresh or change it, use its skill "migrate" (bi-migration:migrate) in this project. '
+                'An edit by hand is lost at the next refresh.')
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
 RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "refreshed", "other_day", "compared_rows")
@@ -122,6 +124,11 @@ def save(path, value):
     put_text(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 
+def save_dashboard(path, known):
+    save(path / "dashboard.json", {"about": REFRESH_PAGE.replace("change it", "change this dashboard"),
+                                  **{field: value for field, value in known.items() if field != "about"}})
+
+
 def as_word(value):
     if value is None or value == "":
         return "empty"
@@ -198,6 +205,10 @@ def not_confirmed(number):
     return bool(number.get("agrees")) and any(number.get("compared", {}).get(place) for place in number.get("unsure", []))
 
 
+def rule_not_confirmed(number):
+    return number.get("queries") == "written" and not number.get("confirmed")
+
+
 def from_other_days(number):
     """It is equal to what the dashboard showed for another day than the data that it was compared with."""
     return bool(number.get("agrees")) and any(number.get("compared", {}).get(place) for place in number.get("other_day", []))
@@ -236,7 +247,7 @@ class Dashboard:
     def save(self):
         if CURRENT_STEP.get():
             self.known["step"] = CURRENT_STEP.get()
-        save(self.path / "dashboard.json", self.known)
+        save_dashboard(self.path, self.known)
 
     def one(self, name):
         if name in self.numbers:
@@ -408,7 +419,7 @@ def carry_over(known, before):
     def key(number):
         return number["name"], json.dumps(number["filters"], sort_keys=True)
 
-    known.update({field: before[field] for field in ("ran_on", "ran_day", "one_row_each", "rebuilt", "on_the_page", "claude", "asks_about_filters", "read_back") if field in before})
+    known.update({field: before[field] for field in ("ran_on", "ran_day", "one_row_each", "rebuilt", "on_the_page", "claude", "asks_about_filters", "read_back", "offered", "trident_mentioned") if field in before})
     old, pairs = {key(each): each for each in before["numbers"]}, {}
     since = {"new": [], "changed": [], "translated_anew": [], "charts": [], "gone": []}
     for number in known["numbers"]:
@@ -424,18 +435,24 @@ def carry_over(known, before):
             since["changed"].append({"number": label(number), "before": was.get("formula"), "now": number.get("formula")})
         elif was.get("meaning"):
             number["meaning"] = was["meaning"]
+    same_origin = known.get("queries") == before.get("queries")
     same = {name for name, (was, number) in pairs.items()
-            if (was.get("formula"), was["instead_of"] if was.get("written") else was.get("sql")) == (number.get("formula"), number.get("sql"))}
-    tiles, still = {}, {}
+            if (was.get("formula"), was["instead_of"] if was.get("written") else was.get("sql")) == (number.get("formula"), number.get("sql"))
+            and (same_origin or was.get("sql") == number.get("sql"))}
+    tiles, still, changed_charts = {}, {}, set()
     for tile in before["tiles"]:
         there = tile["page"], tile["title"], tuple(tile["by"]), frozenset(pairs[each][1]["id"] if each in pairs else None for each in tile["numbers"])
         tiles.setdefault(there, []).append(tile)
     for tile in known["tiles"]:
         found = tiles.get((tile["page"], tile["title"], tuple(tile["by"]), frozenset(tile["numbers"])), [])
         was = found.pop(0) if found else {}
-        if not was or was.get("sql") != tile.get("sql"):
+        other_sql = any(was.get("written", {}).get(name) != tile["written"][pairs[name][1]["id"]]
+                        for name in was.get("numbers", []) if name in pairs and pairs[name][1]["id"] in tile.get("written", {}))
+        if not was or was.get("sql") != tile.get("sql") or other_sql:
             if tile["by"] and set(tile["numbers"]) <= {number["id"] for _, number in pairs.values()}:
                 since["charts"].append(f"{tile['page']}: {tile['title']} by {', '.join(tile['by'])}")
+            if tile["by"]:
+                changed_charts.update(tile["numbers"])
             continue
         still[was["id"]] = tile["id"]
         for field in ("checked", "written"):
@@ -448,6 +465,10 @@ def carry_over(known, before):
         for field in ("why", "by", "tile", "column", "in_another_way") if was.get("written") else ():
             number.pop(field, None)
         number.update({field: was[field] for field in ("sql", "by", "written", "instead_of", *RESULTS) if field in was and (was.get("written") or field in RESULTS)})
+        if same_origin and "queries" in was:
+            number["queries"] = was["queries"]
+            if was.get("confirmed") and number["id"] not in changed_charts:
+                number["confirmed"] = True
         if was.get("written") and was.get("tile"):
             number["tile"] = still[was["tile"]]
         for field in ("compared", "apart", "seen_in_charts", "proved", "refreshed", "compared_rows"):
