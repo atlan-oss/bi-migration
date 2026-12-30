@@ -7,6 +7,10 @@ metric becomes a saved query, linked to it. `MIGRATE` makes all of this from the
 Not signed in yet: [Connect to Atlan Trident](connect.md) first. Ask nothing before step 2, not even for the workspace. `TRIDENT` below is
 `python3 "<this skill's folder>/scripts/trident.py"`. For `objective` and `rationale`, write only "Save a dashboard's metrics".
 
+**The tools named `registry__...` here often aren't in your own list of tools,** and are there all the same: Trident's connection runs them by name. Give the name and its `arguments` to `mcp__call_read_tool` for one that reads
+(`registry__list_artifacts`, `registry__get_artifact`), and to `mcp__call_write_tool` for one that writes (`registry__request_file_upload`, `registry__create_artifacts`, `registry__relate_artifacts`). So never say that
+one is missing before you called it that way.
+
 1. **Look first, and send nothing.** Take the workspace they named, or `personal_workspace_id` from `registry__list_workspaces`.
    - What is there already? `registry__list_artifacts` with `kind` `metric`, the `workspace_id`, `limit` 500 and `select` `["items[].name", "items[].id"]`.
    - `MIGRATE metrics <workspace id>` makes the file in the project and says what the save would do: `new`, `changes` with what changes in each, `queries` that go along, `queries_that_change` and in what,
