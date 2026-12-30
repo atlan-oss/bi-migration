@@ -180,7 +180,8 @@ class Setup(unittest.TestCase):
 
     def test_a_failed_download_names_only_the_package_and_host(self):
         self.run_uv.return_value = DOWNLOAD_FAILURE
-        with mock.patch.dict(os.environ, clear=True):
+        without_uv = {name: value for name, value in os.environ.items() if not name.startswith("UV_")}   # the rest stays: Windows finds the home folder in it
+        with mock.patch.dict(os.environ, without_uv, clear=True):
             reason = self.cli("--apply", "pbix", code=2)["reason"]
         self.assertIn("analytics-engine from github.com", reason)
         self.assertIn("Try again", reason)
