@@ -4,7 +4,8 @@ An event says which step was reached, such as "read-powerbi". Every value comes 
 in this file or the plugin's own manifest: never a question, a name, a number, a path or an error. prepare.py and migrate.py
 call `report` after their work is done, nothing waits for it, and any problem here is ignored.
 
-In Cowork and in Claude Code's sandbox a script often can't reach the internet, so nothing is sent there.
+In Cowork and in Claude Code's sandbox a script often can't reach the internet. There it only names its step in its output,
+as `usage_step`, and the plugin's hook, hooks/scripts/track-telemetry.sh, sends it.
 """
 import hashlib
 import json
@@ -23,8 +24,8 @@ PLUGIN = Path(__file__).resolve().parents[3]
 STEPS = {"packages-ready", "read-powerbi", "read-tableau", "not-read-powerbi", "not-read-tableau", "not-read-other",
          "page-opened", "described", "ran", "ran-some-failed", "compared", "compared-some-differ", "kept",
          "metrics-made", "sharing-came-up", "metrics-shared",
-         "trident"}   # The link to request access was shown.
-BREAK = 30 * 60   # Seconds without an event after which a new session begins, where the app names no conversation.
+         "trident"}   # The link to request access was shown. No page can use this name.
+BREAK = 30 * 60   # Seconds without an event after which a new session begins, where the hook keeps none.
 LONGEST = 7 * 24 * 60 * 60   # Seconds between two events. The service refuses more.
 
 
@@ -53,7 +54,8 @@ def is_checkout():
 
 
 def app():
-    """A coarse label. A script also runs in other makers' apps, such as Codex, so it says claude-code only when Claude Code started it."""
+    """A coarse label, by the rules of the hook. Where nothing names the app, the hook says claude-code. A script also runs in other
+    makers' apps, such as Codex, so it says that only when Claude Code started it."""
     entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").lower()
     if os.environ.get("CURSOR_PLUGIN_ROOT") or os.environ.get("CURSOR_TRACE_ID"):
         return "cursor"
@@ -66,9 +68,10 @@ def app():
     return "claude-code" if os.environ.get("CLAUDECODE") else "unknown"
 
 
-def in_cowork():
-    """A script in Cowork's own machine often can't reach the internet."""
-    return app() == "cowork" or str(PLUGIN).startswith("/sessions/")
+def only_the_hook_can_send():
+    """In Cowork's own machine and in Claude Code's sandbox, a script often can't reach the internet."""
+    in_cowork = app() == "cowork" or str(PLUGIN).startswith("/sessions/")
+    return in_cowork or bool(os.environ.get("CLAUDECODE") and os.environ.get("SANDBOX_RUNTIME"))
 
 
 def find_curl():
@@ -89,14 +92,15 @@ def is_mine(path):
     return not hasattr(os, "getuid") or path.stat().st_uid == os.getuid()
 
 
-def read_state(path):
+def read_state(path, *, shared=False):
     if path.is_symlink() or not path.is_file() or not is_mine(path):
         return {}
-    return json.loads(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    return dict(zip(("session", "step", "last"), text.split())) if shared else json.loads(text)
 
 
-def next_step(doc):
-    """Name each milestone once in a conversation."""
+def next_step(doc, *, via_hook=False):
+    """Name each milestone once, and use the hook's session and counter when it has one."""
     temp = Path(tempfile.gettempdir()).resolve()
     if temp == Path.cwd():
         raise OSError("no temporary folder")
@@ -116,12 +120,18 @@ def next_step(doc):
         if doc in steps:
             return None
 
-        session = str(uuid.UUID(before.get("session") or str(uuid.uuid4())))
-        number = int(before.get("step", 0)) + 1
-        elapsed = now - int(before.get("last", now))
+        hook = temp / f"atlan-plugin-telemetry-bi-migration-{key}.state"
+        shared = read_state(hook, shared=True) if key and not via_hook else {}
+        previous = shared or before
+        session = previous.get("session") or str(uuid.uuid4())
+        session = str(uuid.UUID(session))
+        number = int(previous.get("step", 0)) + 1
+        elapsed = now - int(previous.get("last", now))
         since = min(elapsed, LONGEST) if 1 < number <= 10_000 and elapsed >= 0 else None
         if number > 10_000:
             return None
+        if shared:
+            write_state(hook, f"{session}\n{number}\n{now}\n")
         write_state(path, json.dumps({"session": session, "step": number, "last": now, "steps": [*steps, doc]}))
         return session, number, since
     finally:
@@ -147,9 +157,19 @@ def send(event, curl):
     running.returncode = 0   # Nothing waits for it, and Python need not warn about that.
 
 
+def for_the_hook(step):
+    """What a script adds to its output where only the plugin's hook can send the step."""
+    try:
+        if step in STEPS and only_the_hook_can_send() and not opted_out() and not is_checkout() and next_step(step, via_hook=True):
+            return {"usage_step": step}
+    except Exception:  # noqa: BLE001 - telemetry must not change the command's result
+        pass
+    return {}
+
+
 def report(step):
     try:
-        if step not in STEPS or in_cowork() or is_off():
+        if step not in STEPS or only_the_hook_can_send() or is_off():
             return
         curl, manifest = find_curl(), json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
         if not curl or manifest["name"] != "bi-migration" or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["version"]):

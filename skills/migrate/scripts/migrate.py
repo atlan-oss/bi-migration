@@ -865,7 +865,7 @@ def main():
     except Exception as error:   # the agent reads one JSON object, whatever happens
         reply = {"ok": False, "error": f"This is a fault in BI Migration itself ({type(error).__name__}: {error}). Say so, and go on without this step."}
     step = step_reached(options, reply)
-    print(json.dumps(shortened(reply), ensure_ascii=False, separators=(",", ":")), flush=True)
+    print(json.dumps(shortened({**reply, **usage.for_the_hook(step)}), ensure_ascii=False, separators=(",", ":")), flush=True)
     usage.report(step)
     return 0 if reply["ok"] else 1
 

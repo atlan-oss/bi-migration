@@ -29,4 +29,4 @@ STALE_APPROVED = "The plugin was updated. Each tool you approved gets its new ve
 
 def report_ready(result, ready):
     step = "packages-ready" if ready else None
-    return result, lambda: usage.report(step)
+    return {**result, **usage.for_the_hook(step)}, lambda: usage.report(step)

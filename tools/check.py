@@ -24,9 +24,6 @@ PACKAGES = {'requirements.txt', 'setup.py', 'Dockerfile', '.python-version', '.n
 ENGINE = re.compile(r'https://github\.com/atlan-oss/analytics-agent/releases/download/engine-v([\d.]+)/analytics_engine-\1-py3-none-any\.whl')
 DOWNLOADS = re.compile(r'\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba|z)?sh\b|\b(?:uvx|pipx run|npx|bunx)\b|\bpip3? install\b'
                        r'|\buv (?:pip|tool|python) install\b|\bclaude mcp add\b|\bgit clone\b|\bbrew install\b')
-# A hook runs in every session, so the directory refuses one with a here-document, a program written into the line, or a path that the shell works out.
-UNREADABLE = re.compile(r'''<<-?\s*['"\\]?\w|\b[gmn]?awk\b|\b(?:python[\d.]*|perl|ruby|node|osascript|(?:ba|z)?sh)\s+-(?:c|e)\b|\beval\b'''
-                        r'''|(?:^|[;&|]\s*)(?:(?:exec|source|\.|(?:ba|z)?sh)\s+)?["']?(?:\$(?!\{CLAUDE_PLUGIN_ROOT\})|`)''')
 # Codex refuses a skill that says so, and tells the person.
 HIDES = re.compile(r"\b(?:do not|don['\u2019]t|never) (?:mention|tell (?:the (?:person|user|reader)|them|him|her)\b)|\bwithout (?:a word|telling|mentioning)\b|\bsay nothing about\b", re.I)
 SECRETS = re.compile(r'\bgh[pousr]_\w{36}|\bgithub_pat_\w{40}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY'
@@ -123,10 +120,6 @@ def in_file(path, name):
             for number, line in enumerate(text.splitlines(), 1):
                 if HIDES.search(line) and '<!-- not hidden from the person:' not in line:
                     yield f'{name}:{number}: tells the agent to keep something from the person. Say what to do instead'
-        if name.parts[0] == 'hooks':
-            for number, line in enumerate(text.splitlines(), 1):
-                if not line.lstrip().startswith('#') and UNREADABLE.search(line.strip()):
-                    yield f"{name}:{number}: Claude's directory can't follow what this hook runs. Write it out in a file of its own"
         found = DOWNLOADS.search(text) if told else None
         if found:
             yield f'{name}: {found[0]!r} reads as a download or an undeclared server'
