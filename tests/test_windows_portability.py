@@ -1,7 +1,9 @@
 """The scripts run natively on Windows, without WSL: what would break there is found in the source."""
 import ast
 from pathlib import Path
+import sys
 import unittest
+import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[1]
 UNIX_ONLY = {'fcntl', 'pty', 'termios', 'tty', 'resource', 'pwd', 'grp'}
@@ -117,6 +119,12 @@ class WindowsPortabilityTests(unittest.TestCase):
                     problems.append(f'{path.relative_to(ROOT)}:{node.lineno} uses os.{node.attr}')
                 stack.extend((child, parents + [node]) for child in ast.iter_child_nodes(node))
         self.assertEqual(problems, [])
+
+    def test_a_path_and_an_option_with_a_space_stay_whole_there(self):
+        sys.path.insert(0, str(ROOT / 'skills/migrate/scripts'))
+        import checks
+        with unittest.mock.patch.object(checks.os, 'name', 'nt'):
+            self.assertEqual(['C:\\tools\\psql.exe', '-X', '--dbname=service=Sales Reporting', 'my connection'], checks.words_of(r'C:\tools\psql.exe -X --dbname="service=Sales Reporting" "my connection"'))
 
     def test_no_reference_asks_for_wsl_or_refuses_windows(self):
         for path in shipped('*'):

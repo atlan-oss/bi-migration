@@ -110,7 +110,7 @@ class VerdictTest(Case):
     def test_a_comparison_names_the_charts_that_are_still_open(self):
         """--tile wants their id, and nothing else in the conversation says it."""
         self.good('check', '--database', self.database())
-        reply = self.good('compare', send={'n1': '260.00'})
+        reply = self.good('compare', '--filters', 'none', send={'n1': '260.00'})
         board = json.loads((self.state / 'dashboards/shop/dashboard.json').read_text(encoding='utf-8'))
         charts = [f"{tile['id']} {tile['page']}: {tile['title']}" for tile in board['tiles'] if tile['by'] and 'error' not in tile['checked'].get('n1', {'error': 1})]
         self.assertTrue(charts)
@@ -119,10 +119,10 @@ class VerdictTest(Case):
     def test_currency_conflicts_need_clarification(self):
         self.good('check', '--database', self.database())
         self.good('describe', send={'n1': {'unit': 'USD'}})
-        reply = self.good('compare', send={'n1': 'EUR 260.00'})
+        reply = self.good('compare', '--filters', 'none', send={'n1': 'EUR 260.00'})
         self.assertEqual(['N1: This is in EUR on the dashboard and in USD here. Which one is it?'], reply['could_not_compare'])
         self.assertEqual('not compared', self.states()['n1'])
-        self.good('compare', send={'n1': '$260.00'})
+        self.good('compare', '--filters', 'none', send={'n1': '$260.00'})
         self.assertEqual('right in total', self.states()['n1'])
 
     def report(self):
@@ -132,9 +132,9 @@ class VerdictTest(Case):
         total = {'id': 'n1', 'total': 1550066.18}
         chart = {'id': 't1.n1', 'total': 10, 'parts': 2, 'low': 2, 'high': 8}
         self.good('results', send=[total, chart])
-        self.good('compare', send=[total, chart])
+        self.good('compare', '--filters', 'none', send=[total, chart])
         self.good('results', send=[dict(total, total=str(total['total'])), chart])
-        self.assertEqual('right', self.states()['n1'])
+        self.assertEqual('right where compared', self.states()['n1'])
         self.good('results', send=[dict(total, total=42)])
         row = next(row for row in self.report()['numbers'] if row['id'] == 'n1')
         self.assertEqual(('', 'Matches'), (row['dashboard'], row['charts'][0]['state']))
@@ -145,7 +145,7 @@ class VerdictTest(Case):
     def test_check_again_preserves_the_same_results_and_updates_changed_ones(self):
         path = self.database()
         self.good('check', '--database', path)
-        self.good('compare', send={'N1': 260})
+        self.good('compare', '--filters', 'none', send={'N1': 260})
         self.good('check', '--fresh', '--database', path)
         self.assertEqual('right in total', self.states()['n1'])
         with contextlib.closing(sqlite3.connect(path)) as con, con:
@@ -164,7 +164,7 @@ class VerdictTest(Case):
         self.place(dashboard)
         self.good('write', 'n5', send={'sql': 'SELECT SUM(amount) AS v FROM shop.orders'})
         self.good('check', '--database', self.database())
-        self.good('compare', send={'N1': 260, 'N5': 260, 'n6': 3})
+        self.good('compare', '--filters', 'none', send={'N1': 260, 'N5': 260, 'n6': 3})
         kept = self.good('keep')
         self.assertEqual(['N1', 'N5', 'N6 (status is paid)'], kept['moved'])
         self.assertEqual(['N1', 'N5'], kept['moved_in_total_only'])
@@ -175,16 +175,16 @@ class VerdictTest(Case):
 
     def test_metrics_only_shares_a_difference_that_the_person_accepted(self):
         self.good('check', '--database', self.database())
-        self.good('compare', send={'N1': 260})
+        self.good('compare', '--filters', 'none', send={'N1': 260})
         self.good('keep')
-        self.good('compare', send={'N1': 900})
+        self.good('compare', '--filters', 'none', send={'N1': 900})
         reply = self.good('metrics', 'workspace_01team')
         self.assertNotIn('N1', reply['items'])
         self.assertIn('differs', next(item['why'] for item in reply['left_out'] if item['name'] == 'N1'))
         self.good('keep', '--also', 'N1')
-        self.good('compare', send={'N1': 900})
+        self.good('compare', '--filters', 'none', send={'N1': 900})
         self.assertIn('N1', self.good('metrics', 'workspace_01team')['items'])
-        self.good('compare', send={'N1': 901})
+        self.good('compare', '--filters', 'none', send={'N1': 901})
         self.assertNotIn('N1', self.good('metrics', 'workspace_01team')['items'])
 
     def test_choosing_another_date_keeps_other_rule_fields(self):
@@ -205,11 +205,11 @@ class VerdictTest(Case):
     def test_metrics_rechecks_consent_when_a_chart_difference_changes(self):
         self.good('check', '--database', self.database())
         chart = {'id': 't1.n1', 'total': 260, 'parts': 2, 'low': 130, 'high': 130}
-        self.good('compare', send=[chart])
+        self.good('compare', '--filters', 'none', send=[chart])
         self.good('keep', '--also', 'N1')
-        self.good('compare', send=[chart])
+        self.good('compare', '--filters', 'none', send=[chart])
         self.assertIn('N1', self.good('metrics', 'workspace_01team')['items'])
-        self.good('compare', send=[dict(chart, high=140)])
+        self.good('compare', '--filters', 'none', send=[dict(chart, high=140)])
         self.assertNotIn('N1', self.good('metrics', 'workspace_01team')['items'])
 
     def test_keep_lists_a_gone_rule_until_the_person_drops_it(self):
@@ -229,7 +229,7 @@ class VerdictTest(Case):
 
     def test_reading_from_another_place_says_what_it_kept(self):
         self.good('results', send=[{'id': 'n6', 'total': 3}])
-        self.good('compare', send={'n6': 3})
+        self.good('compare', '--filters', 'none', send={'n6': 3})
         reply = self.read_copy(shop())
         self.assertEqual('nothing changed', reply['since_last_time'])
         self.assertEqual('/shop.pbip', reply['previous_source'])
@@ -249,15 +249,15 @@ class VerdictTest(Case):
         """One that only a chart shows has no total there, so its chart is all there is to compare. One on a card too still has its card."""
         self.good('check', '--database', self.database())
         export = 'Region,N1\nNorth,150\nSouth,110\n'
-        self.good('compare', '--tile', 't1', send=export)
+        self.good('compare', '--filters', 'none', '--tile', 't1', '--database', self.folder / 'data.sqlite', send=export)
         self.assertEqual('right', self.states()['n1'])
         path = self.state / 'dashboards/shop/dashboard.json'
         known = json.loads(path.read_text(encoding='utf-8'))
         known['tiles'].append({**known['tiles'][0], 'id': 't9', 'title': 'All money', 'by': [], 'by_tables': [], 'part': None, 'checked': {}})
         path.write_text(json.dumps(known), encoding='utf-8')
-        self.good('compare', '--tile', 't1', send=export)
+        self.good('compare', '--filters', 'none', '--tile', 't1', '--database', self.folder / 'data.sqlite', send=export)
         self.assertEqual('right where compared', self.states()['n1'])
-        self.good('compare', send={'n1': 260})
+        self.good('compare', '--filters', 'none', send={'n1': 260})
         self.assertEqual('right', self.states()['n1'])
 
     def test_an_interrupted_local_check_saves_the_finished_batch(self):
@@ -321,12 +321,12 @@ class VerdictTest(Case):
         dashboard['numbers'] = dashboard['numbers'][:2]
         self.place(dashboard)
         self.good('check', '--database', self.database())
-        self.good('compare', send={'N1': 260})
+        self.good('compare', '--filters', 'none', send={'N1': 260})
         self.good('keep')
         data = self.report()
         self.assertEqual('Kept', data['step'])
         self.assertNotIn('Compared', data['done'])
-        self.good('compare', send=[{'id': 'n2', 'total': 260},
+        self.good('compare', '--filters', 'none', send=[{'id': 'n2', 'total': 260},
                                    {'id': 't1.n1', 'total': 260, 'parts': 2, 'low': 110, 'high': 150},
                                    {'id': 't2.n2', 'total': 260, 'parts': 2, 'low': 130, 'high': 130}])
         self.assertIn('Compared', self.report()['done'])
@@ -357,20 +357,20 @@ class VerdictTest(Case):
     def test_comparison_never_rounds_two_whole_numbers_and_asks_about_an_unclear_comma(self):
         totals = [{'id': 'n1', 'total': 1000000001}, {'id': 'n2', 'total': 1.234}, {'id': 'n6', 'total': 1234}]
         self.good('results', send=totals)
-        self.good('compare', send={'n1': '1,000,000,000'})
-        reply = self.good('compare', send={'n2': '1,234', 'n6': '1,234'})
+        self.good('compare', '--filters', 'none', send={'n1': '1,000,000,000'})
+        reply = self.good('compare', '--filters', 'none', send={'n2': '1,234', 'n6': '1,234'})
         self.assertIn('1,234 can be 1,234 or 1.234, depending on the country. Ask which one it is', ' '.join(reply['could_not_compare']))
         result = self.states()
         self.assertEqual(('differs', 'not compared', 'right'), tuple(result[key] for key in ('n1', 'n2', 'n6')))
-        self.good('compare', send={'n2': 1.234})
+        self.good('compare', '--filters', 'none', send={'n2': 1.234})
         self.assertEqual('right in total', self.states()['n2'])
-        self.good('compare', send=[{'id': 'n1', 'total': 1000000000}])
+        self.good('compare', '--filters', 'none', send=[{'id': 'n1', 'total': 1000000000}])
         self.assertEqual('differs', self.states()['n1'])
         self.good('results', send=[{'id': 'n1', 'total': 9007199254740993},
                                    {'id': 't1.n1', 'total': 1000000001, 'parts': 2, 'low': 1, 'high': 1000000000}])
-        self.assertEqual('n1', self.good('compare', send={'n1': '9007199254740992'})['differs'][0]['id'])
-        self.good('compare', send={'n1': 9007199254740993})
-        self.good('compare', '--tile', 't1', send='Region,N1\nNorth,1\nSouth,999999999\n')
+        self.assertEqual('n1', self.good('compare', '--filters', 'none', send={'n1': '9007199254740992'})['differs'][0]['id'])
+        self.good('compare', '--filters', 'none', send={'n1': 9007199254740993})
+        self.good('compare', '--filters', 'none', '--tile', 't1', send='Region,N1\nNorth,1\nSouth,999999999\n')
         self.assertEqual('differs', self.states()['n1'])
 
     def test_instructions_fix_missing_sql_before_asking_and_treat_refresh_as_a_clue(self):

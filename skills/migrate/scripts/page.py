@@ -19,7 +19,10 @@ NOTICE = "This file holds names, formulas, SQL and totals. Review it before send
 TEMPLATE = Path(__file__).with_name("page.html")
 STATES = {**dict.fromkeys(boards.MOVED, "Matches"), "differs": "Differs", "not translated": "Didn't move",
           "fails": "Didn't move", "not compared": "Not compared", "not run": "Not compared"}
-ORDER = {name: index for index, name in enumerate(("Differs", "Didn't move", "Not compared", "Matches in total only", "Matches the parts compared", "Matches"))}
+UNSURE = {"Matches in total only": "Equal in total only, filters not confirmed", "Matches the parts compared": "Equal where compared, filters not confirmed",
+          "Matches": "Equal, filters not confirmed"}
+OTHER_DAY = "Equal, from different days"
+ORDER = {name: index for index, name in enumerate(("Differs", "Didn't move", "Not compared", *UNSURE.values(), OTHER_DAY, "Matches in total only", "Matches the parts compared", "Matches"))}
 
 
 REFUSALS = (
@@ -121,6 +124,10 @@ def number_row(board, n, rule, parsed):
     verdict = {"right in total": "Matches in total only", "right where compared": "Matches the parts compared"}.get(kind, STATES[kind])
     if kind == "right in total" and any(same for place, same in compared.items() if place != "total"):
         verdict = "Matches the parts compared"
+    if kind in boards.MOVED and not boards.moved(n):
+        verdict = UNSURE[verdict] if boards.not_confirmed(n) else OTHER_DAY
+    if kind in boards.MOVED and boards.rule_not_confirmed(n):
+        verdict = "Rule not confirmed"
     charts = []
     for tile in tiles:
         if not tile["by"]:
@@ -158,7 +165,7 @@ def number_row(board, n, rule, parsed):
     refusal = refusal_sentence(why) if kind == "not translated" else None
     return {"id": n["id"], "key": [n["name"], n["filters"], n.get("nth")], "name": boards.label(n),
             "meaning": n.get("meaning") or rule.get("meaning") or n.get("description") or "",
-            "state": STATES[kind], "verdict": verdict, "formula": n.get("formula") or "", "sql": n.get("sql", ""),
+            "state": "Not compared" if verdict in (*UNSURE.values(), OTHER_DAY, "Rule not confirmed") else STATES[kind], "verdict": verdict, "formula": n.get("formula") or "", "sql": n.get("sql", ""),
             "sql_display": sql_display(n.get("sql", "")),
             "remaining": ", ".join(c["place"] + " by " + c["by"] for c in charts if c["state"] == "Not compared"),
             "ours": formatted(n["value"], pattern) if has_total else "By " + ", ".join(by) if by else "",
@@ -185,14 +192,14 @@ def finished_steps(board, numbers, rules, counts):
             and all("sql" not in each or "rows" in each or "error" in each for each in board.lists.values())):
         done.append("Run")
     comparable = [n for n in numbers if "value" in n and boards.state(n) != "fails"]
-    if (not counts.get("not run")
+    if (not counts.get("not run") and not any(boards.not_confirmed(n) or boards.from_other_days(n) for n in comparable)
             and all(n.get("compared", {}).get(place) is not None for n in comparable for place in board.shown_at(n))):
         done.append("Compared")
     keepable = [n for n in numbers if boards.state(n) in boards.MOVED
                 or boards.state(n) == "not compared" and not n.get("written") or n.get("accepted_difference")]
     if keepable and all(n.get("kept") in rules for n in keepable):
         done.append("Kept")
-        if all(n.get("in_trident") for n in keepable):
+        if all(n.get("in_trident") for n in keepable) and board.known.get("read_back"):
             done.append("Shared")
     return done
 
@@ -274,9 +281,10 @@ def run(project, options):
         lock = boards.project_lock(project) if options.command not in ("page", "numbers", "list") else nullcontext()
         with lock:
             reply = options.action(project, options)
-            if options.command in ("keep", "shared"):
+            path = boards.current_path(project, options.dashboard) if options.command in ("keep", "shared", "compare", "dashboard", "check", "results", "readback") else None
+            if path and (options.command in ("keep", "shared") or (path / "what-moved.html").is_file()):   # what was handed on says the same as what was found out since
                 try:
-                    written = write_file(read_board(boards.current_path(project, options.dashboard)))
+                    written = write_file(read_board(path))
                     if options.command == "keep":
                         reply.update(written, next=reply.pop("next"))   # what is left to do comes last
                 except (OSError, ValueError, KeyError, TypeError, boards.Problem):

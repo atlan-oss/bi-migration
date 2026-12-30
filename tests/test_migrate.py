@@ -107,8 +107,8 @@ class CheckingTest(Case):
 
     def power_bi(self, **changes):
         """What Power BI answers: N2 goes by where an order was shipped to."""
-        rows = {'n1': (1, 260, None, None), 't1.n1': (2, 260, 110, 150), 'n2': (1, 260, None, None), 't2.n2': (2, 260, 130, 130), 'n6': (1, 3, None, None), **changes}
-        return [dict(zip(('[id]', '[parts]', '[total]', '[low]', '[high]'), (name, *row))) for name, row in rows.items()]
+        rows = {'n1': (1, 260, None, None), 't1.n1': (2, 260, 110, 150, 'South', 'North'), 'n2': (1, 260, None, None), 't2.n2': (2, 260, 130, 130), 'n6': (1, 3, None, None), **changes}
+        return [dict(zip(('[id]', '[parts]', '[total]', '[low]', '[high]', '[low_at]', '[high_at]'), (name, *row))) for name, row in rows.items()]
 
     def test_nothing_compared_is_not_called_moved(self):
         self.good('check', '--database', self.database())
@@ -119,14 +119,14 @@ class CheckingTest(Case):
         done = self.good('check', '--database', self.database())
         self.assertEqual(({'not compared': 3, 'fails': 1, 'text': 1, 'not translated': 1}, ['n3'], ['N4']),
                          (done['counts'], [each['id'] for each in done['fails']], done['texts']))
-        reply = self.good('compare', send=self.power_bi())
+        reply = self.good('compare', '--filters', 'none', send=self.power_bi())
         self.assertEqual(['n2'], [each['id'] for each in reply['differs']])
         self.assertIn('The total is the same as on the dashboard, but not by region', reply['differs'][0]['how'])
         kept = self.good('keep')
         self.assertEqual((['N1', 'N6 (status is paid)'], 5, 1), (kept['moved'], kept['numbers'], kept['texts']))
         self.assertEqual(set(kept['moved']), set(self.rules()))
         listed = Path(kept['list']).read_text(encoding='utf-8')
-        self.assertIn('2 of 5 numbers moved from Power BI: they give what the dashboard shows', listed)
+        self.assertIn('2 of 5 numbers moved from Power BI. 1 gives the same everywhere it appears. 1 matches where compared', listed)
         for name, why in (('N2', 'not by region'), ('N3', 'Its query fails'), ('N5', 'no rule for this function')):
             self.assertRegex(listed.split('## Not moved')[1], rf'\| {name} \|.*{why}')
         self.assertIn('nothing to work out from the data: N4.', listed)
@@ -148,7 +148,7 @@ class CheckingTest(Case):
 
     def test_kept_is_not_the_same_as_moved(self):
         self.good('check', '--database', self.database())
-        self.good('compare', send={'N1': '260'})
+        self.good('compare', '--filters', 'none', send={'N1': '260'})
         kept = self.good('keep')
         self.assertEqual((['N1'], ['N2', 'N6 (status is paid)']), (kept['moved'], kept['kept_but_not_compared']))
         listed = Path(kept['list']).read_text(encoding='utf-8')
@@ -180,7 +180,9 @@ class CheckingTest(Case):
 
     def test_numbers_as_people_read_them(self):
         self.good('check', '--database', self.database())
-        reply = self.good('compare', send={'n1': '€0.26K', 'N6 (status is paid)': '4'})
+        reply = self.good('compare', '--filters', 'none', send={'n1': '€0.26K', 'N6 (status is paid)': '4'})
+        self.assertIn('€0.26K is rounded too far', reply['could_not_compare'][0])
+        reply = self.good('compare', '--filters', 'none', send={'n1': '€0.2600K', 'N6 (status is paid)': '4'})
         self.assertEqual({'right in total': 1, 'differs': 1}, {name: reply['counts'].get(name) for name in ('right in total', 'differs')})
         self.assertIn('Gives 3 on the data, and 4 on the dashboard', reply['differs'][0]['how'])
         self.assertIn('There is no number', self.bad('compare', send={'Sales': '4'})['error'])
@@ -190,31 +192,31 @@ class CheckingTest(Case):
         self.good('results', send=[{'id': 'n1', 'total': '875.714285714'}])
         for seen, state in ((875.7143, 'right in total'), ('875.7143', 'right in total'), (875.7144, 'differs'), (875.71431, 'differs'), (875, 'differs')):
             with self.subTest(seen=seen):
-                self.good('compare', send=[{'id': 'n1', 'total': seen}])
+                self.good('compare', '--filters', 'none', send=[{'id': 'n1', 'total': seen}])
                 self.assertEqual(state, self.states()['n1'])
 
     def test_a_share_is_not_taken_for_rounded_money(self):
         self.good('results', send=[{'id': 'n1', 'total': '0.00034'}])
-        self.good('compare', send=[{'id': 'n1', 'total': 0.0003}])
+        self.good('compare', '--filters', 'none', send=[{'id': 'n1', 'total': 0.0003}])
         self.assertEqual('differs', self.states()['n1'])
 
     def test_sql_server_gives_six_digits(self):
         self.good('results', send=[{'id': 'n1', 'total': '1.20346e+06'}])
         for seen, state in ((1203456.4, 'right in total'), (1203556.4, 'differs')):
-            self.good('compare', send=[{'id': 'n1', 'total': seen}])
+            self.good('compare', '--filters', 'none', send=[{'id': 'n1', 'total': seen}])
             self.assertEqual(state, self.states()['n1'])
 
     def test_a_tiles_exported_data(self):
         self.good('check', '--database', self.database())
         for send in ('Region,Money\nNorth,150\nSouth,"110.0"\n', 'Region;Money\nNorth;150,0\nSouth;110,0\nGrand Total;260,0\n', 'Money\tRegion\tN1\n1\tNorth\t150\n1\tSouth\t110\n'):
-            self.assertEqual(1, self.good('compare', '--tile', 't1', send=send)['counts'].get('right'), send)
+            self.assertEqual(1, self.good('compare', '--filters', 'none', '--tile', 't1', send=send)['counts'].get('right where compared'), send)
         for encoding in ('utf-16', 'cp1252'):
             file = self.folder / 'sheet.csv'
             file.write_bytes('Région\tMoney\nNorth\t150\nSouth\t110\n'.encode(encoding))
-            self.assertEqual(1, self.good('compare', '--tile', 't1', file)['counts'].get('right'), encoding)
-        swapped = self.good('compare', '--tile', 't1', send='Region,Money\nNorth,110\nSouth,150\n')
+            self.assertEqual(1, self.good('compare', '--filters', 'none', '--tile', 't1', file)['counts'].get('right where compared'), encoding)
+        swapped = self.good('compare', '--filters', 'none', '--tile', 't1', send='Region,Money\nNorth,110\nSouth,150\n')
         self.assertEqual('Not the same by region (n1 by region): the lowest is South on the data, and North on the dashboard', swapped['differs'][0]['how'])
-        reply = self.good('compare', '--tile', 't2', send='Region\tMoney\nNorth\t130\nSouth\t130\n')
+        reply = self.good('compare', '--filters', 'none', '--tile', 't2', send='Region\tMoney\nNorth\t130\nSouth\t130\n')
         self.assertIn('the lowest is 110 on the data, and 130 on the dashboard', next(each['how'] for each in reply['differs'] if each['id'] == 'n2'))
 
     def test_your_own_sql_counts_only_when_it_gives_the_dashboards_number(self):
@@ -228,9 +230,9 @@ class CheckingTest(Case):
         self.good('check', '--database', database)
         self.assertEqual('not compared', self.states()['n5'])
         self.assertNotIn('N5', self.rules_after_keep(), 'nobody has compared it')
-        self.good('compare', send={'N5': '65'})
+        self.good('compare', '--filters', 'none', send={'N5': '65'})
         self.assertIn('N5', self.rules_after_keep())
-        self.good('compare', send={'N5': '66'})
+        self.good('compare', '--filters', 'none', send={'N5': '66'})
         self.assertEqual(['N5'], self.good('keep')['no_longer_kept'])
         self.assertNotIn('N5', self.rules())
 
@@ -245,15 +247,15 @@ class CheckingTest(Case):
         reply = self.good('write', 'n5', send={'sql': 'SELECT SUM(amount) AS v FROM shop.orders'})
         self.assertEqual(['t3 n5 by region, by region'], reply['without_its_chart'])
         self.good('check', '--database', database)
-        self.assertEqual(['n5 N5: the same in total, not compared by region'], self.good('compare', send={'N5': '260'})['right_in_total_only'])
+        self.assertEqual(['n5 N5: the same in total, not compared by region'], self.good('compare', '--filters', 'none', send={'N5': '260'})['right_in_total_only'])
         self.assertEqual(['N5'], self.good('keep')['moved_in_total_only'])
         self.assertIn('AS v', self.bad('write', 'n5', send={'chart': 'SELECT region, SUM(amount) FROM shop.orders GROUP BY 1'})['error'])
         running = 'SELECT region, SUM(SUM(amount)) OVER (ORDER BY region) AS v FROM shop.orders GROUP BY region'
         self.good('write', 'n5', send={'chart': running})
         self.good('check', '--database', database)
         self.assertIn("SUMMARIZECOLUMNS('Orders'[region], \"@v\", [N5])", self.good('dashboard')['query'])
-        self.good('compare', send=[{'id': 't3.n5', 'parts': 2, 'total': 410, 'low': 150, 'high': 260}])
-        self.assertEqual('right', self.states()['n5'])
+        self.good('compare', '--filters', 'none', send=[{'id': 't3.n5', 'parts': 2, 'total': 410, 'low': 150, 'high': 260}])
+        self.assertEqual('right where compared', self.states()['n5'], 'nobody knows which region has which value')
         self.assertIn('N5', self.rules_after_keep())
         self.assertIn('stays a rule', self.good('metrics', 'workspace_01team')['left_out'][0]['why'])
 
@@ -264,16 +266,16 @@ class CheckingTest(Case):
         dashboard['tiles'].append(tile('t3', 'n5', 'region', dashboard['numbers'][4]['sql']))
         self.place(dashboard)
         self.good('check', '--database', self.database())
-        reply = self.good('compare', send={'N5': '100%', 'N1': '260'})
+        reply = self.good('compare', '--filters', 'none', send={'N5': '100%', 'N1': '260'})
         self.assertIn('compare --tile t3', reply['could_not_compare'][0])
         self.assertEqual('not compared', self.states()['n5'])
         self.assertNotIn('value', next(each for each in self.good('numbers')['numbers'] if each['id'] == 'n5'))
-        self.good('compare', '--tile', 't3', send='Region,N5\nNorth,57.7%\nSouth,42.3%\n')
-        self.assertEqual('right', self.states()['n5'])
+        self.good('compare', '--filters', 'none', '--tile', 't3', send='Region,N5\nNorth,57.7%\nSouth,42.3%\n')
+        self.assertEqual('right where compared', self.states()['n5'])
 
     def test_what_can_not_be_compared_stops_nothing_else(self):
         self.good('check', '--database', self.database())
-        reply = self.good('compare', send={'N1': '260', 'N3': '4', 'Sales': '9'})
+        reply = self.good('compare', '--filters', 'none', send={'N1': '260', 'N3': '4', 'Sales': '9'})
         self.assertEqual((1, 2), (reply['counts']['right in total'], len(reply['could_not_compare'])))
         self.assertEqual(['n1 N1: the same in total, not compared by region'], reply['right_in_total_only'])
 
@@ -283,7 +285,7 @@ class CheckingTest(Case):
         self.place(dashboard)
         self.assertEqual(['t1'], [each['id'] for each in self.good('check', '--database', self.database())['charts_that_fail']])
         self.assertIn("own query fails", self.bad('compare', '--tile', 't1', send='Region,N1\nNorth,150\nSouth,110\n')['error'])
-        reply = self.good('compare', send=self.power_bi())
+        reply = self.good('compare', '--filters', 'none', send=self.power_bi())
         self.assertEqual('right in total', self.states()['n1'], reply)
         self.assertIn('N1 in n1 by region', reply['could_not_compare'][0])
 
@@ -312,8 +314,8 @@ class CheckingTest(Case):
         self.place(dashboard)
         self.good('write', 'n5', send={'chart': 'SELECT region, AVG(amount) AS v FROM shop.orders GROUP BY region'})
         self.good('check', '--database', self.database())
-        reply = self.good('compare', '--tile', 't1', send='Region,N1,N5\nNorth,150,75\nSouth,110,55\n')
-        self.assertEqual(2, reply['counts']['right'])
+        reply = self.good('compare', '--filters', 'none', '--tile', 't1', send='Region,N1,N5\nNorth,150,75\nSouth,110,55\n')
+        self.assertEqual(2, reply['counts']['right where compared'])
         self.assertIn('no column has its name', self.bad('compare', '--tile', 't1', send='Region,A,B\nNorth,150,75\n')['error'])
 
     def test_a_dashboard_is_read_again(self):
@@ -386,7 +388,7 @@ class CheckingTest(Case):
 
     def test_kept_although_it_differs_is_said_as_it_is(self):
         self.good('check', '--database', self.database())
-        self.good('compare', send={'N1': '900'})
+        self.good('compare', '--filters', 'none', send={'N1': '900'})
         kept = self.good('keep', '--also', 'N1')
         self.assertEqual(['N1'], kept['kept_although_it_differs'])
         self.assertIn('although it differs', Path(kept['list']).read_text(encoding='utf-8'))
@@ -397,7 +399,7 @@ class CheckingTest(Case):
         made = self.good('metrics', 'workspace_01team')
         self.good('shared', 'workspace_01team', send={'N1': 'metric_01a', 'N2': 'metric_01b', 'N6 (status is paid)': 'metric_01c'})
         self.assertFalse(Path(made['file']).exists(), 'nobody has to tidy up')
-        self.assertIn('all of them already', self.bad('metrics', 'workspace_01team')['error'])
+        self.assertEqual(([], 2), (self.good('metrics', 'workspace_01team')['items'], len(self.good('metrics', 'workspace_01team')['queries'])), 'the metrics are there, the queries behind the charts are not')
         self.assertEqual(3, len(self.good('metrics', 'workspace_01other')['items']))
 
     def test_the_page_that_stays_says_that_the_metrics_are_shared(self):
@@ -636,7 +638,7 @@ class WholeDashboardTest(WholeCase):
         self.assertEqual((4, 4, [{'page': 'Site Performance', 'tiles': 6, 'translated': 6}]), (reply['numbers'], reply['translated'], reply['pages']))
         self.good('describe', send={'Rework Cost': {'name': 'Rework', 'other_names': ['snagging cost'], 'unit': 'GBP'}})
         self.assertTrue(self.good('check', '--database', self.data)['done'])
-        compared = self.good('compare', send={'Gross Margin': '£118,681', 'Rework': '£33.8K', 'Material Waste': '7,646.50', 'Late Jobs': '2'})
+        compared = self.good('compare', '--filters', 'none', send={'Gross Margin': '£118,681', 'Rework': '£33,800', 'Material Waste': '7,646.50', 'Late Jobs': '2'})
         self.assertEqual({'right': 2, 'right in total': 2}, compared['counts'])
         self.assertEqual(4, len(self.good('keep')['moved']))
         made = self.good('metrics', 'workspace_01team')
@@ -646,7 +648,7 @@ class WholeDashboardTest(WholeCase):
                                                                                    rework['definition']['output']['unit'], rework['definition']['version']))
         self.assertTrue(rework['source_id'].startswith('bi-migration/'))
         items = {each['name']: each['definition'] for each in json.loads(Path(made['file']).read_text(encoding='utf-8'))['items']}
-        self.assertEqual([{'name': 'crew_name', 'kind': 'categorical', 'datatype': 'string', 'sql': 't.crew_name'}], items['rework'].get('dimensions'))
+        self.assertEqual({'crew_name': 'string', 'crew_type': 'string', 'project_id': 'string', 'work_date': 'timestamp'}, {each['name']: each['datatype'] for each in items['rework']['dimensions']}, 'not the row itself, and not the task type that the number fixes')
         self.assertEqual(('GBP', None), (items['gross-margin']['output'].get('unit'), items['late-jobs']['output'].get('unit')), 'what the format says')
         self.assertEqual('t.work_date', rework['definition']['source']['timeframe_column'])
         self.good('shared', 'workspace_01team', send={'Rework': 'metric_01abc', 'Late Jobs': 'metric_01abd'})
@@ -679,7 +681,7 @@ class WholeDashboardTest(WholeCase):
         self.assertIn(rule['column'], '\n'.join(rule['sql']))
         self.assertRegex('\n'.join(rule['sql']), r'(?i)over|<=')
         left = self.good('metrics', 'workspace_01team')
-        self.assertEqual(({'Revenue', 'Paid', 'To date'}, {'Running', 'Rank'}), (set(left['items']), {each['name'] for each in left['left_out']}))
+        self.assertEqual(({'Revenue', 'To date'}, {'Running', 'Rank'}, [{'into': 'Revenue', 'names': ['Paid']}]), (set(left['items']), {each['name'] for each in left['left_out']}, left['folded']))
         chart, = self.rules()['To date']['broken_down']
         self.assertEqual((['month'], True), (chart['by'], 'month' in '\n'.join(chart['sql']).lower()))
         self.assertNotIn('broken_down', self.rules()['Paid'], 'anyone can break that one down')
@@ -813,7 +815,7 @@ class OtherDashboardsTest(WholeCase):
         (self.folder / 'notes.txt').write_text('x', encoding='utf-8')
         for where, word in ((self.folder / 'notes.txt', "can't be read"), (self.folder / 'none.pbix', 'no file'), (self.project, 'no Power BI or Tableau file'),
                             ('https://app.powerbi.com/groups/me/reports/0a1b2c3d-0000-4000-8000-000000000001', 'My workspace'),
-                            ('https://app.powerbi.com/groups/0a1b2c3d-0000-4000-8000-000000000001', 'Open one report'), ('https://example.com/report', 'not the address'),
+                            ('https://app.powerbi.com/groups/0a1b2c3d-0000-4000-8000-000000000001/dashboards/0a1b2c3d-0000-4000-8000-000000000002', 'Open one report'), ('https://example.com/report', 'not the address'),
                             ('https://public.tableau.com/app/profile/someone/viz/Sales/Overview', 'Tableau Public'), ('https://public.tableau.com/views/Sales/Overview', 'Tableau Public')):
             self.assertIn(word, self.bad('read', where)['error'], where)
         self.assertIn('Read one at a time', self.bad('read', self.two_reports())['error'])

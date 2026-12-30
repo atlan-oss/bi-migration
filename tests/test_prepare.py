@@ -27,6 +27,9 @@ FIND_PYTHON = runtime.installed_python
 INFO = {"python": "3.12.1", "platform": "linux", "machine": "x86_64"}
 OK = subprocess.CompletedProcess([], 0, json.dumps(INFO), "")
 MISS = subprocess.CompletedProcess([], 1, "", "Network connectivity is disabled: private detail")
+DOWNLOAD_FAILURE = subprocess.CompletedProcess([], 1, "", "× Failed to download `analytics-engine==1.2.3`\n"
+    "  ├─▶ Failed to fetch: `https://synthetic-user:synthetic-password@github.com/example/wheel?private=query-value`\n"
+    "  ╰─▶ Read timed out")
 
 
 class Setup(unittest.TestCase):
@@ -52,7 +55,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(setup.features(["core", "pbix", "pbix"]), ["pbix"])
         self.assertEqual(set(runtime_check.IMPORTS), runtime.EXTRAS | {"core"})
         for args in ([], ["--app", "core"], ["--apply"], ["--apply", "--with"],
-                     ["--apply", "powerbi"], ["--plan", "duckdb"], ["--plan", "core", "--apply", "pbix"],
+                     ["--apply", "powerbi"], ["--plan", "snowflake"], ["--plan", "core", "--apply", "pbix"],
                      ["--status", "--apply", "core"]):
             with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 setup.main(args)
@@ -118,7 +121,7 @@ class Setup(unittest.TestCase):
         core = self.cli("--plan", "core")["packages"]
         self.assertEqual((len(core), len(result["packages"])), (9, 21))
         self.assertLess(set(core), set(result["packages"]))
-        self.assertNotIn("duckdb", json.dumps(result), "only the tests need it")
+        self.assertNotIn("duckdb", json.dumps(result), "only a DuckDB file needs it")
         self.run_uv.assert_not_called()
         self.assertFalse(self.path.exists())
 
@@ -165,6 +168,25 @@ class Setup(unittest.TestCase):
             "approved": {"features": ["pbix"], "sources": ["GitHub", "PyPI"]}, **INFO})
         with self.assertRaises(ValueError):
             runtime.command(SCRIPT, ["--apply", "pbix"])
+
+    def test_downloads_allow_slow_reads_and_respect_the_persons_timeout(self):
+        for env, expected in (({}, "300"), ({"UV_HTTP_TIMEOUT": "420"}, "420")):
+            with self.subTest(env=env), mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.path.parents[2]), **env}, clear=True):
+                self.run_uv.reset_mock()
+                self.cli("--apply", "pbix")
+                online = self.run_uv.call_args_list[0].kwargs
+                self.assertEqual(expected, online["env"]["UV_HTTP_TIMEOUT"])
+                self.assertIsNone(online.get("timeout"))
+
+    def test_a_failed_download_names_only_the_package_and_host(self):
+        self.run_uv.return_value = DOWNLOAD_FAILURE
+        without_uv = {name: value for name, value in os.environ.items() if not name.startswith("UV_")}   # the rest stays: Windows finds the home folder in it
+        with mock.patch.dict(os.environ, without_uv, clear=True):
+            reason = self.cli("--apply", "pbix", code=2)["reason"]
+        self.assertIn("analytics-engine from github.com", reason)
+        self.assertIn("Try again", reason)
+        self.assertIn("check that github.com can be reached", reason)
+        self.assertNotRegex(reason, r"https?://|synthetic-|query-value|/example/wheel")
 
     def test_a_yes_to_core_never_downloads_or_forgets_the_rest(self):
         self.cli("--apply", "pbix")
@@ -281,7 +303,7 @@ class Update(unittest.TestCase):
         self.enterContext(mock.patch.object(runtime.shutil, "which", return_value="/existing/uv"))
         self.enterContext(mock.patch.object(runtime, "installed_python", return_value=sys.executable))
         self.pins = self.enterContext(mock.patch.object(runtime, "fingerprint", return_value="first"))
-        self.enterContext(mock.patch.object(subprocess, "run", side_effect=self.uv))
+        self.run_uv = self.enterContext(mock.patch.object(subprocess, "run", side_effect=self.uv))
         self.enterContext(mock.patch.object(runtime, "_refresh_tried", set()))
         self.path, self.cached, self.calls, self.online = runtime.summary_path(), set(), [], OK
         self.keeps = True
@@ -366,10 +388,15 @@ class Update(unittest.TestCase):
         self.setup("--apply", "pbix")
         before = self.path.read_bytes()
         self.update()
-        self.online = MISS
-        for _ in range(2):
+        self.online = DOWNLOAD_FAILURE
+        self.run_uv.reset_mock()
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.path.parents[2])}, clear=True):
+            self.assertIn("analytics-engine from github.com", self.launch("pbix")[0])
             self.assertIn("Prepare them", self.launch("pbix")[0])
         self.assertEqual(len(self.downloads()), 1)
+        [online] = [call.kwargs for call in self.run_uv.call_args_list if "--offline" not in call.args[0]]
+        self.assertEqual("300", online["env"]["UV_HTTP_TIMEOUT"])
+        self.assertIsNone(online.get("timeout"))
         self.assertEqual(self.path.read_bytes(), before)
         self.online = OK
         with mock.patch.object(runtime, "_refresh_tried", set()):   # The next command is a new process.

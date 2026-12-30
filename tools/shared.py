@@ -15,10 +15,13 @@ MISSING_ENGINE = 3
 RULES = ('metric.py', 'trident.py')
 RUNTIME = ('locked_runtime.py', 'runtime_check.py')
 # A file that is newer in both plugins than in the engine, which only hands it out: the engine's file, and the one that belongs in its place.
-# trident.py no longer stores the key for an upload, and locked_runtime.py says when an app's sandbox is what stops the tools. The next engine
+# trident.py no longer stores the key for an upload and gives the link of a saved metric, and locked_runtime.py describes sandbox and download failures. The next engine
 # takes them over, and then these lines can go.
-NEWER = {'154406d9f479e047a21e9838b44e0f9a1244865e93ea2bafc1794bf553533465': 'c7f92713575a5ea9d1a01155aed0b2ac07e20b9dc639347ca7cfd8f97f4e0a31',
-         '9985dbf1718ee4a22e27b46ddf9df955128e284bb73dd10f093901571a0d393f': '51fb80373510b4810aec806219d5ee9aba6ccf6fefb9b6e5af0fafb065ab6241'}
+NEWER = {'154406d9f479e047a21e9838b44e0f9a1244865e93ea2bafc1794bf553533465': 'e434bbfba6b759f7e9b5ec50f75baf1635c2952431695171e91df2766881c081',
+         '9985dbf1718ee4a22e27b46ddf9df955128e284bb73dd10f093901571a0d393f': '080af25843e77afab81115c1cf86a52361092ffcde7bc7dd143d04476c48ad44'}
+
+# Both plugins ship this one too, and the engine doesn't have it yet.
+ADDED = {'claude_dashboard.py': '7709798a744032f96a4cc859bc811826674a8ee17e30400ec03dfbeb49ef9123'}
 
 
 def copies(root, scripts=None):
@@ -91,6 +94,11 @@ def compare(root, *, update=False, scripts=None):
                     problems.append(f'{path.as_posix()}: differs from the engine. Run python3 tools/shared.py update.')
         except OSError as error:
             problems.append(str(error))
+    drawn = copies(root, scripts).get('drawn.py')
+    for name, expected in ADDED.items() if drawn else ():
+        target = root / drawn.with_name(name)
+        if target.is_symlink() or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+            problems.append(f'{drawn.with_name(name).as_posix()}: not the file that both plugins share. Copy it from Analytics Agent or BI Migration.')
     return int(bool(problems)), problems
 
 

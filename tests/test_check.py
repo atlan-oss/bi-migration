@@ -103,6 +103,16 @@ class EveryPullRequest(Copy):
             self.write(page, f'# Page\n\n{text}\n')
             self.assertNotIn('keep something from', '\n'.join(check.errors()))
 
+    def test_a_hook_that_the_directory_refuses(self):
+        """1.1.0 was refused for a here-document. A hook runs in every session, so the directory has to be able to read all of it."""
+        script = self.root / 'hooks/scripts/track-telemetry.sh'
+        self.assertNotIn('hooks: ', '\n'.join(check.errors()))
+        before = script.read_text(encoding='utf-8')
+        for line, kind in (('cat <<EOF\nhello\nEOF', 'here-document'), ("python3 -c 'print(1)'", 'an inline program'), ('eval "$name"', 'eval'), ('"$root/run"', 'only known when the line runs')):
+            with self.subTest(line):
+                self.write('hooks/scripts/track-telemetry.sh', f'{before}\n{line}\n')
+                self.finds(kind)
+
     def test_links(self):
         self.write('docs.md', '[gone](nowhere.md) [out](../x) [fine](README.md#a) [web](https://example.com) `[code](x.md)`')
         found = [line for line in check.errors() if line.startswith('docs.md')]
@@ -228,7 +238,7 @@ class TheLinkToRequestAccess(unittest.TestCase):
      says what it counts.
    - In any other app: https://atlan.com/trident
 """)
-        self.assertEqual(hashlib.sha256(shared.encode('utf-8')).hexdigest(), 'ebde4b721f7ab3fb9f910cf388998084a745542c1dfee6c0a3513b0cfdbc3d47')
+        self.assertEqual(hashlib.sha256(shared.encode('utf-8')).hexdigest(), '3837caaf283c7b899e62c3531d1f6035449a87390361c50d9003272ba7d1fa63')
 
 
 class BeforeARelease(Copy):

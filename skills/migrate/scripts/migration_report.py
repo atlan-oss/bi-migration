@@ -1,11 +1,14 @@
 """Summaries of what a dashboard contains and how its numbers were checked."""
 import metric
 import shown
-from board import MOVED, label, state
+from datetime import date
+
+from board import MOVED, label, from_other_days, moved as has_moved, not_confirmed, rule_not_confirmed, state
 
 CHART_COMPARISON = ("For each chart we compare how many parts it has, their total, the lowest and highest and where they are. "
                     "For dates and numbers a check of their order finds most values that stand in the wrong place. "
                     "With an exported chart, every value can be compared.")
+UNCONFIRMED_RULE = "The number fits, but it was worked out from a picture and nobody has confirmed the rule. A number can fit by chance."
 
 
 def refusal_sentence(why):
@@ -39,6 +42,8 @@ def shows_a_value(number):
 
 
 def how_it_differs(board, number):
+    if number.get("text"):   # it can be a customer's name, and stays out of the conversation
+        return "It gives another text than the dashboard"
     if number["compared"].get("total") is False and not number.get("by"):
         return "Gives {} on the data, and {} on the dashboard".format(*shown.side_by_side(number.get("value"), number.get("seen"), number.get("format")))
     tile = next(board.tiles[key] for key, same in number["compared"].items() if same is False and key in board.tiles)
@@ -64,7 +69,43 @@ def how_it_was_checked(board, number):
         checked.append("total wasn't compared")
     if number.get("open_charts"):
         checked.append(f"not compared by {', '.join(board.tiles[number['open_charts'][0]]['by'])}")
+    if from_other_days(number):
+        checked.append("the dashboard's number is from another day")
+    if not_confirmed(number):
+        checked.append("filters on the dashboard were not confirmed")
     return ", ".join(checked)
+
+
+def in_a_sentence(board, number):
+    """For whoever reads only the rule, such as another AI tool."""
+    tool = board.tool if board.tool != "a dashboard" else "the dashboard"
+    if state(number) == "differs":
+        return f"Differs from {tool}. {how_it_differs(board, number).rstrip('.')}."
+    if not number.get("agrees"):
+        return f"Never compared with {tool}."
+    if rule_not_confirmed(number):
+        return UNCONFIRMED_RULE
+    if not_confirmed(number):
+        return f"Equal to {tool}, but nobody said whether a filter was on there, so it isn't confirmed."
+    if from_other_days(number):
+        theirs = sorted(date.fromisoformat(number["refreshed"][place]) for place in number["other_day"])[0]
+        return f"Equal to {tool}, but its number is from {theirs.day} {theirs:%B %Y} and this one is from another day, so it isn't confirmed."
+    days = sorted(number.get("proved", {}).values())
+    day = date.fromisoformat(days[-1]) if days else None
+    seen = sorted({date.fromisoformat(each) for each in number.get("refreshed", {}).values()})
+    when = "Nobody said when the dashboard was refreshed last." if without_a_day(number) or not seen else f"The dashboard was refreshed last on {seen[0].day} {seen[0]:%B %Y}."
+    return f"Compared with {tool}{f' on {day.day} {day:%B %Y}' if day else ''}: {how_it_was_checked(board, number)}. {when}"
+
+
+def without_a_day(number):
+    """It gave what the dashboard showed, and nobody said from when that was."""
+    return any(same and place not in number.get("refreshed", {}) for place, same in number.get("compared", {}).items())
+
+
+def before_switching_off(board):
+    if board.lists or any(not has_moved(each) or without_a_day(each) or each.get("open_charts") or each.get("open_total") or each.get("in_part") or rule_not_confirmed(each)
+                          for each in board.numbers.values() if not each.get("text")):
+        return f"Before {board.tool} is switched off, compare the numbers that matter most: a screenshot is enough."
 
 
 def comparison_scope(counts):
@@ -89,11 +130,11 @@ def what_moved(board, gone=()):
                 *("| " + " | ".join(cell(fill(each)) for _, fill in columns) + " |" for each in numbers), ""]
     numbers = [each for each in board.numbers.values() if not each.get("text")]
     texts = [label(each) for each in board.numbers.values() if each.get("text")]
-    moved, waiting, anyway, rest = [], [], [], []
+    moved, unsure, other, waiting, anyway, rest = [], [], [], [], [], []
     for each in numbers:
         kind = state(each)
-        if each.get("kept") and kind in MOVED:
-            moved.append(each)
+        if each.get("kept") and kind in MOVED and not rule_not_confirmed(each):
+            (moved if has_moved(each) else unsure if not_confirmed(each) else other).append(each)
         elif each.get("kept") and kind in ("not compared", "not run"):
             waiting.append(each)
         elif each.get("kept") and kind == "differs" and each.get("accepted_difference"):
@@ -106,7 +147,8 @@ def what_moved(board, gone=()):
     why = {"differs": lambda each: how_it_differs(board, each), "fails": lambda each: "Its query fails: " + each["error"][:200],
            "not run": lambda each: "Has not run on the data", "not translated": lambda each: refusal_sentence(each["why"]) or each["why"][:200],
            "not compared": lambda each: "Its SQL is written by hand, and not compared with the dashboard yet",
-           **{kind: lambda each: "Another rule here has this name" for kind in MOVED}}
+           **{kind: lambda each: in_a_sentence(board, each) if each.get("queries") == "written" and (rule_not_confirmed(each) or not has_moved(each))
+              else "Another rule here has this name" for kind in MOVED}}
     scope = comparison_scope({kind: sum(state(each) == kind for each in moved) for kind in MOVED})
     lines = [f"# {board.known['dashboard']}: what moved", "",
              f"{len(moved)} of {len(numbers)} numbers moved from {board.tool}" +
@@ -115,6 +157,12 @@ def what_moved(board, gone=()):
         lines += [CHART_COMPARISON, ""]
     if moved:
         lines += ["## Moved", *table(moved, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
+    if unsure:
+        lines += ["## Equal, but filters are not confirmed", "", f"With another filter on in {board.tool}, an equal number can be chance. They count as moved once someone says that none was on.",
+                  *table(unsure, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
+    if other:
+        lines += ["## Equal, but from different days", "", f"The number in {board.tool} is from another day than the data here. They count as moved once both are from the same day.",
+                  *table(other, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
     if waiting:
         lines += ["## Kept, but not compared with the dashboard yet", *table(waiting, [name, meaning, where, data])]
     if anyway:

@@ -18,12 +18,23 @@ stops without blaming any number: they sign in again, and you run the same comma
 | PostgreSQL, Redshift | `psql -X --csv -v ON_ERROR_STOP=1 "<connection name>"` |
 | Databricks | `databricks api post /api/2.0/sql/statements -p <profile> --json @{request:<warehouse id>}` |
 
+**Snowflake, and they didn't name a connection:** `MIGRATE connection` looks for the one that reaches the account the dashboard's tables are in, and returns the
+command under `with`. Say what it does and wait for a yes, because it reads the list of their Snowflake connections: "May I look which of your Snowflake connections
+reaches this dashboard's tables? I only see their names, accounts, roles and warehouses." With `choose_from`, ask which one, and say its `note`: another role can see other rows. When they name a role or a
+warehouse, add `--role` or `--warehouse`. Never guess a connection or a user name.
+
+**No connection fits, or they have none:** the reply has `sign_in`, one command of the Snowflake CLI. Ask: "May I open Snowflake's sign-in? The Snowflake CLI adds a connection to its own list." On a yes, run it in
+the background as it is and tell them to sign in, or let them run it when it asks for something. Then run `MIGRATE connection` again. Otherwise offer the `other_ways`. Never ask for a password.
+
 BigQuery bills what a query reads. Say so before you start, and when the cap stops one, say how much it would read and ask.
 
 ## With a connector
 
 Use a query tool that is already here, or one their company connected in Atlan Trident ([connect](connect.md), then `mcp__search_tools` with
 "read-only SQL query on Snowflake", and run it with `mcp__call_read_tool` only).
+
+For `MIGRATE look --connector` it is the same: run what is under `run`, and give `{"table-1.sql": [rows], "values-1.sql": [rows]}` to `MIGRATE look --results` on stdin,
+with what the tool said in place of the rows where one failed.
 
 1. `MIGRATE check` returns the queries under `run`. A long one is only in its file: read it from there.
 2. Run each as it is. Give the rows to `MIGRATE results` on stdin, as the tool returned them:
@@ -34,7 +45,12 @@ Use a query tool that is already here, or one their company connected in Atlan T
 
 ## A file on this computer
 
-`MIGRATE check --database <file.sqlite>` runs them on a SQLite file.
+`MIGRATE check --database <file>` runs them on a SQLite or a DuckDB file, opened to read only. Read the dashboard with `--dialect sqlite` or `--dialect duckdb` then.
+
+**A DuckDB file** needs one more package. Before the first use, run `PREPARE --check duckdb`, together with the check in step 1 of the skill when both are needed: `PREPARE --check core duckdb`.
+`plan`: ask as in that step, with the size it gives, and run `PREPARE --apply` with the same words on a yes. On a no, say that the numbers can't run on that file here. Never install
+`duckdb` in another way. In an app with a sandbox, such as Codex, each command with `--database` needs your app's permission then, because it starts that package. Say so once,
+and when the app can remember a permission, ask for one that covers `migrate.py` with this file.
 
 ## The tables have another name now
 

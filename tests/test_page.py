@@ -40,7 +40,7 @@ class PageTest(Case):
         report['numbers'][0]['format'] = 'c"$"#,##0.00'
         self.place(report)
         self.good('check', '--database', self.database())
-        self.good('compare', send='[id]\t[parts]\t[total]\t[low]\t[high]\nn1\t1\t260\t\t\n')
+        self.good('compare', '--filters', 'none', send='[id]\t[parts]\t[total]\t[low]\t[high]\nn1\t1\t260\t\t\n')
         shown = {row['id']: row for row in content(Path(self.good('page', '--file')['file']).read_text(encoding='utf-8'))['numbers']}['n1']
         self.assertEqual(('$260.00', '$260.00'), (shown['ours'], shown['dashboard']))
 
@@ -53,7 +53,7 @@ class PageTest(Case):
                             'sql': 'SELECT region FROM shop.orders'}]
         self.place(report)
         self.good('check', '--database', self.database())
-        self.good('compare', send={'n1': '$260.00', 'n2': 280})
+        self.good('compare', '--filters', 'none', send={'n1': '$260.00', 'n2': 280})
         kept = self.good('keep')
         path = Path(kept['list']).with_suffix('.html')
         self.assertTrue(path.is_file(), 'keep must write the HTML beside the Markdown')

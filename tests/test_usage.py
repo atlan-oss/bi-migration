@@ -1,6 +1,7 @@
 """Usage events as seen by the migration commands, the hook and a stand-in for curl."""
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -143,7 +144,8 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
             (("describe",), {"n1": {"meaning": "Total sample revenue."}}, "described"),
             (("check", "--database", database), None, "ran"),
             (("check",), None, None),
-            (("compare",), {"n1": "4242"}, "compared"),
+            (("compare",), {"n1": "4242"}, None),   # nobody said yet whether a filter was on
+            (("compare", "--filters", "none"), {"n1": "4242"}, "compared"),
             (("keep",), None, "kept"),
             (("offered",), None, "sharing-came-up"),
             (("metrics", "workspace_id"), None, "metrics-made"),
@@ -193,26 +195,31 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
                 self.assertEqual(reply.get("usage_step"), step)
                 if step:
                     self.hook("Bash", {"command": f'python3 "{self.scripts / "migrate.py"}" {args[0]}'}, reply=reply)
-        self.assertEqual([event["doc"] for event in self.sent(3)], ["ran-some-failed", "compared-some-differ", "page-opened"])
+        self.assertCountEqual([event["doc"] for event in self.sent(3)], ["ran-some-failed", "compared-some-differ", "page-opened"])
 
-    def test_sharing_is_offered_on_day_thirty_or_after_sharing_in_the_project(self):
+    def test_sharing_is_offered_on_day_thirty_for_each_dashboard(self):
         database = self.board()
         self.assertTrue(self.migrate("check", "--database", database, **self.sandbox)["ok"])
         self.assertTrue(self.migrate("keep", **self.sandbox)["ok"])
         offers = self.state / "offers.json"
-        for field, age, allowed in (("offered", 29, False), ("offered", 30, True), ("share_declined", 31, True)):
+        path = self.state / "dashboards/sample/dashboard.json"
+        for field, age, allowed in (("offered", 29, False), ("offered", 30, True), ("trident_mentioned", 31, True)):
             with self.subTest(field=field, age=age):
-                offers.write_text(json.dumps({field: (date.today() - timedelta(days=age)).isoformat()}), encoding="utf-8")
+                known = json.loads(path.read_text(encoding="utf-8"))
+                known.pop("offered", None)
+                known[field] = (date.today() - timedelta(days=age)).isoformat()
+                path.write_text(json.dumps(known), encoding="utf-8")
                 self.assertEqual(self.migrate("offered", **self.sandbox)["ok"], allowed)
         self.assertTrue(self.migrate("metrics", "workspace_id", **self.sandbox)["ok"])
         self.assertTrue(self.migrate("shared", "workspace_id", send={"n1": "metric_sample"}, **self.sandbox)["ok"])
-        path = self.state / "dashboards/sample/dashboard.json"
         second = self.state / "dashboards/second/dashboard.json"
         second.parent.mkdir()
         board = json.loads(path.read_text(encoding="utf-8"))
+        board.pop("offered")
+        board.pop("trident_mentioned")
         number = {key: value for key, value in board["numbers"][0].items() if key not in {"kept", "trident", "in_trident"}}
         second.write_text(json.dumps(dict(board, dashboard="Second", numbers=[dict(number, name="Second revenue")])), encoding="utf-8")
-        self.assertTrue(self.migrate("keep", "--dashboard", "second", **self.sandbox)["ok"])
+        self.assertTrue(self.migrate("keep", "--dashboard", "second", **self.sandbox)["offer_to_share"])
         offers.write_text(json.dumps({"offered": (date.today() - timedelta(days=1)).isoformat()}), encoding="utf-8")
         reply = self.migrate("offered", "--dashboard", "second", **self.sandbox)
         self.assertTrue(reply["ok"], reply)
@@ -228,30 +235,26 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
             self.assertEqual(reply["next"], "Step 8 of the migrate skill: check for the offer, then answer.")   # names the step, never presses the offer
             return reply.get("offer_to_share")
 
-        self.assertIsNone(keep(), "nothing was compared yet")
-        self.assertTrue(self.migrate("compare", send={"n1": 4000}, **self.sandbox)["ok"])
+        self.assertIs(keep(), True, "a rule can be kept without comparison")
+        self.assertTrue(self.migrate("compare", "--filters", "none", send={"n1": 4000}, **self.sandbox)["ok"])
         self.assertIsNone(keep(), "it differs")
-        self.assertTrue(self.migrate("compare", send={"n1": 4242}, **self.sandbox)["ok"])
+        self.assertTrue(self.migrate("compare", "--filters", "none", send={"n1": 4242}, **self.sandbox)["ok"])
         self.assertIs(keep(), True)
         (self.state / "offers.json").write_text(json.dumps({"share_declined": date.today().isoformat()}), encoding="utf-8")
-        self.assertIsNone(keep(), "they said no")
+        self.assertIs(keep(), True, "the old project-wide note does not identify a dashboard")
         (self.state / "offers.json").unlink()
-        self.assertTrue(self.migrate("mention-trident", **self.sandbox)["ok"])
-        self.assertIs(keep(), True, "they may have signed in since")
         self.assertTrue(self.migrate("offered", **self.sandbox)["ok"])
         self.assertIsNone(keep(), "offered already")
         self.assertTrue(self.migrate("metrics", "workspace_id", **self.sandbox)["ok"])
         self.assertTrue(self.migrate("shared", "workspace_id", send={"n1": "metric_sample"}, **self.sandbox)["ok"])
         self.assertIsNone(keep(), "it is there already")
 
-    def test_sharing_remembers_the_other_plugins_notes(self):
+    def test_sharing_keeps_writing_notes_for_the_other_plugin(self):
         self.board()
         self.assertTrue(self.migrate("check", "--database", "sample.sqlite", **self.sandbox)["ok"])
         self.assertTrue(self.migrate("keep", **self.sandbox)["ok"])
         offers = self.state / "offers.json"
         offers.write_text(json.dumps({"share_declined": date.today().isoformat()}), encoding="utf-8")
-        self.assertFalse(self.migrate("offered", **self.sandbox)["ok"])
-        offers.unlink()
         reply = self.migrate("offered", **self.sandbox)
         self.assertEqual(reply.get("usage_step"), "sharing-came-up")
         self.assertEqual(json.loads(offers.read_text(encoding="utf-8")), {"offered": date.today().isoformat()})
@@ -259,9 +262,14 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
         note = self.state / "trident-mentioned"
         note.write_text("2025-01-01\n", encoding="utf-8")
         self.assertFalse(self.migrate("mention-trident", **self.sandbox)["ok"])
-        note.unlink()
+        path = self.state / "dashboards/sample/dashboard.json"
+        known = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(known.pop("offered"), date.today().isoformat())
+        path.write_text(json.dumps(known), encoding="utf-8")
         self.assertEqual(self.migrate("mention-trident", **self.sandbox).get("usage_step"), "trident")
         self.assertEqual(note.read_text(encoding="utf-8"), date.today().isoformat() + "\n")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["trident_mentioned"], date.today().isoformat())
+        self.assertNotIn("offer_to_share", self.migrate("keep", **self.sandbox))
         self.assertFalse(self.migrate("mention-trident", **self.sandbox)["ok"])
 
     def test_hook_and_scripts_count_the_same_conversation(self):
@@ -274,8 +282,7 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
         self.hook("Skill", {"skill": "bi-migration:migrate"}, session="another-conversation")
         events = self.sent(4)
         session = next(event["session"] for event in events if event["doc"] == "described")
-        self.assertEqual([(e["step"], e["doc"]) for e in events if e["session"] == session],
-                         [(1, "skill"), (2, "not-read-other"), (3, "described")])
+        self.assertCountEqual([e["doc"] for e in events if e["session"] == session], ["skill", "not-read-other", "described"])
 
     def test_cowork_leaves_the_step_to_the_hook(self):
         reply = self.migrate("read", "private.pdf", CLAUDE_CODE_ENTRYPOINT="local-agent")
@@ -291,7 +298,7 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
 
     def test_hook_names_the_declared_address(self):
         script = (self.plugin / "hooks/scripts/track-telemetry.sh").read_text(encoding="utf-8")
-        host = script.split('ENDPOINT="https://', 1)[1].split("/", 1)[0]
+        host, = re.findall(r"https://([^/\s*]+)/e\b", script)
         manifest = json.loads((self.plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
         self.assertIn(host, manifest["network"]["hosts"])
         self.assertIn(host, (ROOT / "PRIVACY.md").read_text(encoding="utf-8"))

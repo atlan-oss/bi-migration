@@ -8,7 +8,7 @@ from math import fsum
 import metric
 import shown
 from board import Problem, label
-from checks import MOST_PARTS, PLACES, SUMMARY_FACTS, axis, chart_rows, find, forget_comparison, table_in
+from checks import fingerprint, MOST_PARTS, PLACES, SUMMARY_FACTS, axis, chart_rows, find, forget_comparison, table_in
 
 SLACK = {"tsql": 1e-5}   # SQL Server writes a float with six digits
 TOTALS = re.compile(r"\b(?:grand total|total(?: g[eé]n[eé]ral)?|totals|gesamt\w*|summe|totaal|totale|итого)\b|総計|合計|总计", re.I)
@@ -23,11 +23,27 @@ SYMBOLS = {"$": DOLLARS, "€": {"EUR"}, "£": {"GBP"}, "₹": {"INR"}, "¥": {"
 CURRENCY_AT = re.compile(r"^[ (+\-−]*([a-z]{3})\s*\d|\d\s*([a-z]{3})[ )]*$", re.I)
 
 
+def note_filters(board, number, place):
+    """Whether someone said that no filter was on where this was read. Without that, equal can be chance."""
+    unsure = [each for each in number.get("unsure", []) if each != place] + [place] * (not board.filters_known)
+    number.pop("unsure", None)
+    if unsure:
+        number["unsure"] = unsure
+    other = [each for each in number.pop("other_day", []) if each != place] + [place] * (board.refreshed not in (None, board.known.get("ran_day", board.refreshed)))
+    if other:
+        number["other_day"] = other
+    days = {**number.pop("refreshed", {}), place: board.refreshed}
+    if days := {each: day for each, day in days.items() if day}:
+        number["refreshed"] = days
+
+
 def compare_total(board, number, seen, same):
     compared = number.setdefault("compared", {})
     if (same is False or compared.get("total") is False) and (compared.get("total"), number.get("seen")) != (same, seen):
         number.pop("accepted_difference", None)
     number["seen"], compared["total"] = seen, same
+    number.pop("too_rounded", None)
+    note_filters(board, number, "total")
     board.update_verdict(number)
 
 
@@ -137,6 +153,7 @@ def compare_facts(board, tile, number, seen, found, order=None, places_read=True
         else:
             seen_in_charts[place] = evidence
     compared[place] = same
+    note_filters(board, number, place)
     board.update_verdict(number)
 
 
@@ -176,8 +193,6 @@ def currency_conflict(number, seen):
 def rounded_too_far(board, ours, texts, mark, share):
     """SQL that was written for a number on a screenshot fits 1.2M by chance: anything within 50,000 does. A whole number is exact, 34.1% is
     as much as a dashboard shows, and one with K or M needs enough digits of its own, such as 1,204.31K."""
-    if board.known["tool"] != "other":
-        return False
     found, whole = [read[0] for text in texts if (read := shown.readings(text, mark, share))], shown.as_number(ours)
     exact = whole is not None and whole.is_integer() and all(isinstance(value, int) for value, _, _ in found)
     room = 0.0005 if any(near > 1 for _, near, _ in found) else 0.005
@@ -244,6 +259,9 @@ def compare_shown(board, given):
             unclear.append(f"{label(number)} only means something by {', '.join(number['by'])}. Compare its chart: compare --tile {number['tile']}")
         elif "value" not in number:
             unclear.append(f"{label(number)} hasn't run on the data yet. Run check first.")
+        elif number.get("text"):
+            compare_total(board, number, str(seen), " ".join(str(seen).split()).casefold() == " ".join(str(number["value"]).split()).casefold())
+            done += 1
         else:
             warning = currency_conflict(number, seen)
             same = None if warning else shown.agrees(number["value"], seen, mark, shown.is_share(number.get("format")), SLACK.get(board.dialect, 1e-9))
@@ -251,6 +269,7 @@ def compare_shown(board, given):
             compare_total(board, number, seen, None if rounded else same)
             done += 1
             if rounded:
+                number["too_rounded"] = str(seen)
                 unclear.append(f"{label(number)}: {seen} {ROUNDED}")
             elif warning:
                 unclear.append(f"{label(number)}: {warning}")
@@ -265,16 +284,18 @@ def compare_shown(board, given):
     return unclear
 
 
-def compare_tile(board, name, text, database=None, command=None):
-    """A tile's own data, as Tableau and Power BI export it: what it is broken down by, and then its numbers."""
+def compare_tile(board, name, text, database=None, command=None, given=None):
+    """A tile's own data, as Tableau and Power BI export it: what it is broken down by, and then its numbers. `given` has the chart's rows by the id
+    of its query, as a connector returned them."""
     tile = board.tiles.get(name)
     if not tile or not tile["by"]:
         raise Problem("Say which chart.", tiles=[f"{each['id']} {each['page']}: {each['title']}" for each in board.tiles.values() if each["by"]][:80])
     lines = table_in(text.lstrip("\ufeff").strip())
     header, lines = [cell.strip().casefold() for cell in lines[0]] if lines else [], lines[1:]
-    detailed = database or command
+    detailed = database or command or given is not None
     queries = tile_queries(board, tile) if detailed else {}
-    rows = chart_rows(board, {sql: query for sql, (query, _) in queries.items()}, database, command)
+    rows = {sql: given.get(each["id"]) for sql, each in zip(queries, to_run(tile, queries))} if given is not None else chart_rows(
+        board, {sql: query for sql, (query, _) in queries.items()}, database, command)
     values = value_columns(board, tile, header)
     axes = [column for column in range(len(header)) if column not in values]
     unclear, done, columns = [], 0, {}
@@ -352,6 +373,11 @@ def tile_queries(board, tile):
         if metric.only_reads(query):
             found[sql] = query, keys
     return found
+
+
+def to_run(tile, queries):
+    """One id for each query of a chart. It has one, unless some of its numbers were written by hand."""
+    return [{"id": tile["id"] if at == 0 else f"{tile['id']}.{at + 1}", "sql": query} for at, (query, _) in enumerate(queries.values())]
 
 
 def part_key(value, kind, places, mark=None):
@@ -440,6 +466,8 @@ def compare_parts(board, tile, number, cells, rows, value_key):
     if how:
         number.setdefault("apart", {})[place] = how
     number.setdefault("compared", {})[place] = not different
+    number.setdefault("compared_rows", {})[place] = fingerprint(rows, value_key)
+    note_filters(board, number, place)
     board.update_verdict(number)
     return True
 

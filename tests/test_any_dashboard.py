@@ -3,14 +3,17 @@ number looks compared and isn't."""
 import json
 import shutil
 import unittest
+from contextlib import closing
+from html import unescape
 from pathlib import Path
+import sqlite3
 
 from test_migrate import Case, shop
 import by_hand
 
 
 def tiles(*more, revenue="260", **about):
-    return {"dashboard": "Shop floor", "tool": "Metabase", "from": "a screenshot of 28 December", "dialect": "sqlite", "tiles": [
+    return {"dashboard": "Shop floor", "tool": "Metabase", "from": "a screenshot of 28 December", "dialect": "sqlite", "filters": "none", "queries": "written", "tiles": [
         {"page": "Today", "title": "Revenue", "visual": "card", "format": "$#,##0", "shows": revenue, "meaning": "All money.", "sql": "SELECT SUM(o.amount) AS v FROM shop.orders o"},
         {"page": "Today", "title": "Revenue by region", "number": "Revenue", "visual": "bar", "by": {"Region": "text"},
          "sql": "SELECT o.region AS region, SUM(o.amount) AS v FROM shop.orders o GROUP BY o.region"}, *more], **about}
@@ -31,15 +34,61 @@ class AnyDashboard(Case):
         page = self.good("rebuild", "--database", self.folder / "data.sqlite")
         self.assertEqual((1, 1), (page["tiles"], page["charts"]))
         html = (self.project / "shop-floor-dashboard.html").read_text(encoding="utf-8")
-        for words in ("The same as in Metabase", "Not compared with Metabase yet", "$260", "South"):
+        for words in ("Rule not confirmed", "Some rules were worked out from a picture. They can give another number when new data comes in.", "$260", "South"):
             self.assertIn(words, html)
-        self.good("compare", "--tile", "t2", "--database", self.folder / "data.sqlite", send="Region,Revenue\nNorth,150\nSouth,110\n")
+        self.good("compare", "--filters", "none", "--tile", "t2", "--database", self.folder / "data.sqlite", send="Region,Revenue\nNorth,150\nSouth,110\n")
+        self.good("describe", send={"n1": {"confirmed": True}})
         kept = self.good("keep")
         self.assertEqual(["Revenue"], kept["moved"])
         rule, = json.loads((self.state / "definitions.json").read_text(encoding="utf-8"))["definitions"]
         self.assertEqual("Metabase dashboard Shop floor, Today: Revenue", rule["came_from"])
         self.assertIn("moved from Metabase", (self.state / "dashboards/shop-floor/what-moved.md").read_text(encoding="utf-8"))
         self.assertIn("Metabase", self.good("page", "--file")["file"] and (self.state / "dashboards/shop-floor/what-moved.html").read_text(encoding="utf-8"))
+
+    def test_sql_has_to_say_where_it_came_from(self):
+        given = tiles()
+        del given["queries"]
+        for payload in (given, {**given, "queries": "unknown"}):
+            with self.subTest(payload=payload.get("queries")):
+                self.assertRegex(self.bad("begin", send=payload)["error"], r'its own.*export.*written.*picture')
+        self.good("begin", send={**given, "tiles": [{"title": "Revenue"}]})
+
+    def test_its_own_sql_is_kept_without_comparison(self):
+        given = tiles(queries="its own")
+        given["from"] = "a Metabase export"
+        del given["tiles"][0]["shows"]
+        self.good("begin", send=given)
+        database = self.database()
+        self.good("check", "--database", database)
+        kept = self.good("keep")
+        self.assertEqual(["Revenue"], kept["kept_but_not_compared"])
+        self.assertTrue(kept["offer_to_share"])
+        self.assertEqual("Never compared with Metabase.", self.rules()["Revenue"]["checked"])
+        page = unescape(Path(self.good("rebuild", "--database", database)["file"]).read_text(encoding="utf-8"))
+        self.assertIn("<footer>The formulas are the ones from Metabase.", page)
+        self.assertNotIn("worked out from a picture", page)
+
+    def test_a_matching_rule_from_a_picture_needs_confirmation_again_after_write(self):
+        self.begin()
+        database = self.database()
+        self.good("check", "--database", database)
+        why = "Revenue: The number fits, but it was worked out from a picture and nobody has confirmed the rule. A number can fit by chance."
+        for args in ((), ("--also", "n1")):
+            self.assertEqual([why], self.good("keep", *args)["not_kept"])
+            self.assertEqual({}, self.rules())
+        self.good("describe", send={"n1": {"confirmed": True}})
+        self.assertEqual(["Revenue"], self.good("keep")["moved"])
+        self.begin()
+        self.assertEqual(["Revenue"], self.good("keep")["moved"])
+        self.good("write", "n1", send={"sql": "SELECT SUM(o.amount) + COUNT(*) - 4 AS v FROM shop.orders o"})
+        self.good("check", "--database", database)
+        self.assertEqual([why], self.good("keep")["not_kept"])
+        self.assertEqual({}, self.rules())
+        with closing(sqlite3.connect(database)) as con:
+            con.execute("INSERT INTO orders (region, amount) VALUES ('South', 10)")
+            con.commit()
+        self.good("check", "--fresh", "--database", database)
+        self.assertEqual({"differs": 1}, self.good("compare", "--filters", "none", send={"n1": "270"})["counts"])
 
     def test_a_number_nobody_compared_is_never_kept_as_moved(self):
         self.good("begin", send={**tiles(), "tiles": [{key: value for key, value in each.items() if key != "shows"} for each in tiles()["tiles"]]})
@@ -68,9 +117,22 @@ class AnyDashboard(Case):
                 done = self.good("check", "--database", database, "--fresh")
                 self.assertEqual({"not compared": 1}, done["counts"])
                 self.assertIn("rounded", done["could_not_compare"][0])
-        self.assertIn("rounded", self.good("compare", send={"Revenue": "0.3K"})["could_not_compare"][0])
-        self.assertEqual({"right in total": 1}, self.good("compare", send={"Revenue": "260"})["counts"])
-        self.assertEqual({"differs": 1}, self.good("compare", send={"Revenue": "0.9K"})["counts"], "a rounded number can still show that it is wrong")
+        self.assertIn("rounded", self.good("compare", "--filters", "none", send={"Revenue": "0.3K"})["could_not_compare"][0])
+        self.assertEqual({"right in total": 1}, self.good("compare", "--filters", "none", send={"Revenue": "260"})["counts"])
+        self.assertEqual({"differs": 1}, self.good("compare", "--filters", "none", send={"Revenue": "0.9K"})["counts"], "a rounded number can still show that it is wrong")
+
+    def test_a_rounded_number_that_fits_still_waits_for_comparison(self):
+        database = self.database()
+        self.begin(revenue="0.26K")
+        self.good("check", "--database", database)
+        page = self.good("rebuild", "--database", database)
+        html = (self.project / "shop-floor-dashboard.html").read_text(encoding="utf-8")
+        self.assertNotIn("Fits the 0.26K", html)
+        self.assertIn("Revenue", page["still_to_compare"]["tiles"], "it still waits for the exact number")
+        self.database("UPDATE orders SET amount = amount * 3")
+        self.good("check", "--fresh", "--database", database)
+        self.good("rebuild", "--database", database)
+        self.assertNotIn("Fits the 0.26K", (self.project / "shop-floor-dashboard.html").read_text(encoding="utf-8"), "newer data may not fit any more")
 
     def test_how_many_digits_are_enough(self):
         database = self.database("CREATE TABLE orders (region TEXT, amount REAL); INSERT INTO orders VALUES ('N', 174201.4);")
@@ -106,7 +168,7 @@ class AnyDashboard(Case):
             {**by, "number": "Revenue", "sql": "SELECT o.region AS region, SUM(o.amount) AS v FROM shop.orders o GROUP BY o.region"},
             {**by, "number": "Orders", "sql": "SELECT o.region AS region, COUNT(*) AS v FROM shop.orders o GROUP BY o.region"}]})
         self.good("check", "--database", self.database())
-        done = self.good("compare", "--tile", "t1", "--database", self.folder / "data.sqlite", send="Region,Revenue,Orders\nNorth,150,2\nSouth,110,2\n")
+        done = self.good("compare", "--filters", "none", "--tile", "t1", "--database", self.folder / "data.sqlite", send="Region,Revenue,Orders\nNorth,150,2\nSouth,110,2\n")
         self.assertEqual({"right": 2}, done["counts"])
 
     def test_the_same_dashboard_again_keeps_what_is_the_same(self):
@@ -146,9 +208,10 @@ class AnyDashboard(Case):
         del given["tool"]
         self.good("begin", send=given)
         self.good("check", "--database", self.database())
+        self.good("describe", send={"n1": {"confirmed": True}})
         self.good("keep")
         self.good("rebuild", "--database", self.folder / "data.sqlite")
-        self.assertIn("The same as in the dashboard", (self.project / "shop-floor-dashboard.html").read_text(encoding="utf-8"))
+        self.assertIn("1 of these 2 numbers and charts were compared with the dashboard and are the same.", (self.project / "shop-floor-dashboard.html").read_text(encoding="utf-8"))
         rule, = json.loads((self.state / "definitions.json").read_text(encoding="utf-8"))["definitions"]
         self.assertEqual("Dashboard Shop floor, Today: Revenue", rule["came_from"])
 
@@ -160,7 +223,7 @@ class AnyDashboard(Case):
         self.begin()
         database = self.database()
         self.good("check", "--database", database)
-        done = self.good("compare", "--tile", "t2", "--database", database, send="Region,Revenue\nNorth,0.2K\nSouth,0.1K\n")
+        done = self.good("compare", "--filters", "none", "--tile", "t2", "--database", database, send="Region,Revenue\nNorth,0.2K\nSouth,0.1K\n")
         self.assertIn("rounded", done["could_not_compare"][0])
         self.assertEqual({"right in total": 1}, done["counts"])
 
@@ -191,8 +254,9 @@ class AnyDashboard(Case):
         self.assertEqual(["Revenue: £#,##0K would show 174,201 as £174,201K. It shows the plain number now."], done["formats_left_out"])
         self.assertEqual({"not compared": 1}, done["counts"])
         self.good("rebuild", "--database", database)
-        self.good("compare", send={"Revenue": "£174,201"})
-        self.good("compare", "--tile", "t2", "--database", database, send="Region,Revenue\nNorth,150000\nSouth,24201\n")
+        self.good("compare", "--filters", "none", send={"Revenue": "£174,201"})
+        self.good("compare", "--filters", "none", "--tile", "t2", "--database", database, send="Region,Revenue\nNorth,150000\nSouth,24201\n")
+        self.good("describe", send={"n1": {"confirmed": True}})
         self.good("keep")
         self.good("rebuild", "--database", database)
         items = Path(self.good("metrics", "workspace_01team")["file"])
