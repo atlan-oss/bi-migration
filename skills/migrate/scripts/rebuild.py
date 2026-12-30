@@ -201,9 +201,9 @@ def spec(board, parts):
         item["status"] = status
     states = {item["status"] for item, _, _ in drawn}
     only = min(states)
-    subtitle, footer = "", []
+    subtitle, footer, part_of_it = "", [], f"For {partial} {'chart' if partial == 1 else 'charts'}, only the total, lowest and highest were compared."
     if same == len(drawn):
-        subtitle = f"Every number here is the same as in {tool}."
+        subtitle = f"The numbers here are the same as in {tool}. {part_of_it}" if partial else f"Every number here is the same as in {tool}."
     elif len(states) == 1 and only.startswith("The same rule"):
         subtitle = f"Every number here follows the same rule as in {tool}, compared on " + only.split(", compared on ", 1)[1] + "."
         for item, _, _ in drawn:
@@ -214,8 +214,8 @@ def spec(board, parts):
         if board.known["tool"] != "other" or all(number.get("queries") == "its own" for _, number, _ in drawn):
             footer.append(f"The formulas are the ones from {tool}.")
         footer.append(f"The numbers haven't been compared with what {tool} shows.")
-    if partial:
-        footer.append(f"For {partial} {'chart' if partial == 1 else 'charts'}, only the total, lowest and highest were compared.")
+    if partial and same != len(drawn):
+        footer.append(part_of_it)
     if unconfirmed:
         footer.append("Some rules were worked out from a picture. They can give another number when new data comes in.")
     footer.append(from_day(board))

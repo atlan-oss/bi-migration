@@ -299,9 +299,10 @@ def command_numbers(project, options):
 def from_the_person_or_agent(project):
     """What the command was given. An app's shell can refuse a command that holds JSON, so it can also lie in a file of this project's own, which is read once."""
     text, own = sys.stdin.read(), project / STATE / "given.json"
-    if not text.strip() and own.is_file():
+    if own.is_file():
         boards.inside_state(project, own)
-        text = own.read_text(encoding="utf-8")
+        if not text.strip() and time.time() - own.stat().st_mtime < 600:   # an older one was meant for a command that never ran
+            text = own.read_text(encoding="utf-8")
         own.unlink()
     return text
 
@@ -366,7 +367,9 @@ def command_describe(project, options):
 
 def command_write(project, options):
     board, given = boards.current(project, options.dashboard), given_as_json(project, '{"sql": "SELECT ...", "chart": "SELECT month, ... AS v ... GROUP BY 1"}')
-    number, sql, chart = board.one(options.id), given.get("sql"), given.get("chart")
+    number, sql, chart, origin = board.one(options.id), given.get("sql"), given.get("chart"), given.pop("queries", "written")
+    if origin not in ("its own", "written") or origin == "its own" and board.known["tool"] != "other":
+        raise Problem('Give "queries": "its own" only for SQL that came from the dashboard\'s tool or its export, and leave it out for SQL of yours.')
     charts = board.charts_of(number)
     if not number.get("written") and state(number) not in ("not translated", "fails", "differs"):
         raise Problem("This number is translated already. Write your own SQL only when that fails, or gives another number than the dashboard.")
@@ -379,7 +382,7 @@ def command_write(project, options):
     if not number.get("written"):
         number["instead_of"] = number.get("sql")   # so that reading the dashboard again can tell whether its own translation changed
     if "queries" in board.known:
-        number["queries"] = "written"
+        number["queries"] = origin
         if (sql or chart) != number.get("sql") or any(tile.get("written", {}).get(number["id"]) != (chart if tile is charts[0] else None) for tile in charts):
             number.pop("confirmed", None)
     if board.known["tool"] == "other" and isinstance(number.get("seen"), str):
@@ -805,6 +808,7 @@ def command_metrics(project, options):
     taken, names_path, names = {board.one(each)["id"] for each in options.taken}, *names_there(project, board, workspace)
     if there := [label(board.numbers[each]) for each in taken if board.numbers[each].get("in_trident", {}).get(workspace)]:
         raise Problem(f"{', '.join(there)}: saved there from here already, so the name is its own.")
+    earlier_items = load(sent_file(project, board, workspace), {})
     rules = {each["name"]: each for each in load(project / STATE / "definitions.json", {"definitions": []})["definitions"]}
     candidates, asked = {}, set() if options.own == ["all"] else {board.one(each)["id"] for each in options.own}
     for number in board.numbers.values():
@@ -864,6 +868,8 @@ def command_metrics(project, options):
             if number["id"] in taken:
                 finishing.next_name(names["metric"], made["name"])
             finishing.under_its_name(made, names["metric"])
+            if before := earlier_items.get(there.get("id")):   # another name for people, and still the same metric
+                made.update(name=before["name"], source_id=before["source_id"])
             if made["name"] in elsewhere:
                 raise metric.NotAMetric(f"Its name is too much like {elsewhere[made['name']]}. Give one of them another with describe, and keep it again.")
         except metric.NotAMetric as error:
@@ -887,9 +893,13 @@ def command_metrics(project, options):
                "queries": [each["display_name"] for each in along if each["source_id"] not in known],
                "queries_that_change": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in along
                                        if each["source_id"] in known and each["definition"] != known[each["source_id"]]["definition"]]}
+    board.known.setdefault("named", {})[workspace] = [each["source_id"] for each in along]
     if not items and (queries["queries"] or queries["queries_that_change"]):
+        file.unlink(missing_ok=True)
+        clear_upload(board, workspace)
+        board.save()
         return {"ok": True, "items": [], "new": [], "changes": [], **queries, "left_out": left, "there_already": same,
-                "next": "No metric changes, only these queries. Nothing is sent yet. Tell them which ones and what changes, together with the workspace, and wait for their yes. Then go on with: queries WORKSPACE"}
+                "next": "No metric changes, only these queries. Nothing is sent yet. Tell them which ones and what changes, together with the workspace, and wait for their yes. Then go on with: save WORKSPACE"}
     if not items:
         raise Problem("There is nothing new to save there. Run keep first." if not same else "Trident has all of them already.", left_out=left, folded=queries["folded"])
     save(file, {"items": items})
@@ -951,8 +961,8 @@ def command_queries(project, options):
             **({"note": "The first 100. Run this again for the others once these are saved."} if len(made) > 100 else {})}
 
 
-def queries_for(project, board, workspace, without=(), taken=(), coming=()):
-    """Writes the file with the queries that aren't there yet, or not like this. Returns their names, every item and what is left out."""
+def queries_for(project, board, workspace, without=(), taken=(), coming=(), named=None):
+    """Writes the file with the queries that aren't there yet, or not like this. Returns their names, every item and what is left out. `named`: only these."""
     items, left = finishing.queries(board, workspace, set(without), coming)
     names_path, names = names_there(project, board, workspace)
     for title in taken:
@@ -963,7 +973,7 @@ def queries_for(project, board, workspace, without=(), taken=(), coming=()):
             finishing.next_name(names["sql_query"], name)
     items = [finishing.under_its_name(each, names["sql_query"]) for each in items]
     known = {item["source_id"]: item["definition"] for item in load(sent_file(project, board, workspace), {}).values()}
-    new = [each for each in items if each["definition"] != known.get(each["source_id"])]
+    new = [each for each in items if each["definition"] != known.get(each["source_id"]) and (named is None or each["source_id"] in named)]
     if new:
         save(queries_file(project, board, workspace), {"items": [{field: value for field, value in each.items() if field not in ("metrics", "numbers")} for each in new[:100]],
                                                        "numbers": {each["name"]: each["numbers"] for each in new[:100]}})
@@ -978,13 +988,17 @@ def command_save(project, options):
     boards.inside_state(project, file)
     board = boards.current(project, options.dashboard)
     coming = {each["id"] for each in board.numbers.values() if workspace in each.get("trident_next", {})}
-    if not file.is_file() or not coming:
-        raise Problem("Run metrics first, tell them what it would save, and go on with this after their yes.")
+    named, marks = board.known.get("named", {}).get(workspace), sorted(each["trident_next"][workspace]["digest"] for each in board.numbers.values() if each["id"] in coming)
+    # Each dashboard writes the same file. What another one put there is not what they said yes to here.
+    if named is None or coming and marks != sorted(map(item_hash, load(file, {"items": []})["items"])):
+        raise Problem("Run metrics for this dashboard first, tell them what it would save, and go on with this after their yes.")
     second = queries_file(project, board, workspace)
     boards.inside_state(project, second)
-    made, _, left = queries_for(project, board, workspace, options.without, coming=coming)
+    made, _, left = queries_for(project, board, workspace, options.without, coming=coming, named=named)
+    if not coming and not made:
+        raise Problem("Trident has all of it already.")
     try:
-        uploads = [{"kind": kind, **trident.prepare(str(path), workspace)} for kind, path in (("metric", file), *([("sql_query", second)] if made else []))]
+        uploads = [{"kind": kind, **trident.prepare(str(path), workspace)} for kind, path in (*([("metric", file)] if coming else []), *([("sql_query", second)] if made else []))]
     except trident.Refused as error:
         raise Problem(str(error)) from None
     return {"ok": True, "uploads": [{field: each[field] for field in ("kind", "items", "upload", "request")} for each in uploads], **({"left_out": left} if left else {}),
@@ -996,16 +1010,20 @@ def shared_queries(project, options, given):
     file = queries_file(project, board, options.workspace)
     boards.inside_state(project, file)
     made = load(file, {"items": [], "numbers": {}})
-    ids = {name: each.get("in_trident", {}).get(options.workspace, {}).get("id") for name, each in board.numbers.items()}
-    items = {each["display_name"]: {**each, "metrics": [ids[name] for name in made["numbers"].get(each["name"], []) if ids.get(name)]} for each in made["items"]}
+    items = {each["display_name"]: {**each, "numbers": made["numbers"].get(each["name"], [])} for each in made["items"]}
     if not all(re.fullmatch(r"sql_query_[a-z0-9]{1,60}", str(there)) and name in items for name, there in given.items()):
         raise Problem("Give each saved query's name with the id that Trident returned for it, such as sql_query_01abc.")
     path = sent_file(project, board, options.workspace)
-    new = {there: items[name] for name, there in given.items()}
-    save(path, {**load(path, {}), **new})
+    save(path, with_their_metrics(board, options.workspace, {**load(path, {}), **{there: items[name] for name, there in given.items()}}))
     file.unlink(missing_ok=True)
     return {"ok": True, "shared": list(given), "links": finishing.links(load(path, {})),
             "next": "Give links to registry__relate_artifacts. Then give what it returned to: shared WORKSPACE --linked"}
+
+
+def with_their_metrics(board, workspace, sent):
+    """Each saved query with the metrics that it shows, also the ones that were saved later than it."""
+    ids = {name: each.get("in_trident", {}).get(workspace, {}).get("id") for name, each in board.numbers.items()}
+    return {there: {**item, "metrics": [ids[name] for name in item["numbers"] if ids.get(name)]} if "numbers" in item else item for there, item in sent.items()}
 
 
 def linked(project, options):
@@ -1076,11 +1094,13 @@ def command_shared(project, options):
     given = given_as_json(project, '{"metrics": {"Revenue": "metric_01abc"}, "queries": {"Revenue by month": "sql_query_01abc"}}')
     if given.keys() - {"metrics", "queries"} or not all(isinstance(each, dict) for each in given.values()):
         raise Problem('Give both: {"metrics": {"Revenue": "metric_01abc"}, "queries": {"Revenue by month": "sql_query_01abc"}}')
-    names = {**shared_metrics(project, options, given.get("metrics", {})), "links": []}
+    if given.get("metrics"):
+        shared_metrics(project, options, given["metrics"])
     if given.get("queries"):
-        names.update(links=shared_queries(project, options, given["queries"])["links"])
+        shared_queries(project, options, given["queries"])
+    links = finishing.links(load(sent_file(project, boards.current(project, options.dashboard), options.workspace), {}))
     ids = [there for part in ("metrics", "queries") for there in given.get(part, {}).values()]
-    return {"ok": True, "shared": len(ids), "links": names["links"], "read": [ids[at:at + 8] for at in range(0, len(ids), 8)],
+    return {"ok": True, "shared": len(ids), "links": links, "read": [ids[at:at + 8] for at in range(0, len(ids), 8)],
             "next": "At once: links to registry__relate_artifacts, and each group in read to mcp__call_read_tools. Then readback."}
 
 
@@ -1108,7 +1128,7 @@ def shared_metrics(project, options, given):
                 rule["trident"] = there
     save(path, kept)
     there_already = sent_file(project, board, workspace)
-    save(there_already, {**load(there_already, {}), **{there: items[board.one(name)["kept"]] for name, there in given.items()}})
+    save(there_already, with_their_metrics(board, workspace, {**load(there_already, {}), **{there: items[board.one(name)["kept"]] for name, there in given.items()}}))
     clear_upload(board, workspace)
     board.save()
     file.unlink(missing_ok=True)

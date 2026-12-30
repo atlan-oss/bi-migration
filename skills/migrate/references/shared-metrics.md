@@ -26,7 +26,7 @@ one is missing before you called it that way.
 3. **They chose another workspace, or left some out:** run step 1 again for that one, with `--without <id> ...`. Go on without a second question when it gives the same. When something changes there, or a name
    is taken, say that and ask.
 4. **Send the metrics and the queries behind their charts together.** Where several calls stand in one step, make them at once.
-   1. `MIGRATE save <workspace id>`, with `--without <tile id> ...` for charts that they leave out. It returns one or two `uploads`, each with its `kind`.
+   1. `MIGRATE save <workspace id>`, also when only `queries` are new or change, with `--without <tile id> ...` for charts that they leave out. It returns one or two `uploads`, each with its `kind`, and holds only what `metrics` named.
    2. `registry__request_file_upload` for each, with exactly its `request`.
    3. One command for all: `TRIDENT send <upload> <token_upload_url> && TRIDENT send ...`, with each link as Trident returned it. It works once, for 15 minutes.
    4. `registry__create_artifacts` for each, with its `kind` and the `upload_key` as `items_upload_key`, and nothing else. Each item has its own result.

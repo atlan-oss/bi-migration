@@ -89,7 +89,7 @@ For Metabase, Superset, Redash, Mode, Looker, Qlik, QuickSight and the like, and
      When you can't read every digit for certain, leave it out. Never work it out from a chart or from the data.
    - `format` is how the dashboard writes it: `£#,##0`, `0.0%` for a share such as 0.341. For thousands with a K it is `£#,##0,K`, for millions `$0.0,,M`: each
      comma before the letter divides by a thousand. `formats_left_out` names a format that would show another number.
-   - `sql` is one SELECT with the number `AS v`. Leave it out when you don't know yet: `MIGRATE write <id>` adds it later.
+   - `sql` is one SELECT with the number `AS v`. Leave it out when you don't know yet: `MIGRATE write <id>` adds it later, with `"queries": "its own"` beside it when it is the tile's own query.
    - `by` names what a chart is broken down by, each a `date`, a `number` or a `text`. A chart of the same number has the same `number`.
    - A filter that is set on the dashboard, such as "last 30 days" or one region, belongs in the SQL and in the `meaning`, and its name in `filters`. An exact number or an export from
      that same view can follow later, with the same words after `--filters`. When the picture shows

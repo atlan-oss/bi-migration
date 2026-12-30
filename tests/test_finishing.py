@@ -279,7 +279,7 @@ class FinishingTest(Case):
         own.write_text('{"n5": {"meaning": "Another."}}', encoding='utf-8')
         self.good('describe', send={'n5': {'meaning': 'From the command.'}})
         self.assertIn('From the command.', str(self.good('numbers', 'n5')))
-        self.assertTrue(own.exists(), 'a command that brings its own words leaves the file alone')
+        self.assertFalse(own.exists(), 'and then the file is settled too: it must not speak for a later command')
 
     # all of it in one go
 

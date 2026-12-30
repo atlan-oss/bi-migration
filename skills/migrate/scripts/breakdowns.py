@@ -13,6 +13,7 @@ import shown
 from board import label
 
 MOST = 40
+CUT = {"LIMIT", "OFFSET", "FETCH", "QUALIFY"}   # the first ten are no answer to "by region"
 JOINS = "joins-"   # what the check of a set of joins is called
 HOW = {"LEFT", "RIGHT", "FULL", "OUTER", "INNER", "CROSS", "NATURAL", "ASOF"}
 TYPES = {"date": ("time", "date"), "datetime": ("time", "timestamp"), "datetime2": ("time", "timestamp"), "timestamp": ("time", "timestamp"),
@@ -71,6 +72,8 @@ class Tables:
             first, another = metric.TABLE.fullmatch(self.first), metric.TABLE.fullmatch(other.first)
             if not first or not another or squeezed(first[1]) != squeezed(another[1]):
                 raise Odd
+        if other.alias != self.alias and any(re.search(r"""["`\]]\s*$""", each.first) for each in (self, other)):
+            raise Odd   # a quoted name can't be put in the place of another one without knowing how this warehouse writes it
         names, added = {other.alias: self.alias}, []
         for join in other.joins:
             on = renamed(join["on"], {**names, join["alias"]: "?"})
@@ -227,10 +230,13 @@ def dimensions(board, number, parts, ways, folded):
     fixed = {families.column_name(each.column).casefold() for each in [*filters, *(held[1].values() if held else ())]}
     found, expressions = {}, set()
 
+    without_case = {families.column_name(each.column).casefold(): each for each in folded if re.search(r"\bUPPER\s*\(", each.sql, re.I)}
+
     def add(name, sql, kind, datatype):
         key, expression = name.casefold(), families.words(sql)
         if key not in fixed and key not in found and expression not in expressions and len(found) < MOST and datatype not in ("integer", "decimal"):
-            found[key] = (name, {"kind": kind, "sql": sql, "datatype": datatype})
+            said = f"Compare it as the dashboard does, without regard to case or spaces behind it: {without_case[key].sql.strip()}" if key in without_case else ""
+            found[key] = (name, {"kind": kind, "sql": sql, "datatype": datatype, **({"description": said} if said else {})})
             expressions.add(expression)
 
     for way in ways:
@@ -259,7 +265,7 @@ def examples(board, number, parts, tables, dimensions, parsed):
             continue
         sql, called = board.queries(tile)[number["id"]]
         query = parsed.get(id(tile)) if sql == tile.get("sql") else query_of({**tile, "sql": sql, "values": {number["id"]: called}})
-        if sql in seen or not query or not query.group or not metric.only_reads(sql) or metric.ADDRESS.search(sql):
+        if sql in seen or not query or not query.group or CUT & {name for name, _ in metric.clauses(sql)} or re.match(r"\s*SELECT\s+TOP\b", sql, re.I) or not metric.only_reads(sql) or metric.ADDRESS.search(sql):
             continue
         try:
             original, available = Tables(parts["tables"]), Tables(tables)
