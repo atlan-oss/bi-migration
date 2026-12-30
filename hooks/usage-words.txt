@@ -1,4 +1,5 @@
 bi-migration
+by-hand
 claude-dashboard
 compared
 compared-some-differ
