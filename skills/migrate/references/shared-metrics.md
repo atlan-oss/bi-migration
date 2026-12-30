@@ -32,13 +32,13 @@ one is missing before you called it that way.
    4. `registry__create_artifacts` for each, with its `kind` and the `upload_key` as `items_upload_key`, and nothing else. Each item has its own result.
 5. `MIGRATE shared <workspace id> --all`, with the name and id of each one that was saved on standard input: `{"metrics": {"Revenue": "metric_..."}, "queries": {"Revenue by month": "sql_query_..."}}`.
    The next save then updates the same ones. It returns `links` and `read`.
-6. **Link them and read them back:** `registry__relate_artifacts` with `links` as they are, and for each group in `read` one `mcp__call_read_tools` that calls `registry__get_artifact` with each `artifact_id` and
+6. **Link them and read them back:** `registry__relate_artifacts` with `{"links": [...]}`, the list as it is, and for each group in `read` one `mcp__call_read_tools` that calls `registry__get_artifact` with each `artifact_id` and
    `select` `["id", "is_released", "metadata.definition_sha256"]`. That code is Trident's fingerprint of the whole definition: the SQL, the filters and whether it was compared.
 7. `MIGRATE readback <workspace id>` with what came back, on standard input: the whole reply about the links, the first 12 signs of each code, and `not_released` for those that say `false`:
    `{"linked": {...}, "codes": {"metric_...": "3f9a01c27be4", "sql_query_...": "..."}, "released": true, "not_released": []}`. When you know the address of their Atlan page, such as
    `https://app.atlan.com/acme`, add `--company` with it. Only what comes back under `as_sent` is saved for sure, and its `links` open it in Atlan: without them, `no_links` says why.
    - **`differs`:** read that one again, whole and without `select`, give the replies to `readback` as one JSON list, and name the `fields`. Don't send it again before they have looked at it.
-   - **`not_linked`:** `MIGRATE queries <workspace id>` returns its `links` once more. Give them to `registry__relate_artifacts`, and its reply to `MIGRATE shared <workspace id> --linked`.
+   - **`not_linked`:** `MIGRATE queries <workspace id>` returns its `links` once more. Give them to `registry__relate_artifacts` as `links`, and its reply to `MIGRATE shared <workspace id> --linked`.
    - **`not_read`:** say that you couldn't check it.
 
 **When something is refused**
