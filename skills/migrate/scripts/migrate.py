@@ -5,6 +5,10 @@
                                                         have another place now, such as --moved OLD_DB.SALES=NEW_DB.MART
     migrate.py begin                                    a dashboard of any other tool, tile by tile, as JSON on standard input: its own queries, or
                                                         what a screenshot shows and SQL written for it
+    migrate.py pages [PAGE ...] [--all]                 the dashboard's pages, or only these from now on, with the ones that they open
+    migrate.py look [--with COMMAND]                    what can't be moved and why, before anything runs. With --with, --database FILE or --connector:
+                                                        also whether its tables can be read and its fixed values are still in the data
+    migrate.py connection                               which of the Snowflake CLI's connections reaches this dashboard's tables
     migrate.py page [--file]                            open the migration page or write a copy for offline viewing
     migrate.py numbers [ID ...] [--after ID]            every number in short, or some of them with their SQL
     migrate.py describe                                 names and meanings, as JSON on standard input: {"n1": {"meaning": "..."}}
@@ -41,6 +45,7 @@ from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True   # an update replaces the plugin's folder, so leave nothing in it
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # Python can be told to leave this folder out
+import before_moving  # noqa: E402
 import board as boards  # noqa: E402
 import breakdowns  # noqa: E402
 import by_hand  # noqa: E402
@@ -51,6 +56,7 @@ import migration_report  # noqa: E402
 import power_bi_queries  # noqa: E402
 import runtime  # noqa: E402
 import shown  # noqa: E402
+import snowflake_connection  # noqa: E402
 import usage  # noqa: E402
 from board import STATE, Dashboard, Problem, label, load, save, state  # noqa: E402
 
@@ -69,6 +75,8 @@ def from_link(link):
         found = re.search(rf"/groups/({GUID}|me)(?:/reports/({GUID}))?", parts.path, re.I)
         if found and found[1].lower() == "me":
             raise Problem("That report is in My workspace, which can't be read directly. In Power BI, choose File, Download this file, and give me the file.")
+        if found and re.fullmatch(rf"/groups/{GUID}(?:/list)?/?", parts.path, re.I):
+            return {"workspace": found[1].lower(), "tool": "powerbi"}
         if not found or not found[2]:
             raise Problem("Open one report in Power BI and copy its address.")
         return {"link": f"https://app.powerbi.com/groups/{found[1].lower()}/reports/{found[2].lower()}", "tool": "powerbi"}
@@ -100,6 +108,8 @@ def from_disk(name):
 def command_read(project, options):
     request = from_link(options.where) if re.match(r"https?://", options.where) else from_disk(options.where)
     options.read_tool = request["tool"]
+    if "workspace" in request:
+        return reports_to_choose(project, request["workspace"])
     if options.dialect:
         request["dialect"] = options.dialect.lower()
     if not all(re.fullmatch(r"[^=]+=[^=]+", each) for each in options.moved):
@@ -113,12 +123,21 @@ def command_read(project, options):
         known = runtime.translate(request, work)
         boards.name_date_parts(known)
         boards.with_their_breakdown(known)
+        facts = load(work / "bi_facts.json", {})
+        links = before_moving.links_in(facts)
+        if links:
+            known["page_links"] = links
+        account = snowflake_connection.named_in(facts)
+        if account:
+            known["snowflake"] = account
         known.update(source=request.get("link") or request["path"], read_on=date.today().isoformat())
         path = home / metric.short_name(options.dashboard or known["dashboard"])
         boards.inside_state(project, path)
         boards.inside_state(project, path / "engine")
         boards.inside_state(project, path / "dashboard.json")
         before = load(path / "dashboard.json")
+        chosen_before = dict(before or {})
+        before = before and before_moving.whole(before)
         if before and not options.dashboard and before["source"] != known["source"]:
             names, had = ({number["name"] for number in each["numbers"]} for each in (known, before))
             if len(names & had) * 2 < len(names):
@@ -128,6 +147,7 @@ def command_read(project, options):
         boards.rename_tables(known, known["moved"], asked=moved)
         since = boards.carry_over(known, before) if before else None
         boards.tell_apart(known)
+        before_moving.choose_as_before(known, chosen_before)
         runtime.empty(path / "engine")
         (path / "engine").rmdir()
         os.replace(work, path / "engine")
@@ -140,6 +160,53 @@ def command_read(project, options):
     return {**migration_report.summary(board), **({} if since is None else {"since_last_time": since or "nothing changed"}),
             **({"previous_source": boards.warehouse_message(before["source"]), "note": "Kept what was already known about the numbers that stayed the same. Nothing was compared anew."}
                if before and before["source"] != known["source"] else {})}
+
+
+def reports_to_choose(project, workspace):
+    home = project / STATE
+    boards.inside_state(project, home)
+    home.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=home, prefix=".asking-") as name:
+        found = runtime.reports_of(workspace, Path(name) / "engine")
+    if not found:
+        raise Problem("There is no report in this workspace that you can see.")
+    return {"ok": True, "reports": found, "next": "This was the list only: nothing is read yet. Ask which report, then: read ITS_LINK"}
+
+
+def command_pages(project, options):
+    board = boards.current(project, options.dashboard)
+    if options.all:
+        before_moving.whole(board.known)
+        save(board.path / "dashboard.json", board.known)
+    elif options.pages:
+        chosen, along, left = before_moving.choose(board.known, options.pages)
+        save(board.path / "dashboard.json", board.known)
+        return {"ok": True, "chosen": chosen, "come_along": along, "left_out": left, "numbers": len(board.known["numbers"])}
+    return {"ok": True, "pages": before_moving.list_pages(board.known), **({"chosen": board.known["pages_chosen"]} if "pages_chosen" in board.known else {})}
+
+
+def command_look(project, options):
+    board = boards.current(project, options.dashboard)
+    ask = before_moving.queries(board)
+    if options.connector:
+        return {"ok": True, "run": [{"id": name, "sql": sql} for name, sql in ask.items()], "next": "Run each as it is. Then: look --results FILE, with {id: rows}, and what it said in place of the rows where one failed."}
+    if options.results:
+        given = json.loads(text_from(options))
+        rows = {name: checks.rows_in(json.dumps(given[name])) if isinstance(given.get(name), list) else None for name in ask}
+        return before_moving.look(board, rows)
+    if options.database and options.command_line:
+        raise Problem("Give either --database or --with.")
+    if options.database or options.command_line:
+        found = checks.chart_rows(board, {sql: sql for sql in ask.values()}, Path(options.database).expanduser().resolve() if options.database else None, options.command_line)
+        return before_moving.look(board, {name: found[sql] for name, sql in ask.items()})
+    return before_moving.look(board)
+
+
+def command_connection(project, options):
+    board = boards.current(project, options.dashboard)
+    if "snowflake" not in board.known:
+        raise Problem("This dashboard doesn't name a Snowflake account. Ask them which connection to use.")
+    return {"ok": True, **snowflake_connection.find(board.known["snowflake"])}
 
 
 def command_begin(project, options):
@@ -451,7 +518,7 @@ def command_keep(project, options):
     path = project / STATE / "definitions.json"
     kept = load(path, {"definitions": []})["definitions"]
     by_name = {each["name"].casefold(): each for each in kept}
-    active = {str(each.get("kept")).casefold() for each in board.numbers.values()}
+    active = {str(each.get("kept")).casefold() for each in [*board.numbers.values(), *board.known.get("set_aside", {}).get("numbers", [])]}
     gone = {key: rule["name"] for key, rule in by_name.items() if rule.get("dashboard") == board.path.name and key not in active}
     if not ran and not gone:
         raise Problem("Nothing has run on the data yet. Run check first, so that only numbers that work are kept.")
@@ -776,6 +843,10 @@ def parse(arguments):
     file = (("file",), {"nargs": "?"})
     add("page", page.command, (("--file",), {"action": "store_true"}))
     add("read", command_read, (("where",), {}), (("--dialect",), {}), (("--moved",), {"nargs": "+", "default": []}))
+    add("pages", command_pages, (("pages",), {"nargs": "*"}), (("--all",), {"action": "store_true"}))
+    add("look", command_look, file, (("--database",), {}), (("--with",), {"dest": "command_line"}), (("--connector",), {"action": "store_true"}),
+        (("--results",), {"action": "store_true"}))
+    add("connection", command_connection)
     add("begin", command_begin)
     add("numbers", command_numbers, (("ids",), {"nargs": "*"}), (("--after",), {}))
     add("describe", command_describe)

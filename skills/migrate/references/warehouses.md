@@ -18,12 +18,19 @@ stops without blaming any number: they sign in again, and you run the same comma
 | PostgreSQL, Redshift | `psql -X --csv -v ON_ERROR_STOP=1 "<connection name>"` |
 | Databricks | `databricks api post /api/2.0/sql/statements -p <profile> --json @{request:<warehouse id>}` |
 
+**Snowflake, and they didn't name a connection:** `MIGRATE connection` looks for the one that reaches the account the dashboard's tables are in, and returns the
+command under `with`. Say what it does and wait for a yes, because it reads the list of their Snowflake connections: "May I look which of your Snowflake connections
+reaches this dashboard's tables? I only see their names, accounts, roles and warehouses." With `choose_from`, ask which one. Never guess a connection or a user name.
+
 BigQuery bills what a query reads. Say so before you start, and when the cap stops one, say how much it would read and ask.
 
 ## With a connector
 
 Use a query tool that is already here, or one their company connected in Atlan Trident ([connect](connect.md), then `mcp__search_tools` with
 "read-only SQL query on Snowflake", and run it with `mcp__call_read_tool` only).
+
+For `MIGRATE look --connector` it is the same: run what is under `run`, and give `{"table-1.sql": [rows], "values-1.sql": [rows]}` to `MIGRATE look --results` on stdin,
+with what the tool said in place of the rows where one failed.
 
 1. `MIGRATE check` returns the queries under `run`. A long one is only in its file: read it from there.
 2. Run each as it is. Give the rows to `MIGRATE results` on stdin, as the tool returned them:

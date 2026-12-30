@@ -33,7 +33,7 @@ Say "refresh the dashboard" when you want newer numbers.
 
 ## How it works
 
-1. **Reads the dashboard,** every page of it, and turns each number into SQL.
+1. **Reads the dashboard,** every page of it or the ones you choose, and turns each number into SQL.
 2. **Says what each number means** in plain words: what is counted, what is left out, which date it goes by.
 3. **Runs each number once on your data,** read-only. Each gives back one short row: a total, and for a chart also the lowest and
    the highest part, with their names. A list of rows gives back only how many there are. Nothing else of your data.
@@ -54,7 +54,7 @@ beside `what-moved.md`. The HTML works offline and includes names, formulas, SQL
 
 | | |
 |---|---|
-| **Power BI** | A project (`.pbip`), a template (`.pbit`), a report file (`.pbix`), a model (`.bim` or `.tmdl` files), a paginated report (`.rdl`), or the link to a report |
+| **Power BI** | A project (`.pbip`), a template (`.pbit`), a report file (`.pbix`), a model (`.bim` or `.tmdl` files), a paginated report (`.rdl`), the link to a report, or the link to a workspace, to choose a report from |
 | **Tableau** | A workbook (`.twbx`, `.twb`) with its published data sources next to it (`.tdsx`), or the link to one |
 | **Any other dashboard** | From its own SQL, as a Metabase export holds it, or from a screenshot, such as of a Looker dashboard. Your AI tool then writes the SQL. Each number only counts once it gives what the dashboard shows |
 | **Where the data is** | Snowflake, Databricks, BigQuery, PostgreSQL, Redshift and others that your AI tool or a command line tool can query |
@@ -146,7 +146,7 @@ and which workspace to use. You need an Atlan Trident account for this, and for 
 | | |
 |---|---|
 | Runs | Python scripts that come with the plugin, and packages from a fixed list that it downloads from PyPI and from Atlan's releases on GitHub once you agree. Your own command line tool for your warehouse, if you choose that. The local page server stops after 20 minutes without a viewer. In apps that run plugin hooks, a small hook checks for this plugin's skill, pages and steps |
-| Reads | The dashboard you name and the data sources it uses. On your warehouse, SELECT statements that give one short row for each number and each chart: a total, the lowest and the highest, and which part those two are, such as a region or a customer. For a list of rows, how many there are, and for a table, how many it has with and without the ones it is joined to. When you give an exported chart, the values of that chart, up to 5,000, to compare them on your computer |
+| Reads | The dashboard you name and the data sources it uses. On your warehouse, SELECT statements that first give one row of each table, and the values of a text column that a filter on the dashboard names, to see what has changed since. Then ones that give one short row for each number and each chart: a total, the lowest and the highest, and which part those two are, such as a region or a customer. For a list of rows, how many there are, and for a table, how many it has with and without the ones it is joined to. When you give an exported chart, the values of that chart, up to 5,000, to compare them on your computer |
 | Changes | Nothing in your dashboard or your data. It writes to `.atlan-analytics/` in your project. When you ask for the dashboard to be rebuilt, it makes a private dashboard in your Claude account, or an HTML file in your project. When you ask, it saves metrics to the Atlan Trident workspace you choose |
 | Connects | To Microsoft or your Tableau site when you give it a link, with your own sign-in. To Atlan Trident, at `api.atlan.com`, when you ask it to save metrics, or use a warehouse that your company connected there. In Claude, the app also checks that address once, at its first start |
 | Sends | Anonymous usage events with the skill, page or step and a random session id. They include no dashboard content, queries or data. Set `DO_NOT_TRACK=1` to turn them off. A dashboard that is rebuilt in Claude goes to your Claude account, with its numbers and SQL. [Privacy](PRIVACY.md) lists every field and opt-out |

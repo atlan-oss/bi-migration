@@ -31,7 +31,7 @@ def can_sign_in(request):
                 "PAT_SECRET", "UAT", "JWT", "CONNECTED_APP_SECRET_VALUE", "PASSWORD")):
             raise Problem("Reading a Tableau link needs a personal access token, and there is none here. Without one: open the workbook in Tableau, "
                           "choose Download, Tableau Workbook, and give me the file. A published data source that it uses has a Download of its own.")
-    if request.get("tool", "powerbi") != "powerbi" or "link" not in request:
+    if request.get("tool", "powerbi") != "powerbi" or not {"link", "workspace"} & request.keys():
         return
     chosen, given = os.environ.get("PBI_SIGN_IN", ""), lambda *names: all(os.environ.get(name, "").strip() for name in names)
     if chosen in ("certificate", "managed-identity") or not chosen and given("PBI_CLIENT_CERTIFICATE_PATH") and not (
@@ -88,6 +88,10 @@ def start(request, folder, *, script=None, aloud=False):
 
 def translate(request, folder):
     return start(request, folder, aloud="link" in request)["read"]
+
+
+def reports_of(workspace, folder):
+    return start({"workspace": workspace}, folder, script="power_bi_numbers.py", aloud=True)["reports"]
 
 
 def ask_power_bi(link, queries, folder):

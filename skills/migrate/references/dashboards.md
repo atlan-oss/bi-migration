@@ -20,8 +20,11 @@ Read only the part you need. Never ask for a password, key or token, and never o
    model's formulas. Not its data. Shall I?"
 2. Run `MIGRATE read <link>` in the background, because it waits for the sign-in, and tell them to sign in. Where no browser can open, it prints
    an address and a code: give them both. It remembers the sign-in for about an hour.
-3. It needs at least Contributor on the workspace. When Power BI refuses, tell them what `error` says to ask for, and offer the file: in Power BI,
-   **File**, **Download this file**, with the report and its data. That file holds rows of data, so ask first.
+3. It needs at least Contributor on the workspace. When Power BI refuses, tell them what `error` says to ask for, and offer the file: they download it in Power
+   BI with **File**, **Download this file**, or [you do it in their browser](power-bi-browser.md). It can hold rows of data, so ask first.
+
+**The link of a workspace:** the same sign-in. `MIGRATE read <link>` then returns only the names of its reports and their pages, and reads none of them. Ask "Which
+report should I move?", with the page counts beside the names, and read the one they pick by its `link`. One report only: name it and go on.
 
 A report in **My workspace** can only be downloaded.
 
@@ -33,6 +36,15 @@ data source that it uses. Keep the files in one folder and give that folder to `
 Without download rights, a personal access token works. The person makes it in Tableau under **My Account Settings**, and sets it in the
 environment that this app starts with, never in the chat: `TABLEAU_SERVER_URL`, `TABLEAU_SITE`, `TABLEAU_PAT_NAME` and `TABLEAU_PAT_SECRET`. Then
 `MIGRATE read <link>`.
+
+Other ways to sign in work too, each set in the environment that this app starts with, together with `TABLEAU_SERVER_URL` and `TABLEAU_SITE`. Offer them only when a token
+isn't possible, or when they are set already:
+
+| | |
+|---|---|
+| **Tableau Server, or Tableau Cloud without single sign-on or a second factor** | `TABLEAU_USERNAME` and `TABLEAU_PASSWORD` |
+| **A connected app that their admin set up** | `TABLEAU_CONNECTED_APP_CLIENT_ID`, `TABLEAU_CONNECTED_APP_SECRET_ID`, `TABLEAU_CONNECTED_APP_SECRET_VALUE` and `TABLEAU_USERNAME` |
+| **A token that another system made** | `TABLEAU_JWT`, or `TABLEAU_UAT` for a unified access token |
 
 **A published data source that can't be downloaded:** the workbook has a copy of its fields, and only where the tables are is missing. It is on the
 data source's page in Tableau, under **Lineage**. Write it next to the workbook as `<data source name>.lineage.json`, and read again:

@@ -100,9 +100,12 @@ def exact(value, pattern):
 
 def drawn_tile(board, tile, number):
     value = number.get("value")
-    text = formatted(value, number.get("format")) if "value" in number else ""
+    if number.get("text"):   # its answer is a name, such as the best customer
+        text = " ".join(str(value).split())[:200]
+    else:
+        text = formatted(value, number.get("format")) if "value" in number else ""
     return {"id": f"{tile['id']}.{number['id']}", "value": shown.as_number(value), "counts": number.get("meaning") or "", "sql": number.get("sql") or "",
-            "title": tile["title"] if len(tile["numbers"]) == 1 else label(number), "text": text or "–", "exact": exact(value, number.get("format")) if text else "",
+            "title": tile["title"] if len(tile["numbers"]) == 1 else label(number), "text": text or "–", "exact": exact(value, number.get("format")) if text and not number.get("text") else "",
             "note": number.get("note") or tile.get("subtitle") or "", "status": says(board, number, "total")}
 
 
@@ -147,13 +150,14 @@ def spec(board, parts):
     for tile in board.tiles.values():
         page = pages.setdefault(tile["page"], {"title": tile["page"], "tiles": [], "charts": []})
         for number in (board.numbers[name] for name in tile["numbers"]):
-            if number.get("text"):
+            if number.get("text") and (tile["by"] or number.get("declared_text") or not str(number.get("value") or "").strip()):
                 missing.append({"title": tile["title"], "why": "a text, not a number"})
             elif tile["by"]:
                 page["charts"].append(drawn_chart(board, tile, number, parts.get(tile["id"], {})))
             else:
                 page["tiles"].append(drawn_tile(board, tile, number))
     missing += [{"title": each["title"], "why": "a list of rows"} for each in board.lists.values()]
+    missing += [{"title": page, "why": "a page that you left out"} for page in dict.fromkeys(each["page"] for each in board.known.get("set_aside", {}).get("tiles", []))]
     if not any(page["tiles"] or page["charts"] for page in pages.values()):
         raise Problem("There is no number on this dashboard to put on a page.")
     everything = [each for page in pages.values() for each in (*page["tiles"], *page["charts"])]

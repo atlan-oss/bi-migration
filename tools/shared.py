@@ -21,7 +21,7 @@ NEWER = {'154406d9f479e047a21e9838b44e0f9a1244865e93ea2bafc1794bf553533465': 'c7
          '9985dbf1718ee4a22e27b46ddf9df955128e284bb73dd10f093901571a0d393f': '51fb80373510b4810aec806219d5ee9aba6ccf6fefb9b6e5af0fafb065ab6241'}
 
 # Both plugins ship this one too, and the engine doesn't have it yet.
-ADDED = {'claude_dashboard.py': '8d1ce4435ce35c27fd3472da4725d66636954d4b1977b035e40d20e0d786b964'}
+ADDED = {'claude_dashboard.py': '7709798a744032f96a4cc859bc811826674a8ee17e30400ec03dfbeb49ef9123'}
 
 
 def copies(root, scripts=None):

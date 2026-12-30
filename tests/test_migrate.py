@@ -813,7 +813,7 @@ class OtherDashboardsTest(WholeCase):
         (self.folder / 'notes.txt').write_text('x', encoding='utf-8')
         for where, word in ((self.folder / 'notes.txt', "can't be read"), (self.folder / 'none.pbix', 'no file'), (self.project, 'no Power BI or Tableau file'),
                             ('https://app.powerbi.com/groups/me/reports/0a1b2c3d-0000-4000-8000-000000000001', 'My workspace'),
-                            ('https://app.powerbi.com/groups/0a1b2c3d-0000-4000-8000-000000000001', 'Open one report'), ('https://example.com/report', 'not the address'),
+                            ('https://app.powerbi.com/groups/0a1b2c3d-0000-4000-8000-000000000001/dashboards/0a1b2c3d-0000-4000-8000-000000000002', 'Open one report'), ('https://example.com/report', 'not the address'),
                             ('https://public.tableau.com/app/profile/someone/viz/Sales/Overview', 'Tableau Public'), ('https://public.tableau.com/views/Sales/Overview', 'Tableau Public')):
             self.assertIn(word, self.bad('read', where)['error'], where)
         self.assertIn('Read one at a time', self.bad('read', self.two_reports())['error'])

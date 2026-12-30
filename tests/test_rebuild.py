@@ -179,6 +179,22 @@ class RebuildTest(PageCase):
         self.good('compare', send={'n1': '£250'})
         self.assertEqual('Power BI shows £250', self.spec(database)['tiles'][0]['status'])
 
+    def test_a_tile_whose_answer_is_a_name_is_on_the_page(self):
+        """The cheapest crew is an answer like any other. A title that someone declared as a text is none."""
+        dashboard = {**shop(), 'numbers': [number('n1', 'SELECT MIN(t.region) AS v FROM shop.orders t', meaning='First region.'), number('n2', 'SELECT MAX(t.region) AS v FROM shop.orders t', meaning='x')]}
+        dashboard['tiles'] = [{'id': f't{n}', 'page': 'Overview', 'title': f'Region {n}', 'by': [], 'numbers': [f'n{n}'], 'sql': 'x'} for n in (1, 2)]
+        self.place(dashboard)
+        self.good('describe', send={'n2': {'text': True}})
+        page = self.spec(self.database())
+        self.assertEqual([('Region 1', 'North', None, '')], [(each['title'], each['text'], each['value'], each['exact']) for each in page['tiles']])
+        self.good('compare', send={'n1': ' north '})
+        board = boards.Dashboard(self.state / 'dashboards/shop')
+        self.assertEqual('The same as in Power BI', rebuild.says(board, board.numbers['n1'], 'total'))
+        self.good('compare', send={'n1': 'East'})
+        board = boards.Dashboard(self.state / 'dashboards/shop')
+        self.assertEqual('Power BI shows East', rebuild.says(board, board.numbers['n1'], 'total'))
+        self.assertNotIn('kept', board.numbers['n1'])
+
     def test_what_cannot_be_shown_is_named_and_never_left_out(self):
         database = self.chart('clusteredBarChart', sql='SELECT t.regio, SUM(t.amount) AS v FROM shop.orders t GROUP BY t.regio')
         page = self.spec(database)

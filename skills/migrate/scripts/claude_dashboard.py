@@ -88,7 +88,9 @@ SCRIPT = r'''(() => {
   dash.draw('value', (el) => {
     const row = one(loaded(el), el.dataset.key);
     el.textContent = row ? row.shown : '—';
-    el.style.fontSize = `min(var(--cds-font-size-title), ${165 / el.textContent.length}cqw)`;   // a long number stays on one line
+    const words = row && row.value === null && row.shown.length > 24;   // a name can go over several lines, and a long number can't
+    el.style.whiteSpace = words ? 'normal' : '';
+    el.style.fontSize = words ? 'var(--cds-font-size-heading)' : `min(var(--cds-font-size-title), ${165 / el.textContent.length}cqw)`;
   });
   dash.draw('text', (el) => { const row = one(loaded(el), el.dataset.key); el.textContent = (row && row[el.dataset.field]) || ''; });
   dash.draw('exact', (el) => {

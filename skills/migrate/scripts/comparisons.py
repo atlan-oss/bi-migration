@@ -244,6 +244,9 @@ def compare_shown(board, given):
             unclear.append(f"{label(number)} only means something by {', '.join(number['by'])}. Compare its chart: compare --tile {number['tile']}")
         elif "value" not in number:
             unclear.append(f"{label(number)} hasn't run on the data yet. Run check first.")
+        elif number.get("text"):
+            compare_total(board, number, str(seen), " ".join(str(seen).split()).casefold() == " ".join(str(number["value"]).split()).casefold())
+            done += 1
         else:
             warning = currency_conflict(number, seen)
             same = None if warning else shown.agrees(number["value"], seen, mark, shown.is_share(number.get("format")), SLACK.get(board.dialect, 1e-9))
