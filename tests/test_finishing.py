@@ -197,6 +197,15 @@ class FinishingTest(Case):
     def file(self, reply):
         return json.loads(Path(reply['file']).read_text(encoding='utf-8'))['items']
 
+    def test_a_query_is_not_called_like_its_metric(self):
+        """A chart of orders by region is often titled only "Orders", and then a team sees "Orders" twice."""
+        path = self.state / 'dashboards/shop/dashboard.json'
+        dashboard = json.loads(path.read_text(encoding='utf-8'))
+        dashboard['tiles'][-1].update(title='Revenue', by=['sales_region'])
+        self.place(dashboard)
+        self.share()
+        self.assertEqual(['Revenue by sales region'], self.good('queries', WORKSPACE)['items'])
+
     def test_two_charts_with_the_same_sql_are_saved_once(self):
         path = self.state / 'dashboards/shop/dashboard.json'
         dashboard = json.loads(path.read_text(encoding='utf-8'))

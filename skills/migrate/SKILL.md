@@ -170,7 +170,7 @@ the metric Sales, asked for the North.
 
 ## 8. Check for the offer, then answer
 
-**Before you write the answer,** look at the reply to `keep`. With `"offer_to_share": true`, the answer ends with an offer, as its fifth point. Without it, or
+**Before you write the answer,** look at the reply to `keep`. With `"offer_to_share": true`, the answer ends with an offer. Without it, or
 when they already said what should happen with these numbers, there is none: if they asked to save them for the team, go on with
 [saving to Trident](references/shared-metrics.md). They said that everything stays on this computer: no offer. Otherwise check whether a tool's name ends in `registry__list_workspaces`:
 
@@ -179,18 +179,28 @@ when they already said what should happen with these numbers, there is none: if 
   Trident, also made by Atlan, which you can request here: https://atlan.com/trident. If your company already uses it, tell me and I'll help you
   connect it." Leave opening the link to them.
 
-Then answer, short, in this order. Leave out a point that has nothing to say, such as "nothing is missing", say each thing once, and don't make headings of these points:
+Then answer. Write it like this, as one short message in plain paragraphs, without these remarks, without numbering and without headings such as "Compared or not":
 
-1. **The page:** its link, and one line on what is on it. "Your new dashboard: all 20 pages, with 174 numbers and 60 charts from your own data." Without a page: how many numbers became rules. Then how to get
-   newer numbers, in words that they can say, never as a command: "Say 'refresh the dashboard' when you want today's numbers."
-2. **What isn't on it,** and why in plain words: what has no SQL, `left_out` and `charts_without_data`. One line when it is only a title or a forecast.
-3. **What they should know:** up to three points that change how someone reads a number, such as a formula that leaves something out, a caption that said something else than its formula, or a number that only holds
-   for one choice in a filter (`one_choice_only`).
-4. **Compared or not, in one sentence.** "The formulas are the ones from Power BI. I haven't compared the results with what Power BI shows: send me a screenshot of it before you switch it off, and I will." After a comparison:
-   how many are the same, and each one that differs with both numbers. Never count what wasn't compared as open work, and never say "0 of 7".
-   Count those under `equal_but_filters_not_confirmed` and `equal_but_from_different_days` on their own, never among the ones that are the same.
-5. **The offer,** when the command above worked. It is the last thing they read, and the only question. Without it, end with two questions that these rules answer now, with a breakdown from the
-   dashboard's own charts: "What is our rework cost by crew member?" Any AI tool that opens this folder finds the rules in `.atlan-analytics/definitions.json`.
+> Your new dashboard is ready: `<link to the page>`, 4 pages with 38 numbers and 12 charts from your own data. Say "refresh the dashboard" when you want newer numbers.
+>
+> Not on it: the sales forecast. Power BI works it out itself, so there is no formula to take over.
+>
+> Good to know:
+> - **Revenue** leaves out refunded orders.
+> - **Late orders** said "after the promised date", and its formula gives two more days. The new page says what it counts.
+>
+> The formulas are the ones from Power BI. I haven't compared the results with what it shows: send me a screenshot of it before you switch it off, and I will.
+>
+> Your team can use these same numbers in their own AI tools, without opening Sales overview. Shall I save the 6 metrics behind them, such as Revenue, Orders and Margin, to Atlan Trident?
+
+- **The first line** is the link and what is on the page. Without a page: how many numbers became rules.
+- **Not on it:** what has no SQL, `left_out` and `charts_without_data`, with the reason in plain words. When nothing is missing, leave the paragraph out.
+- **Good to know:** up to three points that change how someone reads a number, such as what it leaves out, a caption that said something else than its formula, or a number that only holds for one choice in a filter
+  (`one_choice_only`). Only what you know from the formula or its SQL: never "presumably".
+- **Compared:** one sentence. After a comparison: how many are the same, and each one that differs with both numbers. Never count what wasn't compared as open work, and never say "0 of 7". Count those under
+  `equal_but_filters_not_confirmed` and `equal_but_from_different_days` on their own, never among the ones that are the same.
+- **The offer,** when the command above worked. It is the last thing they read, and the only question. Without it, end with two questions that these rules answer now, with a breakdown from the dashboard's own charts:
+  "What is our rework cost by crew member?" Any AI tool that opens this folder finds the rules in `.atlan-analytics/definitions.json`.
 
 **The offer:** one or two lines and a question, in your own words, that start from this dashboard and its `metrics`: how many, and two or three names. Say what the team gains first, and
 Atlan Trident second. They can **use** the numbers then: write "use", because "get" says that it happens by itself. Use only these facts:

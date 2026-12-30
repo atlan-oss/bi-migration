@@ -143,18 +143,19 @@ class AFilterThatWasInViewTest(Case):
 class OneTitleForAMetricAndAQueryTest(Case):
     def test_each_is_told_by_its_id(self):
         board = {**shop(), 'numbers': [number('n1', 'SELECT SUM(t.amount) AS v\nFROM shop.orders t', meaning='All money.')]}
-        board['tiles'] = [{**tile('t1', 'n1', 'region', 'SELECT t.region, 2 * SUM(t.amount) AS v\nFROM shop.orders t\nGROUP BY t.region'), 'title': 'N1'}]
+        board['tiles'] = [{**tile('t1', 'n1', 'region', 'SELECT t.region, 2 * SUM(t.amount) AS v\nFROM shop.orders t\nGROUP BY t.region'), 'title': ''}]
+        board['numbers'][0]['name'] = board['tiles'][0]['title'] = 'Money by region'
         self.place(board)
         self.good('check', '--database', self.database())
         self.good('keep')
         self.good('metrics', WORKSPACE)
-        self.good('shared', WORKSPACE, send={'N1': 'metric_1'})
+        self.good('shared', WORKSPACE, send={'Money by region': 'metric_1'})
         self.good('queries', WORKSPACE)
-        self.good('shared', WORKSPACE, '--queries', send={'N1': 'sql_query_1'})
+        self.good('shared', WORKSPACE, '--queries', send={'Money by region': 'sql_query_1'})
         sent = json.loads((self.state / f'dashboards/shop/sent-{WORKSPACE}.json').read_text(encoding='utf-8'))
         back = [{'id': 'metric_1', 'is_released': True, 'metadata': {'definition': sent['metric_1']['definition']}}]
         reply = self.good('readback', WORKSPACE, '--company', 'acme', send=back)
-        self.assertEqual((['N1'], ['N1 (the query behind the chart)']), (reply['as_sent'], reply['not_read']))
+        self.assertEqual((['Money by region'], ['Money by region (the query behind the chart)']), (reply['as_sent'], reply['not_read']))
         self.assertEqual(['metric_1'], ['metric_1' for each in reply['links'] if 'metric_1' in each['link']])
         self.assertEqual(1, len(reply['links']))
         # The preview names what changes in a query, also when no metric changes.
@@ -163,7 +164,7 @@ class OneTitleForAMetricAndAQueryTest(Case):
         known['tiles'][0]['sql'] = known['tiles'][0]['sql'].replace('2 * SUM', '3 * SUM')
         path.write_text(json.dumps(known), encoding='utf-8')
         reply = self.good('metrics', WORKSPACE)
-        self.assertEqual(([], [{'name': 'N1', 'what': ['sql']}]), (reply['items'], reply['queries_that_change']))
+        self.assertEqual(([], [{'name': 'Money by region', 'what': ['sql']}]), (reply['items'], reply['queries_that_change']))
         self.assertNotIn('file', reply)
         self.assertIn('queries', reply['next'])
 

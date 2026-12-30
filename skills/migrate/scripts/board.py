@@ -169,6 +169,14 @@ def label(number):
     return number["name"] + (f" ({'; '.join(words)})" if words else "") + (f" no. {number['nth']}" if number.get("nth") else "")
 
 
+def titled(title, by):
+    """A chart's title, with what it is broken down by unless it says that already: "Orders by channel" where the dashboard has only "Orders"."""
+    by, words = [column.replace("_", " ") for column in by], title.replace("_", " ")
+    if re.search(r"\b(?:by|per|over)\b", words, re.I) or any(re.search(rf"(?<!\w){re.escape(column)}(?!\w)", words, re.I) for column in by):
+        return title
+    return f"{title} by {', '.join(by)}"
+
+
 def tell_apart(known):
     """Two numbers with one name would become one rule."""
     seen = {}

@@ -5,7 +5,7 @@ from calendar import month_name
 from datetime import date
 import re
 
-from board import Problem, label, rule_not_confirmed, state
+from board import Problem, label, rule_not_confirmed, state, titled
 from checks import axis, chart_rows, fingerprint
 from migration_report import without_a_day
 from comparisons import ordered_places, place_text, say_place, tile_queries
@@ -126,12 +126,7 @@ def drawn_chart(board, tile, number, found):
     rows, keys = found.get(sql, (None, {}))
     axis_kind, places = axis(board, tile)
     title = tile["title"] if len(tile["numbers"]) == 1 else f"{tile['title']}: {label(number)}"
-    by = [column.replace("_", " ") for column in tile["by"]]
-    words = title.replace("_", " ")
-    if not re.search(r"\b(?:by|per|over)\b", words, re.I) and not any(
-            re.search(rf"(?<!\w){re.escape(column)}(?!\w)", words, re.I) for column in by):
-        title += " by " + ", ".join(by)
-    chart = {"id": f"{tile['id']}.{number['id']}", "counts": number.get("meaning") or "", "sql": sql or "", "title": title, "kind": kind_of(tile.get("visual"), tile["by"], axis_kind), "by": list(tile["by"]), "note": tile.get("subtitle") or "",
+    chart = {"id": f"{tile['id']}.{number['id']}", "counts": number.get("meaning") or "", "sql": sql or "", "title": titled(title, tile["by"]), "kind": kind_of(tile.get("visual"), tile["by"], axis_kind), "by": list(tile["by"]), "note": tile.get("subtitle") or "",
              "status": says(board, number, tile["id"]), "parts": []}
     other = next((name for word, name in OTHERS.items() if word in (tile.get("visual") or "").casefold()), None)
     if other:

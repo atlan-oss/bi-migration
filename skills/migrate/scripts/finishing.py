@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import metric
-from board import STATE, Problem, from_other_days, label, not_confirmed, state
+from board import STATE, Problem, from_other_days, label, not_confirmed, state, titled
 from comparisons import tile_queries
 
 QUERY_SPEC = "1.0-draft.1"
@@ -90,7 +90,7 @@ def queries(board, workspace, without=(), coming=()):
         for sql in tile_queries(board, tile):
             shown = [board.numbers[name] for name, (own, _) in board.queries(tile).items() if own == sql]
             there = {each["id"]: each.get("in_trident", {}).get(workspace, {}).get("id") for each in shown}
-            title = tile["title"] if len(tile["numbers"]) == 1 else f"{tile['title']}: {', '.join(map(label, shown))}"
+            title = titled(tile["title"] if len(tile["numbers"]) == 1 else f"{tile['title']}: {', '.join(map(label, shown))}", tile["by"])
             if tile["id"] in without or not any(there.values()) and not there.keys() & set(coming):
                 continue
             if "error" in str([tile.get("checked", {}).get(each["id"], {}) for each in shown]):
