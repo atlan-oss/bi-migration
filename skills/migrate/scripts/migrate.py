@@ -890,6 +890,7 @@ def command_metrics(project, options):
     along = [finishing.under_its_name(each, names["sql_query"]) for each in along]
     queries = {"folded": [{"into": label(board.numbers[name]), "names": few([label(number) for number, _ in copies])}
                           for name, copies in groups.items() if name in accepted],
+               "numbers_covered": len(accepted) + sum(len(copies) for name, copies in groups.items() if name in accepted),
                "queries": [each["display_name"] for each in along if each["source_id"] not in known],
                "queries_that_change": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in along
                                        if each["source_id"] in known and each["definition"] != known[each["source_id"]]["definition"]]}

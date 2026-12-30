@@ -115,6 +115,7 @@ class WhatAMetricSaysTest(Shared):
         item, = json.loads(Path(self.good('metrics', WORKSPACE)['file']).read_text(encoding='utf-8'))['items']
         region, = [each for each in item['definition']['dimensions'] if each['name'] == 'region']
         self.assertIn('UPPER(RTRIM(t.region))', region['description'])
+        self.assertEqual(2, self.good('metrics', WORKSPACE)['numbers_covered'], 'said, so that nobody has to add up shortened lists')
 
     def test_the_first_ten_are_no_example_of_all(self):
         self.place({**self.board(), 'tiles': [self.board()['tiles'][0], {**self.board()['tiles'][1], 'sql': REGION + '\nORDER BY 2 DESC\nLIMIT 10'}]})
