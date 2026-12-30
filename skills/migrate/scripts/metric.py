@@ -294,7 +294,9 @@ def build(rule, parts, asked, file=None, maker="analytics-agent"):
         **({"dimensions": [{"name": called, "kind": "categorical", "datatype": "string", **({"sql": column} if isinstance(column, str) else column)}
                            for called, column in asked["dimensions"].items()]} if asked.get("dimensions") else {}),
         "mandatory_filters": parts["filters"], "exclusions": rules.get("exclusions", []),
-        "examples": [{"source": maker, "question": f"What is our {rule['name']}?", "sql": rule["sql"]}],
+        "examples": [{"source": maker, "question": question, "sql": sql, **details} for question, sql, details in
+                     [(f"What is our {rule['name']}?", rule["sql"], {}), *asked.get("examples", [])]],
+        **({"population": asked["population"]} if asked.get("population") else {}),
         "provenance": {"source": rule.get("came_from", "the person"), "proposed_by": maker}}
     metadata = {"name": name, "display_name": rule["name"], "workspace_id": asked["workspace_id"], "source_id": f"{maker}/{name}",
             "description": meaning + (("" if meaning.endswith((".", "!", "?")) else ".") + f" Calculated on {file}." if file else ""),

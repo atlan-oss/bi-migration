@@ -109,10 +109,13 @@ def queries(board, workspace, without=(), coming=()):
                               "usage_note": f"The query behind one chart of {board.known['dashboard']}. For another breakdown, use the metric itself.",
                               "extensions": chart_compared(board, tile, shown)}})
             items[-1]["metrics"] = [each for each in there.values() if each]
+    by_sql = {}
     for item, title in zip(items, told_apart(titles)):
         name = f"{board.path.name[:60]}-{metric.short_name(title)}"
         item.update(name=name, display_name=title, source_id=f"bi-migration/{board.path.name}/query/{name}")
-    return items, left
+        first = by_sql.setdefault(item["definition"]["sql"], item)
+        first["metrics"] = list(dict.fromkeys([*first["metrics"], *item["metrics"]]))
+    return list(by_sql.values()), left
 
 
 def told_apart(titles):
@@ -189,8 +192,9 @@ def fingerprint(definition):
 
 def what_changes(before, now):
     """The fields of a saved metric or query that the next save changes, in words of its form."""
-    ours, theirs = ({**item["definition"], "name": item.get("display_name"), "description": item.get("description")} for item in (now, before))
-    names = {"extensions": "whether it was compared", "output": "unit or type", "source": "where its data comes from", "examples": "its example question"}
+    ours, theirs = ({**item["definition"], "name": item.get("display_name"), "description": item.get("description"),
+                     "search_text": item.get("search_text")} for item in (now, before))
+    names = {"extensions": "whether it was compared", "output": "unit or type", "source": "where its data comes from", "examples": "its examples"}
     return [names.get(field, field) for field in dict.fromkeys([*ours, *theirs]) if field != "version" and ours.get(field) != theirs.get(field)]
 
 

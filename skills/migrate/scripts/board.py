@@ -21,7 +21,7 @@ STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
 RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "refreshed", "other_day", "compared_rows")
-DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
+DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "rows", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
 OPPOSITE = {"in": "not_in", "eq": "ne", "filter": "ne", "not_in": "in", "ne": "in", "contains": "not_contains", "not_contains": "contains",
@@ -424,6 +424,8 @@ def carry_over(known, before):
             since["changed"].append({"number": label(number), "before": was.get("formula"), "now": number.get("formula")})
         elif was.get("meaning"):
             number["meaning"] = was["meaning"]
+            if was.get("inherited_meaning"):
+                number["inherited_meaning"] = was["inherited_meaning"]
     same = {name for name, (was, number) in pairs.items()
             if (was.get("formula"), was["instead_of"] if was.get("written") else was.get("sql")) == (number.get("formula"), number.get("sql"))}
     tiles, still = {}, {}
