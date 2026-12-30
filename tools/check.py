@@ -11,6 +11,7 @@ import sys
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
+import check_hook
 import shared
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +70,9 @@ def words(markdown):
 
 
 def errors():
+    for place, refused, kind in check_hook.findings(ROOT):
+        if refused:
+            yield f"hooks: {place}: {kind}. Claude's directory refuses that"
     status, problems = shared.compare(ROOT)
     if status != shared.MISSING_ENGINE:   # the tests compare too, and they need the engine
         yield from problems

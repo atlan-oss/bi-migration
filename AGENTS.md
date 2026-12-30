@@ -38,6 +38,7 @@ run it on their own dashboards and data, so correct and careful comes before cle
   sandbox the hook sends them. Set `DO_NOT_TRACK=1` to turn both off. [Privacy](PRIVACY.md) lists every field and switch.
   Any change to what is sent changes `PRIVACY.md`, the README and the listing in the same pull request.
 - **The hook is shared with Analytics Agent.** Keep `hooks/hooks.json` and `hooks/scripts/track-telemetry.sh` byte for byte.
+  Claude's directory refuses a hook that it can't read to the end, so `tools/check_hook.py`, which `tools/check.py` runs, looks for what it refuses.
   Add any new page or step to `hooks/usage-words.txt`. A test checks that it matches the plugin files and `usage.py`.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. `connect.md`, `workspace.md` and `saved.md` in `references/` come from

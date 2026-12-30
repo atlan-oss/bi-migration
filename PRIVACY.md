@@ -67,7 +67,7 @@ Your computer's `curl` sends an event, for a few seconds at most, and nothing wa
 | `plugin`, `plugin_version`, `skill` | `bi-migration`, `1.0.0`, `migrate` | This plugin |
 | `harness`, `os` | `claude-code`, `macos` | A coarse label for the app and the operating system |
 | `session` | a random id | Made on your computer. The hook makes a new one for each conversation, and in Claude Code the script uses it too. Otherwise the script makes its own, and replaces it after 30 minutes without use |
-| `step`, `secs_since_prev` | `3`, `42` | The order and timing of events in that session |
+| `step`, `secs_since_prev` | `3`, `42` | The order and timing of the scripts' own events in that session. From the hook always `1` and empty |
 | `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The first two are the same in every event. The last says whether a tool, a page or a slash command caused it |
 
 **Never in an event:** questions, answers or a number from them, SQL, the names of your files, tables, columns or measures, paths,
