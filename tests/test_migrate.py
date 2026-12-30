@@ -648,7 +648,7 @@ class WholeDashboardTest(WholeCase):
                                                                                    rework['definition']['output']['unit'], rework['definition']['version']))
         self.assertTrue(rework['source_id'].startswith('bi-migration/'))
         items = {each['name']: each['definition'] for each in json.loads(Path(made['file']).read_text(encoding='utf-8'))['items']}
-        self.assertEqual([{'name': 'crew_name', 'kind': 'categorical', 'datatype': 'string', 'sql': 't.crew_name'}], items['rework'].get('dimensions'))
+        self.assertEqual({'crew_name': 'string', 'crew_type': 'string', 'project_id': 'string', 'work_date': 'timestamp'}, {each['name']: each['datatype'] for each in items['rework']['dimensions']}, 'not the row itself, and not the task type that the number fixes')
         self.assertEqual(('GBP', None), (items['gross-margin']['output'].get('unit'), items['late-jobs']['output'].get('unit')), 'what the format says')
         self.assertEqual('t.work_date', rework['definition']['source']['timeframe_column'])
         self.good('shared', 'workspace_01team', send={'Rework': 'metric_01abc', 'Late Jobs': 'metric_01abd'})
@@ -681,7 +681,7 @@ class WholeDashboardTest(WholeCase):
         self.assertIn(rule['column'], '\n'.join(rule['sql']))
         self.assertRegex('\n'.join(rule['sql']), r'(?i)over|<=')
         left = self.good('metrics', 'workspace_01team')
-        self.assertEqual(({'Revenue', 'Paid', 'To date'}, {'Running', 'Rank'}), (set(left['items']), {each['name'] for each in left['left_out']}))
+        self.assertEqual(({'Revenue', 'To date'}, {'Running', 'Rank'}, [{'into': 'Revenue', 'names': ['Paid']}]), (set(left['items']), {each['name'] for each in left['left_out']}, left['folded']))
         chart, = self.rules()['To date']['broken_down']
         self.assertEqual((['month'], True), (chart['by'], 'month' in '\n'.join(chart['sql']).lower()))
         self.assertNotIn('broken_down', self.rules()['Paid'], 'anyone can break that one down')

@@ -143,7 +143,7 @@ class AFilterThatWasInViewTest(Case):
 class OneTitleForAMetricAndAQueryTest(Case):
     def test_each_is_told_by_its_id(self):
         board = {**shop(), 'numbers': [number('n1', 'SELECT SUM(t.amount) AS v\nFROM shop.orders t', meaning='All money.')]}
-        board['tiles'] = [{**tile('t1', 'n1', 'region', 'SELECT t.region, SUM(t.amount) AS v\nFROM shop.orders t\nGROUP BY t.region'), 'title': 'N1'}]
+        board['tiles'] = [{**tile('t1', 'n1', 'region', 'SELECT t.region, 2 * SUM(t.amount) AS v\nFROM shop.orders t\nGROUP BY t.region'), 'title': 'N1'}]
         self.place(board)
         self.good('check', '--database', self.database())
         self.good('keep')
@@ -160,7 +160,7 @@ class OneTitleForAMetricAndAQueryTest(Case):
         # The preview names what changes in a query, also when no metric changes.
         path = self.state / 'dashboards/shop/dashboard.json'
         known = json.loads(path.read_text(encoding='utf-8'))
-        known['tiles'][0]['sql'] = known['tiles'][0]['sql'].replace('t.region, SUM', 't.region, 2 * SUM')
+        known['tiles'][0]['sql'] = known['tiles'][0]['sql'].replace('2 * SUM', '3 * SUM')
         path.write_text(json.dumps(known), encoding='utf-8')
         reply = self.good('metrics', WORKSPACE)
         self.assertEqual(([], [{'name': 'N1', 'what': ['sql']}]), (reply['items'], reply['queries_that_change']))

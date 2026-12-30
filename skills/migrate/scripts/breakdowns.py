@@ -7,15 +7,18 @@ twice. What another number's chart gave proves nothing, because its filter can h
 import hashlib
 import re
 
+import families
 import metric
 import shown
+from board import label
 
 MOST = 40
 JOINS = "joins-"   # what the check of a set of joins is called
 HOW = {"LEFT", "RIGHT", "FULL", "OUTER", "INNER", "CROSS", "NATURAL", "ASOF"}
 TYPES = {"date": ("time", "date"), "datetime": ("time", "timestamp"), "datetime2": ("time", "timestamp"), "timestamp": ("time", "timestamp"),
-         "int64": ("categorical", "integer"), "integer": ("categorical", "integer"), "double": ("categorical", "decimal"), "decimal": ("categorical", "decimal"),
-         "real": ("categorical", "decimal"), "boolean": ("categorical", "boolean")}
+         **dict.fromkeys(("int64", "integer", "int", "bigint", "smallint"), ("categorical", "integer")),
+         **dict.fromkeys(("double", "decimal", "real", "numeric", "number", "float", "currency"), ("categorical", "decimal")),
+         **dict.fromkeys(("boolean", "bool"), ("categorical", "boolean"))}
 
 
 class Odd(Exception):
@@ -128,6 +131,7 @@ class Query:
             raise Odd
         self.columns = list(zip(tile.get("by_tables") or [None] * len(columns), tile["by"], columns))
         self.one_select = [name for name, _ in found].count("SELECT") == 1
+        self.group = parts.get("GROUP BY")
         self.where = parts.get("WHERE", "")
         self.folded = folded_part(selected, parts.get("GROUP BY", "")) if self.one_select else None
 
@@ -174,13 +178,105 @@ def same_formula(number, parts, query, names):
     filters = metric.pieces(query.where, "AND") if query.where else []
     if any(token[0].upper() == "OR" for token in metric.tokens(query.where)):
         filters = [f"({query.where})"]
-    plain = lambda text: squeezed(text).replace("(", "").replace(")", "")   # noqa: E731  only the brackets around it all differ
+    plain = families.signature
     return plain(renamed(query.formulas.get(number["id"], ""), names)) == plain(parts["selected"][parts["value"]][0]) and sorted(
-        plain(renamed(each, names)) for each in filters) == sorted(map(plain, parts["filters"]))
+        (plain(renamed(each, names)) for each in filters), key=repr) == sorted(map(plain, parts["filters"]), key=repr)
 
 
 def kind_of(datatype):
     return TYPES.get(str(datatype).lower(), ("categorical", "string"))
+
+
+def source_columns(source):
+    tables = Tables(source)
+    first = tables.first
+    closing = next((token for token in metric.tokens(first) if token[0] == ")"), None) if first.startswith("(") else None
+    if not closing:
+        return {}
+    rest = first[closing.end():].strip()
+    alias = re.fullmatch(rf"(?:AS\s+)?({families.IDENTIFIER})", rest, re.I)
+    select = metric.clauses(first[1:closing.start()])
+    if (not alias and (rest or tables.joins)) or not select or select[0][0] != "SELECT":
+        return {}
+    columns = {}
+    for item in metric.pieces(re.sub(r"^DISTINCT\s+", "", select[0][1], flags=re.I), ","):
+        expression, name = metric.without_alias(item)
+        if not name and re.fullmatch(families.COLUMN, expression, re.I):
+            name = list(metric.TOKENS.finditer(expression))[-1][0]
+        if not name or metric.bare(name).casefold() in columns:
+            return {}
+        columns[metric.bare(name).casefold()] = (metric.bare(name), f"{alias[1]}.{name}" if alias else name)
+    return columns
+
+
+def dimensions(board, number, parts, ways, folded):
+    try:
+        columns = source_columns(parts["tables"])
+    except Odd:
+        columns = {}
+    known = [{name.casefold(): str(kind).casefold() for name, kind in table["columns"].items()} for table in board.known["tables"]]
+    matching = [cols for cols in known if columns and columns.keys() <= cols.keys()]
+    known = matching or known
+
+    def kinds(name):
+        return {cols[name] for cols in known if name in cols}
+
+    formula = parts["selected"][parts["value"]][0]
+    held = families.without_cases(formula)
+    filters = [condition for text in parts["filters"] if (fixed := families.conditions(text)) for condition in fixed.values()]
+    fixed = {families.column_name(each.column).casefold() for each in [*filters, *(held[1].values() if held else ())]}
+    found, expressions = {}, set()
+
+    def add(name, sql, kind, datatype):
+        key, expression = name.casefold(), families.words(sql)
+        if key not in fixed and key not in found and expression not in expressions and len(found) < MOST and datatype not in ("integer", "decimal"):
+            found[key] = (name, {"kind": kind, "sql": sql, "datatype": datatype})
+            expressions.add(expression)
+
+    for way in ways:
+        add(*(way[key] for key in ("name", "sql", "kind", "datatype")))
+    extra, rest = [(families.column_name(each.column), each.column) for each in folded], list(columns.values())
+    if rest and rest[0][0].casefold().endswith("id"):   # what comes first and is called an id is most often the row itself: one group for each row says nothing
+        rest = rest[1:]
+    for name, sql in [*extra, *rest]:
+        types = kinds(name.casefold())
+        if len(types) == 1 and (datatype := next(iter(types))) in (
+                "string", "text", "varchar", "char", "boolean", "bool", "date", "datetime", "datetime2", "timestamp"):
+            add(name, sql, *kind_of(datatype))
+    return dict(found.values())
+
+
+def examples(board, number, parts, tables, dimensions, parsed):
+    def grouping(sql):
+        folded = re.fullmatch(families.FOLDED_COLUMN, sql, re.I)
+        return families.words(folded["folded"] if folded else without_folding(sql))
+
+    keys = {grouping(value["sql"]): name for name, value in dimensions.items()}
+    seen = set()
+    for tile in board.charts_of(number):
+        checked = tile.get("checked", {}).get(number["id"])
+        if checked is None or "error" in checked or number["id"] not in board.queries(tile):
+            continue
+        sql, called = board.queries(tile)[number["id"]]
+        query = parsed.get(id(tile)) if sql == tile.get("sql") else query_of({**tile, "sql": sql, "values": {number["id"]: called}})
+        if sql in seen or not query or not query.group or not metric.only_reads(sql) or metric.ADDRESS.search(sql):
+            continue
+        try:
+            original, available = Tables(parts["tables"]), Tables(tables)
+            if not {meaning(join) for join in original.joins} <= {meaning(join) for join in query.tables.joins}:
+                continue
+            if original.first.startswith("(") and families.words(original.first) != families.words(query.tables.first):
+                continue
+            count = len(available.joins)
+            names = available.names_in(query.tables)
+        except Odd:
+            continue
+        if len(available.joins) != count or not same_formula(number, parts, query, names):
+            continue
+        by = [keys.get(grouping(renamed(column, names))) for _, _, column in query.columns]
+        if by and all(by):
+            seen.add(sql)
+            yield f"What is our {label(number)} by {', '.join(by)}?", sql, {"group_by": by}
 
 
 def ways(board, number, parsed=None):

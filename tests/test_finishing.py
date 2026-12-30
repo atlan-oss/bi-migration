@@ -3,9 +3,11 @@ and jobs of the plugin that came before."""
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from test_migrate import Case, number, shop, tile
 import finishing
+import migrate
 
 WORKSPACE = 'workspace_01abc'
 SCHEMAS = Path(__file__).parent / 'fixtures/trident'
@@ -91,6 +93,85 @@ class FinishingTest(Case):
         self.good('compare', send={'n1': 260})
         self.assertEqual(('unmeasured', ['filters_not_confirmed']), (self.parity(self.items()['Revenue'])['parity'], self.parity(self.items()['Revenue'])['reasons']))
 
+    def with_copy(self):
+        board = shop()
+        source = '(SELECT region, status, id, amount FROM shop.orders) t'
+        board['numbers'] = [
+            {**number('n1', f'SELECT SUM(t.amount) AS v FROM {source}'), 'name': 'Revenue'},
+            number('n2', f"SELECT SUM(CASE WHEN UPPER(RTRIM(t.region)) = 'NORTH' THEN t.amount END) AS v FROM {source}",
+                   called='North Revenue', formula='CALCULATE([Revenue], Orders[region] = "North")'),
+        ]
+        board['tiles'] = [tile('t1', 'n1', 'region', f'SELECT t.region, SUM(t.amount) AS v FROM {source} GROUP BY t.region')]
+        self.place(board)
+        self.ready()
+
+    def test_metrics_fold_copies_and_include_dimensions_examples_and_population(self):
+        self.with_copy()
+        reply = self.good('describe', send={'n1': {'meaning': 'All sales.', 'rows': 'One row per order.', 'other_names': ['Sales']}})
+        self.assertEqual([], reply['without_meaning'])
+        self.good('keep')
+        reply = self.good('metrics', WORKSPACE)
+        self.assertEqual([{'into': 'Revenue', 'names': ['North Revenue']}], reply['folded'])
+        item, = self.file(reply)
+        definition = item['definition']
+        self.assertEqual(['region', 'status'], [d['name'] for d in definition['dimensions']])
+        self.assertEqual('One row per order.', definition['population'])
+        self.assertEqual('Sales, North Revenue', item['search_text'])
+        self.assertEqual(['What is our Revenue?', 'What is our Revenue by region?', 'What is our North Revenue?'],
+                         [e['question'] for e in definition['examples']])
+        self.assertEqual(['region'], definition['examples'][1]['group_by'])
+        self.fits('metric', definition)
+
+    def test_a_copy_can_go_alone_by_request_or_when_its_base_is_left_out(self):
+        self.with_copy()
+        for own in ('n2', 'North Revenue', 'all'):
+            self.assertEqual({'Revenue', 'North Revenue'}, set(self.items('--own', own)))
+        self.assertEqual({'North Revenue'}, set(self.items('--without', 'n1')))
+
+    def test_saved_copies_and_metrics_keep_their_addresses_when_enriched(self):
+        self.with_copy()
+        old = self.items('--own', 'all')
+        self.good('shared', WORKSPACE, send={'Revenue': 'metric_1', 'North Revenue': 'metric_2'})
+        self.good('describe', send={'n1': {'rows': 'One row per order.'}})
+        reply = self.good('metrics', WORKSPACE)
+        self.assertEqual([], reply['new'])
+        self.assertEqual([{'name': 'Revenue', 'what': ['population']}], reply['changes'])
+        item, = self.file(reply)
+        self.assertEqual(old['Revenue']['source_id'], item['source_id'])
+        self.assertEqual(2, item['definition']['version'])
+        self.assertEqual(['North Revenue'], reply['there_already'])
+
+    def test_inherited_meaning_follows_the_base_and_an_explicit_meaning_stays(self):
+        self.with_copy()
+        self.assertEqual(['n1'], self.good('describe', send={'n1': {'rows': 'One row per order.'}})['without_meaning'])
+        self.good('describe', send={'n1': {'meaning': 'All sales.'}})
+        self.good('describe', send={'n1': {'meaning': 'Recognized sales.'}})
+        self.assertEqual('Recognized sales, only where region is North.', self.good('numbers', 'n2')['numbers'][0]['meaning'])
+        kept = json.loads((self.state / 'definitions.json').read_text(encoding='utf-8'))['definitions']
+        self.assertEqual('Recognized sales, only where region is North.', next(r['meaning'] for r in kept if r['name'] == 'North Revenue'))
+        self.good('describe', send={'n2': {'meaning': 'Sales reported in the North.'}})
+        self.good('describe', send={'n1': {'meaning': 'All sales.'}})
+        self.assertEqual('Sales reported in the North.', self.good('numbers', 'n2')['numbers'][0]['meaning'])
+
+    def test_read_only_asks_for_the_base_meaning(self):
+        self.with_copy()
+        dashboard = json.loads((self.state / 'dashboards/shop/dashboard.json').read_text(encoding='utf-8'))
+        report = self.folder / 'shop.pbip'
+        report.touch()
+        options = migrate.parse(['read', str(report)])
+        with patch.object(migrate.runtime, 'translate', return_value=dashboard):
+            reply = migrate.command_read(self.project, options)
+        self.assertEqual(['n1'], reply['without_meaning'])
+
+    def test_a_meaning_edited_in_the_kept_rule_stays(self):
+        self.with_copy()
+        path = self.state / 'definitions.json'
+        kept = json.loads(path.read_text(encoding='utf-8'))
+        next(rule for rule in kept['definitions'] if rule['name'] == 'North Revenue')['meaning'] = 'Sales reported in the North.'
+        path.write_text(json.dumps(kept), encoding='utf-8')
+        self.good('describe', send={'n1': {'meaning': 'All sales.'}})
+        self.assertEqual('Sales reported in the North.', self.rules_after_keep()['North Revenue']['meaning'])
+
     # the saved queries
 
     def share(self):
@@ -115,6 +196,14 @@ class FinishingTest(Case):
 
     def file(self, reply):
         return json.loads(Path(reply['file']).read_text(encoding='utf-8'))['items']
+
+    def test_two_charts_with_the_same_sql_are_saved_once(self):
+        path = self.state / 'dashboards/shop/dashboard.json'
+        dashboard = json.loads(path.read_text(encoding='utf-8'))
+        dashboard['tiles'].append({**dashboard['tiles'][-1], 'id': 't3', 'title': 'Regional revenue'})
+        self.place(dashboard)
+        self.share()
+        self.assertEqual(['Revenue by region'], self.good('queries', WORKSPACE)['items'])
 
     def test_a_query_speaks_for_its_own_chart(self):
         """The total of Revenue is the same as on the dashboard. Nobody compared this chart."""

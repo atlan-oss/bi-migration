@@ -28,7 +28,8 @@
     migrate.py draft                                    everything that was translated, in a file that says that nothing ran
     migrate.py offered                                  remember that sharing was offered in this project
     migrate.py mention-trident                          remember that the link to request access was shown in this project
-    migrate.py metrics WORKSPACE_ID [--without ID ...]  the kept rules as metrics for Atlan Trident, in a file
+    migrate.py metrics WORKSPACE_ID [--without ID ...]  the kept rules as metrics for Atlan Trident, in a file. With --own ID ... or --own all:
+                                                        give filtered copies and shares their own metrics
     migrate.py shared WORKSPACE_ID [--queries]          which metric each one became there: {"Revenue": "metric_..."}. With --queries: which saved query
     migrate.py queries WORKSPACE_ID [--without ID ...]  the charts of the saved metrics as saved queries, in a file
     migrate.py readback WORKSPACE_ID [FILE]             whether Trident holds what was sent, field by field
@@ -48,6 +49,7 @@ import secrets
 import shutil
 import sys
 import time
+from itertools import islice
 from tempfile import TemporaryDirectory
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -61,6 +63,7 @@ import breakdowns  # noqa: E402
 import by_hand  # noqa: E402
 import checks  # noqa: E402
 import comparisons  # noqa: E402
+import families  # noqa: E402
 import finishing  # noqa: E402
 import metric  # noqa: E402
 import migration_report  # noqa: E402
@@ -173,7 +176,7 @@ def command_read(project, options):
     board = Dashboard(path)
     judged_again(board)
     board = Dashboard(path)
-    return {**migration_report.summary(board), **({} if since is None else {"since_last_time": since or "nothing changed"}),
+    return {**dashboard_summary(project, board), **({} if since is None else {"since_last_time": since or "nothing changed"}),
             **({"previous_source": boards.warehouse_message(before["source"]), "note": "Kept what was already known about the numbers that stayed the same. Nothing was compared anew."}
                if before and before["source"] != known["source"] else {})}
 
@@ -265,7 +268,7 @@ def command_begin(project, options):
         board.update_verdict(number)
     wrong = by_hand.leave_out_wrong_formats(board)   # for what has run already
     board.save()
-    return {**migration_report.summary(board), **({"formats_left_out": wrong} if wrong else {}), **({} if since is None else {"since_last_time": since or "nothing changed"}),
+    return {**dashboard_summary(project, board), **({"formats_left_out": wrong} if wrong else {}), **({} if since is None else {"since_last_time": since or "nothing changed"}),
             "next": "Run check. SQL from the dashboard can be kept without comparison." if known["queries"] == "its own" else
             'Run check, then compare. When the person confirms how a number is counted, use describe with "confirmed": true.'}
 
@@ -302,28 +305,52 @@ def given_as_json(example):
     return given
 
 
+def dashboard_summary(project, board):
+    folded = families.on(board)
+    if changed := families.inherit_meanings(board, folded):
+        save_inherited(project, board, changed)
+        board.save()
+    reply = migration_report.summary(board)
+    without = [name for name in reply.pop("without_meaning", []) if name not in folded]
+    return {**reply, **({"without_meaning": without} if without else {})}
+
+
+def save_inherited(project, board, changed):
+    path = project / STATE / "definitions.json"
+    boards.inside_state(project, path)
+    kept = load(path, {"definitions": []})
+    if families.keep_inherited(board, {each["name"].casefold(): each for each in kept["definitions"]}, changed):
+        save(path, kept)
+
+
 def command_describe(project, options):
     board = boards.current(project, options.dashboard)
-    given = given_as_json('{"n1": {"name": "Net revenue", "meaning": "...", "other_names": ["net sales"], "unit": "EUR"}}')
-    kinds = {"name": str, "meaning": str, "other_names": list, "unit": str, "date": str, "text": bool, "note": str, "confirmed": bool}
+    given = given_as_json('{"n1": {"name": "Net revenue", "meaning": "...", "rows": "One row per order.", "other_names": ["net sales"], "unit": "EUR"}}')
+    kinds = {"name": str, "meaning": str, "rows": str, "other_names": list, "unit": str, "date": str, "text": bool, "note": str, "confirmed": bool}
     for name, about in given.items():
         number = board.one(name)
         if not isinstance(about, dict) or any(type(value) is not kinds.get(field) or not value for field, value in about.items()):
-            raise Problem(f"{name}: give name, meaning, unit, date and note as text, and other_names as a list. "
+            raise Problem(f"{name}: give name, meaning, rows, unit, date and note as text, and other_names as a list. "
                           "Use text: true for what isn't a number, or confirmed: true once the person confirms how it is counted.")
         if about.get("confirmed") and number.get("queries") != "written":
             raise Problem(f"{name}: confirmed is for a rule worked out from a picture.")
         if about.get("date") and about["date"] not in number.get("dates", []):
             raise Problem(f"{name}: its date is one of these.", dates=number.get("dates", []))
         number.update({"called" if field == "name" else field: value for field, value in about.items()})
+        if "meaning" in about:
+            number.pop("inherited_meaning", None)
         if about.get("text"):
             number["declared_text"] = True
     names = [label(each).casefold() for each in board.numbers.values()]
     twice = sorted({name for name in names if names.count(name) > 1})
     if twice:
         raise Problem("Two numbers would have the same name. Give one of them another.", names=twice)
+    folded = families.on(board)
+    if changed := families.inherit_meanings(board, folded):
+        save_inherited(project, board, changed)
     board.save()
-    return {"ok": True, "without_meaning": [each["id"] for each in board.numbers.values() if "sql" in each and not each.get("text") and not each.get("meaning")]}
+    return {"ok": True, "without_meaning": [each["id"] for each in board.numbers.values() if "sql" in each and
+                                           each["id"] not in folded and not each.get("text") and not each.get("meaning")]}
 
 
 def command_write(project, options):
@@ -568,7 +595,7 @@ def rule_for(board, number):
     tables = ", ".join(number.get("tables", [])) or board.known["dashboard"]
     came_from = ("D" if board.tool == by_hand.UNKNOWN else f"{board.tool} d") + f"ashboard {board.known['dashboard']}" + (f", {places[0]}" if places else ", a formula on no tile")
     dates = [number["date"]] if number.get("date") else number.get("dates", [])
-    meaning = number.get("meaning") or f"As calculated in {board.known['dashboard']}: {number.get('formula') or label(number)}"
+    meaning = number.get("meaning") or families.default_meaning(board, number)
     return {"name": label(number), "meaning": meaning, "source": tables[:500], "came_from": came_from[:500], "date": date.today().isoformat(),
             "sql": boards.without_empty_rows_clause(number["sql"]) if number.get("by") else boards.by_itself(number, metric.short_name(label(number)).replace("-", "_")),
             "dashboard": board.path.name, "checked": migration_report.in_a_sentence(board, number), **{field: number[field] for field in ("by", "column") if number.get(field)},
@@ -601,7 +628,7 @@ def its_sql(rule):
 
 def together(was, rule, number):
     """The rule as it is kept: what someone added to it here, such as a meaning or an exclusion, stays."""
-    ours = was.get("dashboard") == rule["dashboard"] and number.get("meaning")
+    ours = was.get("dashboard") == rule["dashboard"] and number.get("meaning") != number.get("inherited_meaning")
     was = {field: value for field, value in was.items() if field not in ("by", "column", "broken_down")}
     rules = {**rule.get("rules", {}), **was["rules"]} if isinstance(was.get("rules"), dict) else rule.get("rules", {})
     if number.get("date") and "date_column" in rule.get("rules", {}):
@@ -622,6 +649,7 @@ def command_keep(project, options):
     path = project / STATE / "definitions.json"
     kept = load(path, {"definitions": []})["definitions"]
     by_name = {each["name"].casefold(): each for each in kept}
+    families.keep_inherited(board, by_name, families.inherit_meanings(board, families.on(board)))
     active = {str(each.get("kept")).casefold() for each in [*board.numbers.values(), *board.known.get("set_aside", {}).get("numbers", [])]}
     gone = {key: rule["name"] for key, rule in by_name.items() if rule.get("dashboard") == board.path.name and key not in active}
     if not ran and not gone:
@@ -680,6 +708,7 @@ def command_keep(project, options):
                    for number in board.numbers.values())
     if to_share and not offered_lately(board):
         reply["offer_to_share"] = True
+    reply["metrics"] = families.main(board)
     reply["before_switching_off"] = migration_report.before_switching_off(board)
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed),
             "next": "Step 8 of the migrate skill: check for the offer, then answer."}
@@ -741,6 +770,14 @@ def item_hash(item):
     return hashlib.sha256(json.dumps({**item, "definition": definition}, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def metric_details(board, number, parts, tables, ways, copies, parsed):
+    dimensions = breakdowns.dimensions(board, number, parts, ways, [condition for _, family in copies for condition in family.conditions])
+    charts = [] if number.get("in_another_way") else list(islice(breakdowns.examples(board, number, parts, tables, dimensions, parsed), 5))
+    more = {"examples": [{"question": question, "sql": sql, **about} for question, sql, about in [*charts, *((f"What is our {label(copy)}?", copy["sql"], {}) for copy, _ in copies[:5])]],
+            **({"population": number["rows"]} if number.get("rows") and not metric.ADDRESS.search(number["rows"]) else {})}
+    return {"dimensions": dimensions, "other_names": list(dict.fromkeys([*number.get("other_names", []), *(label(copy) for copy, _ in copies)]))}, more
+
+
 def command_metrics(project, options):
     workspace = options.workspace
     file = upload_file(project, workspace)
@@ -751,11 +788,10 @@ def command_metrics(project, options):
     if there := [label(board.numbers[each]) for each in taken if board.numbers[each].get("in_trident", {}).get(workspace)]:
         raise Problem(f"{', '.join(there)}: saved there from here already, so the name is its own.")
     rules = {each["name"]: each for each in load(project / STATE / "definitions.json", {"definitions": []})["definitions"]}
-    candidates = [each for each in board.numbers.values() if each.get("kept") and each["id"] not in without]
-    pending = []
-    for number in candidates:
-        if len(items) == 100:
-            break
+    candidates, asked = {}, set() if options.own == ["all"] else {board.one(each)["id"] for each in options.own}
+    for number in board.numbers.values():
+        if not number.get("kept") or number["id"] in without:
+            continue
         kept = rules.get(number["kept"], {})
         sql = its_sql(kept)
         if state(number) in ("not run", "not translated") or not sql or sql != rule_for(board, number)["sql"]:
@@ -764,7 +800,30 @@ def command_metrics(project, options):
         if state(number) == "differs" and not number.get("accepted_difference"):
             left.append({"name": number["kept"], "why": "It differs from the dashboard."})
             continue
-        rule = {**kept, "sql": sql}
+        if families.only_in_its_chart(number) and not number.get("by") and options.own != ["all"] and number["id"] not in asked and not number.get("in_trident"):
+            left.append({"name": number["kept"], "why": "A rank or a running total only means something inside its chart."})
+            continue
+        candidates[number["id"]] = {**kept, "sql": sql}
+    own = set(candidates) if options.own == ["all"] else asked | taken
+    groups, folded = {}, {}
+    if set(candidates) - own:
+        for name, family in families.on(board).items():
+            number = board.numbers[name]
+            if (name not in candidates or name in own or family.base not in candidates or workspace in number.get("in_trident", {})
+                    or candidates[name].get("trident", "no") != "no" and not number.get("in_trident")
+                    or not metric.only_reads(number["sql"]) or metric.ADDRESS.search(number["sql"])):
+                continue
+            groups.setdefault(family.base, []).append((number, family))
+            folded[name] = family.base
+    pending, accepted, handled = [], set(), set()
+    for name in [*(name for name in candidates if name not in folded), *folded]:
+        if len(items) == 100:
+            break
+        if folded.get(name) in accepted:
+            continue
+        handled.add(name)
+        number, rule = board.numbers[name], candidates[name]
+        sql = rule["sql"]
         if number.get("in_another_way"):
             by = ", ".join((board.tiles.get(number["in_another_way"]) or next(each for each in board.known["set_aside"]["tiles"] if each["id"] == number["in_another_way"]))["by"])
             rule["meaning"] = f"{rule['meaning'].rstrip('. ')}. This is its value on its own: by {by} the dashboard works it out in another way, so don't group it."
@@ -776,10 +835,13 @@ def command_metrics(project, options):
                 raise metric.NotAMetric("It is in Trident already: someone shared this rule from here.")
             tables, ways = (None, []) if number.get("in_another_way") else breakdowns.ways(board, {**number, "sql": sql}, parsed)
             parts, unit = metric.split(rule["sql"]), number.get("unit") or shown.unit_of(number.get("format"))
-            made = metric.build(rule, {**parts, "tables": tables or parts["tables"]}, {
+            tables = tables or parts["tables"]
+            details, more = metric_details(board, number, parts, tables, ways, groups.get(name, []), parsed)
+            made = metric.build(rule, {**parts, "tables": tables}, {
                 "workspace_id": workspace, "dialect": board.dialect, "dates": metric.fixed_dates(sql),
-                **({"unit": unit} if unit else {}), **({"other_names": number["other_names"]} if number.get("other_names") else {}),
-                "dimensions": {each["name"]: {field: each[field] for field in ("kind", "sql", "datatype")} for each in ways}}, maker=f"bi-migration/{board.path.name}")
+                **({"unit": unit} if unit else {}), **details}, maker=f"bi-migration/{board.path.name}")
+            made["definition"]["examples"] += [{"source": made["definition"]["examples"][0]["source"], **each} for each in more.pop("examples")]
+            made["definition"].update(more)
             made["definition"]["extensions"] = finishing.compared_with_the_dashboard(board, number)
             if number["id"] in taken:
                 finishing.next_name(names["metric"], made["name"])
@@ -789,6 +851,7 @@ def command_metrics(project, options):
         except metric.NotAMetric as error:
             left.append({"name": rule["name"], "why": str(error)})
             continue
+        accepted.add(name)
         digest = item_hash(made)
         if there.get("digest") == digest:
             same.append(rule["name"])
@@ -801,14 +864,16 @@ def command_metrics(project, options):
     earlier = {number["kept"] for number, _ in pending if workspace in number.get("in_trident", {})}   # 1.1.0 kept the id and not what it sent
     along, _ = finishing.queries(board, workspace, coming={number["id"] for number, _ in pending})
     along = [finishing.under_its_name(each, names["sql_query"]) for each in along]
-    queries = {"queries": [each["display_name"] for each in along if each["source_id"] not in known],
+    queries = {"folded": [{"into": label(board.numbers[name]), "names": [label(number) for number, _ in copies]}
+                          for name, copies in groups.items() if name in accepted],
+               "queries": [each["display_name"] for each in along if each["source_id"] not in known],
                "queries_that_change": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in along
                                        if each["source_id"] in known and each["definition"] != known[each["source_id"]]["definition"]]}
-    if not items and any(queries.values()):
+    if not items and (queries["queries"] or queries["queries_that_change"]):
         return {"ok": True, "items": [], "new": [], "changes": [], **queries, "left_out": left, "there_already": same,
                 "next": "No metric changes, only these queries. Nothing is sent yet. Tell them which ones and what changes, together with the workspace, and wait for their yes. Then go on with: queries WORKSPACE"}
     if not items:
-        raise Problem("There is nothing new to save there. Run keep first." if not same else "Trident has all of them already.", left_out=left)
+        raise Problem("There is nothing new to save there. Run keep first." if not same else "Trident has all of them already.", left_out=left, folded=queries["folded"])
     save(file, {"items": items})
     save(names_path, names)
     board.known.pop("read_back", None)
@@ -822,7 +887,8 @@ def command_metrics(project, options):
             "not_compared": [each["display_name"] for each in items if each["definition"]["extensions"]["atlan_analytics"]["dashboard_validation"]["parity"] == "unmeasured"],
             **queries, "left_out": left, "there_already": same,
             "next": "Nothing is sent yet. Tell them what is new, what changes and in what, what was never compared and what stays here, together with the workspace, and wait for their yes. When they have said yes to exactly this, go on.",
-            **({"note": "The first 100. Run this again for the others once these are saved."} if len(items) + len(left) + len(same) < len(candidates) else {})}
+            **({"note": "The first 100. Run this again for the others once these are saved."} if any(
+                name not in handled and folded.get(name) not in accepted for name in candidates) else {})}
 
 
 def clear_upload(board, workspace):
@@ -1165,7 +1231,8 @@ def parse(arguments):
     add("keep", command_keep, (("--also",), {"nargs": "+", "default": []}), (("--drop",), {"nargs": "+", "default": []}))
     add("offered", command_sharing)
     add("mention-trident", command_sharing)
-    add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
+    add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}),
+        (("--own",), {"nargs": "+", "default": []}))
     add("shared", command_shared, (("workspace",), {}), (("--queries",), {"action": "store_true"}), (("--linked",), {"action": "store_true"}))
     add("queries", command_queries, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
     add("readback", command_readback, (("workspace",), {}), file, (("--company",), {}))

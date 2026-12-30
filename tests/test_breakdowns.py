@@ -67,6 +67,19 @@ class Board:
 
 
 class BreakdownsTest(unittest.TestCase):
+    def test_only_certain_subquery_output_names_are_dimensions(self):
+        for source, expected in [
+            ('(SELECT category, d AS day FROM orders UNION ALL SELECT c, d FROM refunds) t',
+             {'category': ('category', 't.category'), 'day': ('day', 't.day')}),
+            ('(SELECT category FROM orders)', {'category': ('category', 'category')}),
+            ('(SELECT * FROM orders) t', {}),
+            ('(SELECT o.* FROM orders o) t', {}),
+            ('(SELECT UPPER(category) FROM orders UNION ALL SELECT c FROM refunds) t', {}),
+            ('orders t', {}),
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(expected, breakdowns.source_columns(source))
+
     def test_a_column_of_its_own_table_and_one_of_another(self):
         board = Board().chart(('Orders', 'Status'), 't.status').chart(('Products', 'Category'), 'j1.category', [PRODUCTS])
         self.assertEqual({'Status', 'Category'}, set(board.ways()))
