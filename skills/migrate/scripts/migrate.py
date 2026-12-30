@@ -873,6 +873,9 @@ def linked(project, options):
 
 
 def command_readback(project, options):
+    own = project / STATE / "readback.json"
+    if not options.file and own.is_file() and not own.is_symlink():
+        options.file = str(own)
     board, text = boards.current(project, options.dashboard), text_from(options)
     sent = load(sent_file(project, board, options.workspace), {})
     if not sent:
@@ -884,7 +887,7 @@ def command_readback(project, options):
     reply = finishing.read_back(sent, given)
     board.known["read_back"] = len(sent) if len(reply["as_sent"]) == len(sent) and not reply["not_linked"] else 0
     board.save()
-    if options.file and Path(options.file).resolve() == (project / STATE / "readback.json").resolve():
+    if options.file and Path(options.file).resolve() == own.resolve():
         Path(options.file).unlink()
     return {"ok": True, **reply, **links_to(project, options.company, [{"id": there, "name": item["display_name"], "workspace_id": options.workspace}
                                                                       for there, item in sent.items() if item["display_name"] in reply["as_sent"]])}

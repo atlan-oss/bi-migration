@@ -37,8 +37,8 @@ Not signed in yet: [Connect to Atlan Trident](connect.md) first. Ask nothing bef
    they are, to `registry__relate_artifacts` in one call, and give its whole reply to `MIGRATE shared <workspace id> --linked` on stdin. `still_to_link` names what Trident refused. After a `conflict`, `queries` takes `--taken "Revenue by month" ...` as well. When it says that there is no chart, go on. When this step fails, the metrics are saved all the same: say which
    queries aren't.
 9. **Read back what stands there:** `registry__get_artifact` with `artifact_id` for each id from steps 6 and 8, up to 8 at a time through `mcp__call_read_tools`, each with `select` `["id",
-   "is_released", "metadata.definition_sha256"]`. That code is Trident's fingerprint of the whole definition: the SQL, the filters and whether it was compared. Give the replies as they came, as one JSON list, to
-   `MIGRATE readback <workspace id>` on stdin, or in the file `.atlan-analytics/readback.json`, which it deletes. Copy each code exactly. When you know the address of their Atlan page, such as
+   "is_released", "metadata.definition_sha256"]`. That code is Trident's fingerprint of the whole definition: the SQL, the filters and whether it was compared. Write the replies as they came, as one JSON list, to
+   `.atlan-analytics/readback.json` with your file tool, and run `MIGRATE readback <workspace id>`. It finds the file there, and deletes it. Copy each code exactly. When you know the address of their Atlan page, such as
    `https://app.atlan.com/acme`, add `--company` with it. Only what comes back under `as_sent` is saved for sure, and its `links` open it in Atlan: without them, `no_links` says why.
    - **`differs`:** read that one again, whole and without `select`, give it to `readback`, and name the `fields`. Don't send it again before they have looked at it.
    - **`not_linked`:** `MIGRATE queries <workspace id>` returns its `links` once more. Do the end of step 8 with them.

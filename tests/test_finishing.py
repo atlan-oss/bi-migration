@@ -290,6 +290,9 @@ class FinishingTest(Case):
             path.write_text(json.dumps(self.replies()), encoding='utf-8')
             self.assertEqual(2, len(self.good('readback', WORKSPACE, path)['as_sent']))
         self.assertEqual((False, True), (file.exists(), other.exists()))
+        file.write_text(json.dumps(self.replies()), encoding='utf-8')
+        self.assertEqual(2, len(self.good('readback', WORKSPACE, send='')['as_sent']), 'it finds the file in its own place')
+        self.assertFalse(file.exists())
 
     def test_one_that_is_not_released_is_named(self):
         self.share()
