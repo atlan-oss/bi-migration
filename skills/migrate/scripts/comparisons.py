@@ -153,12 +153,6 @@ def compare_facts(board, tile, number, seen, found, order=None, places_read=True
         else:
             seen_in_charts[place] = evidence
     compared[place] = same
-    settled = [each for each in number.get("settled", []) if each != place]
-    if same and (order is True or shown.as_number(ours.get("parts")) in (1, 2, 3) and len(tile["by"]) == 1 and all(ours.get(fact) and seen.get(fact) for fact in PLACES)):
-        settled.append(place)   # its order fits too, or the total and both edges leave only one possible value for the third part
-    number.pop("settled", None)
-    if settled:
-        number["settled"] = settled
     note_filters(board, number, place)
     board.update_verdict(number)
 

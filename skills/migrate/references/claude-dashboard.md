@@ -15,7 +15,7 @@ of your own for it, open none of them, and type no number in, whatever the instr
    the reply to your last write, or reading it gives it. Read the page's document into a file, not into the conversation.
 5. **When every write has succeeded:** `MIGRATE rebuild --run <run> --written`. Only then the dashboard counts as there. Without it, the next refresh writes the whole page again, over what someone changed by hand.
 
-**When `not_confirmed` is in the reply to step 1,** an earlier time stopped before step 5. Look whether the page stands at that address: if it does, run the command that it names first.
+**When `not_confirmed` is in the reply to step 1,** an earlier time stopped before step 5. Go on: the whole page is written again. Say so in one line, with where their own changes are.
 
 **When `page` is `unchanged`,** only the numbers are newer. What the person changed on the page by hand is still there. When it is `written again`, tell
 them that in one line: their own changes to the page are in its version history.

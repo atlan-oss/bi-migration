@@ -126,7 +126,7 @@ class CheckingTest(Case):
         self.assertEqual((['N1', 'N6 (status is paid)'], 5, 1), (kept['moved'], kept['numbers'], kept['texts']))
         self.assertEqual(set(kept['moved']), set(self.rules()))
         listed = Path(kept['list']).read_text(encoding='utf-8')
-        self.assertIn('2 of 5 numbers moved from Power BI: they give what the dashboard shows', listed)
+        self.assertIn('2 of 5 numbers moved from Power BI. 1 gives the same everywhere it appears. 1 matches where compared', listed)
         for name, why in (('N2', 'not by region'), ('N3', 'Its query fails'), ('N5', 'no rule for this function')):
             self.assertRegex(listed.split('## Not moved')[1], rf'\| {name} \|.*{why}')
         self.assertIn('nothing to work out from the data: N4.', listed)
@@ -209,11 +209,11 @@ class CheckingTest(Case):
     def test_a_tiles_exported_data(self):
         self.good('check', '--database', self.database())
         for send in ('Region,Money\nNorth,150\nSouth,"110.0"\n', 'Region;Money\nNorth;150,0\nSouth;110,0\nGrand Total;260,0\n', 'Money\tRegion\tN1\n1\tNorth\t150\n1\tSouth\t110\n'):
-            self.assertEqual(1, self.good('compare', '--filters', 'none', '--tile', 't1', send=send)['counts'].get('right'), send)
+            self.assertEqual(1, self.good('compare', '--filters', 'none', '--tile', 't1', send=send)['counts'].get('right where compared'), send)
         for encoding in ('utf-16', 'cp1252'):
             file = self.folder / 'sheet.csv'
             file.write_bytes('Région\tMoney\nNorth\t150\nSouth\t110\n'.encode(encoding))
-            self.assertEqual(1, self.good('compare', '--filters', 'none', '--tile', 't1', file)['counts'].get('right'), encoding)
+            self.assertEqual(1, self.good('compare', '--filters', 'none', '--tile', 't1', file)['counts'].get('right where compared'), encoding)
         swapped = self.good('compare', '--filters', 'none', '--tile', 't1', send='Region,Money\nNorth,110\nSouth,150\n')
         self.assertEqual('Not the same by region (n1 by region): the lowest is South on the data, and North on the dashboard', swapped['differs'][0]['how'])
         reply = self.good('compare', '--filters', 'none', '--tile', 't2', send='Region\tMoney\nNorth\t130\nSouth\t130\n')
@@ -271,7 +271,7 @@ class CheckingTest(Case):
         self.assertEqual('not compared', self.states()['n5'])
         self.assertNotIn('value', next(each for each in self.good('numbers')['numbers'] if each['id'] == 'n5'))
         self.good('compare', '--filters', 'none', '--tile', 't3', send='Region,N5\nNorth,57.7%\nSouth,42.3%\n')
-        self.assertEqual('right', self.states()['n5'])
+        self.assertEqual('right where compared', self.states()['n5'])
 
     def test_what_can_not_be_compared_stops_nothing_else(self):
         self.good('check', '--database', self.database())
@@ -315,7 +315,7 @@ class CheckingTest(Case):
         self.good('write', 'n5', send={'chart': 'SELECT region, AVG(amount) AS v FROM shop.orders GROUP BY region'})
         self.good('check', '--database', self.database())
         reply = self.good('compare', '--filters', 'none', '--tile', 't1', send='Region,N1,N5\nNorth,150,75\nSouth,110,55\n')
-        self.assertEqual((1, 1), (reply['counts']['right'], reply['counts']['right where compared']), "SQL written by hand doesn't say which region is the lowest")
+        self.assertEqual(2, reply['counts']['right where compared'])
         self.assertIn('no column has its name', self.bad('compare', '--tile', 't1', send='Region,A,B\nNorth,150,75\n')['error'])
 
     def test_a_dashboard_is_read_again(self):
@@ -638,7 +638,7 @@ class WholeDashboardTest(WholeCase):
         self.assertEqual((4, 4, [{'page': 'Site Performance', 'tiles': 6, 'translated': 6}]), (reply['numbers'], reply['translated'], reply['pages']))
         self.good('describe', send={'Rework Cost': {'name': 'Rework', 'other_names': ['snagging cost'], 'unit': 'GBP'}})
         self.assertTrue(self.good('check', '--database', self.data)['done'])
-        compared = self.good('compare', '--filters', 'none', send={'Gross Margin': '£118,681', 'Rework': '£33.8K', 'Material Waste': '7,646.50', 'Late Jobs': '2'})
+        compared = self.good('compare', '--filters', 'none', send={'Gross Margin': '£118,681', 'Rework': '£33,800', 'Material Waste': '7,646.50', 'Late Jobs': '2'})
         self.assertEqual({'right': 2, 'right in total': 2}, compared['counts'])
         self.assertEqual(4, len(self.good('keep')['moved']))
         made = self.good('metrics', 'workspace_01team')

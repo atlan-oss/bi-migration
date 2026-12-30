@@ -121,6 +121,12 @@ class DataAsCsvFiles(Case):
         self.assertIn('amount', self.bad('data', self.files(orders='region;amount\nNorth;1.234,50\nSouth;£7\n'))['error'])
         self.good('data', self.files(orders='region,amount,phone,day\nNorth,1,030 1234,2026-01-05\nSouth,2,+49 30/99,2026-01-06\n'))
 
+    def test_long_ids_keep_every_digit(self):
+        self.ready()
+        file = self.good('data', self.files(orders='id,region,amount\n9223372036854775808,North,1\n9223372036854775809,South,2\n'))['file']
+        with sqlite3.connect(file) as con:
+            self.assertEqual([('9223372036854775808',), ('9223372036854775809',)], con.execute('SELECT id FROM orders').fetchall())
+
     def test_lines_of_another_length_and_other_encodings(self):
         self.ready()
         self.assertIn('line 3', self.bad('data', self.files(orders='region,amount\nNorth,1\nSouth\n'))['error'])

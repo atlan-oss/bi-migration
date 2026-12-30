@@ -250,11 +250,10 @@ def forget_comparison(number, place):
         number.pop("accepted_difference", None)
     for field in ("apart", "seen_in_charts"):
         number.get(field, {}).pop(place, None)
-    for field in ("every_part", "settled"):
-        if place in number.get(field, []):
-            number[field].remove(place)
-            if not number[field]:
-                number.pop(field)
+    if place in number.get("every_part", []):
+        number["every_part"].remove(place)
+        if not number["every_part"]:
+            number.pop("every_part")
     for field in ("unsure", "other_day"):
         if place in number.get(field, []):
             number[field].remove(place)
@@ -331,7 +330,9 @@ def printed(words, text):
 def words_of(command):
     if os.name != "nt":
         return shlex.split(command)
-    return [word.strip('"') for word in shlex.split(command, posix=False)]   # a backslash is part of a path there
+    words = shlex.shlex(command, posix=True, punctuation_chars=False)
+    words.whitespace_split, words.escape, words.commenters = True, "", ""   # a backslash is part of a path there
+    return list(words)
 
 
 def with_a_tool(board, command):

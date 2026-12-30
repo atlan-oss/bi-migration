@@ -113,10 +113,11 @@ class TheMiddleOfAChartTest(Case):
         self.assertEqual({'right': 1}, reply['counts'])
         self.assertNotIn('every_value', reply)
 
-    def test_three_parts_leave_nothing_open(self):
+    def test_the_same_is_only_said_when_every_value_was_compared(self):
+        """Also with an order that fits, or with so few parts that the rest could be worked out: that rule had a counterexample, and nobody could explain it."""
         self.database("DELETE FROM orders WHERE region = 'East'")
         self.good('check', '--fresh', '--database', self.data)
-        self.assertEqual({'right': 1}, self.compare('North,100\nSouth,40\nWest,10\n')['counts'], 'the total and both edges settle the third')
+        self.assertEqual({'right where compared': 1}, self.compare('North,100\nSouth,40\nWest,10\n')['counts'])
 
 
 class GivenByHandTest(Case):

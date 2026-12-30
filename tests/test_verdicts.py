@@ -249,13 +249,13 @@ class VerdictTest(Case):
         """One that only a chart shows has no total there, so its chart is all there is to compare. One on a card too still has its card."""
         self.good('check', '--database', self.database())
         export = 'Region,N1\nNorth,150\nSouth,110\n'
-        self.good('compare', '--filters', 'none', '--tile', 't1', send=export)
+        self.good('compare', '--filters', 'none', '--tile', 't1', '--database', self.folder / 'data.sqlite', send=export)
         self.assertEqual('right', self.states()['n1'])
         path = self.state / 'dashboards/shop/dashboard.json'
         known = json.loads(path.read_text(encoding='utf-8'))
         known['tiles'].append({**known['tiles'][0], 'id': 't9', 'title': 'All money', 'by': [], 'by_tables': [], 'part': None, 'checked': {}})
         path.write_text(json.dumps(known), encoding='utf-8')
-        self.good('compare', '--filters', 'none', '--tile', 't1', send=export)
+        self.good('compare', '--filters', 'none', '--tile', 't1', '--database', self.folder / 'data.sqlite', send=export)
         self.assertEqual('right where compared', self.states()['n1'])
         self.good('compare', '--filters', 'none', send={'n1': 260})
         self.assertEqual('right', self.states()['n1'])

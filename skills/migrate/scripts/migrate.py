@@ -171,10 +171,8 @@ def command_read(project, options):
         os.replace(work, path / "engine")
     save(path / "dashboard.json", known)
     board = Dashboard(path)
-    for number in board.numbers.values():
-        if "compared" in number:
-            board.update_verdict(number)
-    board.save()
+    judged_again(board)
+    board = Dashboard(path)
     return {**migration_report.summary(board), **({} if since is None else {"since_last_time": since or "nothing changed"}),
             **({"previous_source": boards.warehouse_message(before["source"]), "note": "Kept what was already known about the numbers that stayed the same. Nothing was compared anew."}
                if before and before["source"] != known["source"] else {})}
@@ -191,14 +189,25 @@ def reports_to_choose(project, workspace):
     return {"ok": True, "reports": found, "next": "This was the list only: nothing is read yet. Ask which report, then: read ITS_LINK"}
 
 
+def judged_again(board):
+    """What a number is worth goes by the pages that are here now."""
+    board = Dashboard(board.path)
+    for number in board.numbers.values():
+        if "compared" in number:
+            board.update_verdict(number)
+    board.save()
+
+
 def command_pages(project, options):
     board = boards.current(project, options.dashboard)
     if options.all:
         before_moving.whole(board.known)
         save(board.path / "dashboard.json", board.known)
+        judged_again(board)
     elif options.pages:
         chosen, along, left = before_moving.choose(board.known, options.pages, options.only)
         save(board.path / "dashboard.json", board.known)
+        judged_again(board)
         return {"ok": True, "chosen": chosen, "come_along": along, "left_out": left, "numbers": len(board.known["numbers"])}
     return {"ok": True, "pages": before_moving.list_pages(board.known), **({"chosen": board.known["pages_chosen"]} if "pages_chosen" in board.known else {})}
 
@@ -218,7 +227,7 @@ def command_data(project, options):
 def command_look(project, options):
     board = boards.current(project, options.dashboard)
     ask = before_moving.queries(board)
-    if options.connector:
+    if options.connector and not options.results:
         return {"ok": True, "run": [{"id": name, "sql": sql} for name, sql in ask.items()], "next": "Run each as it is. Then: look --results FILE, with {id: rows}, and what it said in place of the rows where one failed."}
     if options.results:
         given = json.loads(text_from(options))
@@ -266,14 +275,14 @@ def command_numbers(project, options):
     board = boards.current(project, options.dashboard)
     if options.ids:
         found = [board.one(each) for each in options.ids]
-        details = [{**{field: value for field, value in each.items() if field != "value" or not each.get("text")}, "name": label(each), "is": state(each), "tiles": board.places(each)[:20]} for each in found]
+        details = [{**{field: value for field, value in each.items() if field not in ("value", "seen") or not each.get("text")}, "name": label(each), "is": state(each), "tiles": board.places(each)[:20]} for each in found]
         for each in details:
             if "seen_in_charts" in each:
                 each["seen_in_charts"] = {tile: {fact: value for fact, value in facts.items() if fact != "in_order"}
                                            for tile, facts in each["seen_in_charts"].items()}
         return {"ok": True, "numbers": details}
     rows = [{"id": each["id"], "name": label(each), "is": state(each), "formula": (each.get("formula") or "")[:400], **({"value": each["value"]} if migration_report.shows_a_value(each) and not each.get("text") else {}),
-             **{field: each[field] for field in ("meaning", "description", "dates", "by", "why", "seen") if each.get(field)}} for each in board.numbers.values()]
+             **{field: each[field] for field in ("meaning", "description", "dates", "by", "why", "seen") if each.get(field) and not (field == "seen" and each.get("text"))}} for each in board.numbers.values()]
     if options.after:
         rows = rows[[row["id"] for row in rows].index(board.one(options.after)["id"]) + 1:]
     fits = []
@@ -413,6 +422,8 @@ def command_results(project, options):
     board, given = boards.current(project, options.dashboard), checks.rows_in(text_from(options))
     if isinstance(given, dict) and "error" in given:
         return checks.failed(board, given)
+    if isinstance(given, dict) and given and all(isinstance(rows, list) for rows in given.values()):   # by file, as the queries came
+        given = [row for rows in given.values() for row in checks.rows_in(json.dumps(rows))]
     if not isinstance(given, list) or not given or not all("id" in row for row in given):
         raise Problem('Give the rows with their id, as the query returned them, or {"file": "1.sql", "error": "..."}')
     if not all("total" in row for row in given):
@@ -776,6 +787,7 @@ def command_metrics(project, options):
         pending.append((number, {"version": made["definition"]["version"], "digest": digest}))
         items.append(made)
     known = {each["source_id"]: each for each in load(sent_file(project, board, workspace), {}).values()}
+    earlier = {number["kept"] for number, _ in pending if workspace in number.get("in_trident", {})}   # 1.1.0 kept the id and not what it sent
     along, _ = finishing.queries(board, workspace, coming={number["id"] for number, _ in pending})
     along = [finishing.under_its_name(each, names["sql_query"]) for each in along]
     queries = {"queries": [each["display_name"] for each in along if each["source_id"] not in known],
@@ -793,8 +805,9 @@ def command_metrics(project, options):
     for number, marker in pending:
         number.setdefault("trident_next", {})[workspace] = marker
     board.save()
-    return {"ok": True, "file": str(file), "items": [each["display_name"] for each in items], "new": [each["display_name"] for each in items if each["source_id"] not in known],
-            "changes": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in items if each["source_id"] in known],
+    return {"ok": True, "file": str(file), "items": [each["display_name"] for each in items], "new": [each["display_name"] for each in items if each["source_id"] not in known and each["display_name"] not in earlier],
+            "changes": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each) if each["source_id"] in known else ["an earlier version saved it, so what changes isn't known"]}
+                        for each in items if each["source_id"] in known or each["display_name"] in earlier],
             "not_compared": [each["display_name"] for each in items if each["definition"]["extensions"]["atlan_analytics"]["dashboard_validation"]["parity"] == "unmeasured"],
             **queries, "left_out": left, "there_already": same,
             "next": "Nothing is sent yet. Tell them what is new, what changes and in what, what was never compared and what stays here, together with the workspace, and wait for their yes. When they have said yes to exactly this, go on.",
@@ -823,14 +836,13 @@ def names_there(project, board, workspace):
     return path, {"metric": {}, "sql_query": {}, **load(path, {})}
 
 
-def queries_file(project, workspace):
-    file = upload_file(project, workspace)
-    return file.with_name(file.stem + "-queries.json")
+def queries_file(project, board, workspace):
+    return board.path / f"{upload_file(project, workspace).stem}-queries.json"   # each dashboard has its own: two of them can be on their way
 
 
 def command_queries(project, options):
     board = boards.current(project, options.dashboard)
-    file = queries_file(project, options.workspace)
+    file = queries_file(project, board, options.workspace)
     boards.inside_state(project, file)
     if not any(each.get("in_trident", {}).get(options.workspace) for each in board.numbers.values()):
         raise Problem("Save the metrics first: a saved query belongs to one.")
@@ -858,7 +870,7 @@ def command_queries(project, options):
 
 def shared_queries(project, options):
     board, given = boards.current(project, options.dashboard), given_as_json('{"Revenue by month": "sql_query_01abc"}')
-    file = queries_file(project, options.workspace)
+    file = queries_file(project, board, options.workspace)
     boards.inside_state(project, file)
     made = load(file, {"items": [], "metrics": {}})
     items = {each["display_name"]: {**each, "metrics": made["metrics"].get(each["name"], [])} for each in made["items"]}
@@ -888,7 +900,8 @@ def command_readback(project, options):
     board, text = boards.current(project, options.dashboard), text_from(options)
     sent = load(sent_file(project, board, options.workspace), {})
     if not sent:
-        raise Problem("Nothing from here is saved in that workspace.")
+        earlier = any(options.workspace in each.get("in_trident", {}) for each in board.numbers.values())
+        raise Problem("An earlier version of this plugin saved them, and didn't keep what it sent. Save them once more, with metrics, and then read them back." if earlier else "Nothing from here is saved in that workspace.")
     try:
         given = json.loads(text)
     except ValueError:
@@ -969,6 +982,8 @@ def command_rebuild(project, options):
         return into_claude(board, options)
     if not any("value" in number for number in board.numbers.values()):
         raise Problem("No number has run on the data yet. Run check first.")
+    if board.known.get("recheck"):
+        raise Problem("The last run isn't finished, so old and new numbers would stand side by side. Run check again until it says done.")
     if board.known.get("ran_day", date.today().isoformat()) != date.today().isoformat():
         raise Problem(f"The numbers ran on {rebuild.day(board.known['ran_day'])}. Run check --fresh first, with the same --database or --with, so that tiles and charts are from the same day.")
     database = Path(options.database).expanduser().resolve() if options.database else None
@@ -1031,7 +1046,7 @@ def for_claude(board, made, now):
     where = f"The dashboard is at {known['address']}." if known else "There is no dashboard yet: create one of the type for dashboards, with this title."
     return {"ok": True, "title": made["title"], "run": run, "upload": str(folder / "data.json"), **({"address": known["address"]} if known else {}),
             **({"html_page": board.known["rebuilt"]} if "rebuilt" in board.known and not known else {}),
-            **({"not_confirmed": f"The last write was never confirmed, so the whole page is written again. When it does stand there, and someone may have changed it by hand, run this first: rebuild --run {known['waiting']} --written"} if known.get("waiting") and not known.get("page") else {}),
+            **({"not_confirmed": "The last write was never confirmed, so the whole page is written again. What someone changed there by hand is in its version history."} if known.get("waiting") and not known.get("page") else {}),
             "next": f"{where} The file `upload` goes there as an asset. Then: rebuild --run {run} --address ADDRESS --uploaded URL, with the url that the upload gave. It names what to write."}
 
 

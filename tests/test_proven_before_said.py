@@ -166,6 +166,67 @@ class OneTitleForAMetricAndAQueryTest(Case):
         self.assertIn('queries', reply['next'])
 
 
+class WhatWasStoppedHalfwayTest(Case):
+    def test_a_page_waits_until_a_refresh_is_through(self):
+        self.place()
+        self.good('check', '--database', self.database())
+        run = self.good('check', '--fresh')['run']   # with a connector, and only the first answer comes back
+        self.assertTrue(run)
+        self.good('results', send=[{'id': 'n1', 'parts': 1, 'total': 999, 'low': None, 'high': None}])
+        for command in (('rebuild',), ('rebuild', '--claude')):
+            self.assertIn("isn't finished", self.bad(*command)['error'])
+        self.good('check', '--database', self.folder / 'data.sqlite')
+        self.good('rebuild', '--database', self.folder / 'data.sqlite')
+
+    def test_a_page_is_left_out_after_it_was_compared(self):
+        board = {**shop(), 'numbers': [number('n1', 'SELECT SUM(t.amount) AS v\nFROM shop.orders t')]}
+        chart = 'SELECT t.region, SUM(t.amount) AS v\nFROM shop.orders t\nGROUP BY t.region'
+        board['tiles'] = [{'id': 't1', 'page': 'A', 'title': 'Revenue', 'by': [], 'numbers': ['n1'], 'sql': 'x'}, {**tile('t2', 'n1', 'region', chart), 'page': 'B'}]
+        self.place(board)
+        self.good('check', '--database', self.database())
+        self.good('compare', '--filters', 'none', send={'n1': 260})
+        self.good('compare', '--filters', 'none', '--tile', 't2', send='region,N1\nNorth,1\nSouth,259\n')
+        self.good('pages', 'A')
+        self.assertEqual(['N1'], self.good('keep')['moved'], 'its other page is left out, with what was found there')
+        self.good('pages', '--all')
+        self.assertEqual({'n1': 'differs'}, self.states())
+
+
+class TwoDashboardsInOneProjectTest(Case):
+    def test_each_keeps_its_own_queries(self):
+        chart = 'SELECT t.region, SUM(t.amount){0} AS v\nFROM shop.orders t\nGROUP BY t.region'
+        for name, more in (('one', ''), ('two', ' * 2')):
+            self.place({**shop(), 'dashboard': name, 'numbers': [number('n1', f'SELECT SUM(t.amount){more} AS v\nFROM shop.orders t', meaning='x', called=f'Money {name}')],
+                        'tiles': [{**tile('t1', 'n1', 'region', chart.format(more)), 'title': 'Revenue by region'}]}, name)
+            self.good('check', '--database', self.database() if name == 'one' else self.folder / 'data.sqlite', '--dashboard', name)
+            self.good('keep', '--dashboard', name)
+            self.good('metrics', WORKSPACE, '--dashboard', name)
+            self.good('shared', WORKSPACE, '--dashboard', name, send={f'Money {name}': f'metric_{name}'})
+        for name in ('one', 'two'):
+            self.good('queries', WORKSPACE, '--dashboard', name)   # both are on their way
+        links = self.good('shared', WORKSPACE, '--queries', '--dashboard', 'one', send={'Revenue by region': 'sql_query_1'})['links']
+        self.assertEqual(['metric_one'], [each['subject_id'] for each in links])
+        self.assertEqual('metric_two', self.good('shared', WORKSPACE, '--queries', '--dashboard', 'two', send={'Revenue by region': 'sql_query_2'})['links'][0]['subject_id'])
+
+
+class AfterAnUpdateTest(Case):
+    def test_what_1_1_0_saved_is_known(self):
+        self.place({**shop(), 'numbers': [number('n1', 'SELECT SUM(t.amount) AS v\nFROM shop.orders t', meaning='x')], 'tiles': []})
+        self.good('check', '--database', self.database())
+        self.good('keep')
+        self.good('metrics', WORKSPACE)
+        self.good('shared', WORKSPACE, send={'N1': 'metric_1'})
+        (self.state / f'dashboards/shop/sent-{WORKSPACE}.json').unlink()   # 1.1.0 had none
+        path = self.state / 'dashboards/shop/dashboard.json'
+        known = json.loads(path.read_text(encoding='utf-8'))
+        known['numbers'][0]['in_trident'][WORKSPACE]['digest'] = 'what 1.1.0 made'
+        path.write_text(json.dumps(known), encoding='utf-8')
+        self.assertIn('earlier version', self.bad('readback', WORKSPACE, send=[])['error'])
+        reply = self.good('metrics', WORKSPACE)
+        self.assertEqual(([], ['N1']), (reply['new'], [each['name'] for each in reply['changes']]))
+        self.assertIn('earlier version', reply['changes'][0]['what'][0])
+
+
 class UpperAndLowerCaseTest(Case):
     def look(self, sql, value='Active', data='ACTIVE', dialect='sqlite'):
         board = {**shop(), 'dialect': dialect, 'numbers': [number('n1', sql, filters=[{'column': 'status', 'op': 'in', 'value': value, 'table': 'Orders'}])], 'tiles': [{**tile('t1', 'n1', 'region', sql), 'by': [], 'tables': ['shop.orders']}]}
@@ -212,6 +273,7 @@ class ADashboardInClaudeTest(PageCase):
         again = self.first()
         self.assertEqual(ADDRESS, again['address'], 'it makes no second one')
         self.assertIn('never confirmed', again['not_confirmed'])
+        self.assertNotIn('--written', again['not_confirmed'], 'a page that still opens can be the one from before')
         whole = self.second(again, OTHER)
         self.assertEqual(3, len(whole['write']))
         self.good('rebuild', '--run', again['run'], '--written')
@@ -285,7 +347,9 @@ class WhatStaysOutOfTheConversationTest(Case):
         reply = self.good('rebuild', '--database', data)
         self.assertEqual([{'title': 'Top customer', 'changed': True}], reply['changed'])
         self.assertNotIn('Zebra', json.dumps(reply))
-        self.assertNotIn('Zebra', json.dumps(self.good('compare', '--filters', 'none', send={'n1': 'Acme'})))
+        for command, send in ((('compare', '--filters', 'none'), {'n1': 'Acme'}), (('numbers',), None), (('numbers', 'n1'), None), (('keep',), None), (('check',), None), (('list',), None), (('steps',), None), (('compare', '--filters', 'none'), {'n1': 'Zebra Ltd'}), (('numbers', 'n1'), None)):
+            with self.subTest(command):
+                self.assertNotRegex(json.dumps(self.good(*command, send=send)), 'Zebra|Acme')
 
     def test_a_list_of_reports_is_no_dashboard_that_was_read(self):
         self.assertIsNone(migrate.step_reached(Mock(command='read', read_tool='powerbi'), {'ok': True, 'reports': []}))

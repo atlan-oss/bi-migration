@@ -74,9 +74,9 @@ def read(file):
 def kind_of(values, wanted, where):
     """An id such as 007 stays a text. What the dashboard calls a number or a date has to be one that SQLite reads right."""
     filled = [value.strip() for value in values if value.strip()]
-    if all(WHOLE.fullmatch(value) for value in filled) and filled:
+    if filled and all(WHOLE.fullmatch(value) and abs(int(value)) < 2 ** 63 for value in filled):
         found = "INTEGER"
-    elif filled and all(DECIMAL.fullmatch(value) and not re.match(r"[+-]?0\d", value) for value in filled):
+    elif filled and all(DECIMAL.fullmatch(value) and not re.match(r"[+-]?0\d", value) and len(re.sub(r"\D", "", value)) < 16 for value in filled):
         found = "REAL"
     else:
         found = "TEXT"

@@ -20,7 +20,7 @@ else:
 STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "settled", "refreshed", "other_day", "compared_rows")
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "refreshed", "other_day", "compared_rows")
 DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
@@ -261,7 +261,7 @@ class Dashboard:
         return ["total"] * alone + [tile["id"] for tile in tiles if tile["by"]]
 
     def update_verdict(self, number):
-        compared = number.get("compared", {})
+        compared = {place: same for place, same in number.get("compared", {}).items() if place == "total" or place in self.tiles}   # what was found on a page that is left out stays, and doesn't count
         for field in ("agrees", "open_charts", "open_total", "in_part", "in_part_at"):
             number.pop(field, None)
         found = [same for place, same in compared.items() if same is not None and not (number.get("by") and place == "total")]
@@ -271,7 +271,7 @@ class Dashboard:
             number["open_charts"] = [place for place in still_open if place != "total"]
             if "total" in still_open:
                 number["open_total"] = True
-            part = [place for place, same in compared.items() if same and place in self.tiles and place not in (*number.get("every_part", []), *number.get("settled", []))]
+            part = [place for place, same in compared.items() if same and place in self.tiles and place not in number.get("every_part", [])]
             if part:
                 number.update(in_part=True, in_part_at=part)   # only the total, the lowest and the highest of a chart: two others can have changed places
         if number.get("agrees") is not False:
@@ -453,11 +453,10 @@ def carry_over(known, before):
         for field in ("compared", "apart", "seen_in_charts", "proved", "refreshed", "compared_rows"):
             if field in was:
                 number[field] = {still.get(place, place): found for place, found in was[field].items() if place == "total" or place in still}
-        for field in ("every_part", "settled"):
-            places = [still[place] for place in was.get(field, []) if place in still]
-            number.pop(field, None)
-            if places:
-                number[field] = places
+        places = [still[place] for place in was.get("every_part", []) if place in still]
+        number.pop("every_part", None)
+        if places:
+            number["every_part"] = places
         for field in ("unsure", "other_day"):
             places = [still.get(place, place) for place in was.get(field, []) if place == "total" or place in still]
             number.pop(field, None)

@@ -203,7 +203,7 @@ class WhatCanBeMoved(Case):
         self.assertEqual(3, len(run))
         self.assertTrue(all(each['sql'].startswith('SELECT') for each in run))
         rows = {run[0]['id']: [{'ID': 't', 'FOUND': 1}], run[1]['id']: [{'ID': 'v', 'FOUND': 'North '}, {'ID': 'v', 'FOUND': 'west'}, {'ID': 'v', 'FOUND': 'SOUTH'}], run[2]['id']: 'no permission'}
-        reply = self.good('look', '--results', send=rows)
+        reply = self.good('look', '--connector', '--results', send=rows)   # both words together is what an agent wrote
         self.assertEqual({'North': 'North ', 'South': 'SOUTH', 'West': 'west'}, reply['values_that_differ'][0]['written_otherwise'], 'the query would find none of them')
         self.assertEqual(['status'], reply['values_not_read'])
 
