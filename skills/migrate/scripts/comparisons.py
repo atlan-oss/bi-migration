@@ -36,6 +36,7 @@ def compare_total(board, number, seen, same):
     if (same is False or compared.get("total") is False) and (compared.get("total"), number.get("seen")) != (same, seen):
         number.pop("accepted_difference", None)
     number["seen"], compared["total"] = seen, same
+    number.pop("too_rounded", None)
     note_filters(board, number, "total")
     board.update_verdict(number)
 
@@ -264,6 +265,7 @@ def compare_shown(board, given):
             compare_total(board, number, seen, None if rounded else same)
             done += 1
             if rounded:
+                number["too_rounded"] = str(seen)
                 unclear.append(f"{label(number)}: {seen} {ROUNDED}")
             elif warning:
                 unclear.append(f"{label(number)}: {warning}")

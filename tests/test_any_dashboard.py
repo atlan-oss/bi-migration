@@ -72,6 +72,20 @@ class AnyDashboard(Case):
         self.assertEqual({"right in total": 1}, self.good("compare", "--filters", "none", send={"Revenue": "260"})["counts"])
         self.assertEqual({"differs": 1}, self.good("compare", "--filters", "none", send={"Revenue": "0.9K"})["counts"], "a rounded number can still show that it is wrong")
 
+    def test_a_rounded_number_that_fits_is_not_called_uncompared(self):
+        """The person gave it. "Not compared yet" would tell them that it got lost."""
+        database = self.database()
+        self.begin(revenue="0.26K")
+        self.good("check", "--database", database)
+        page = self.good("rebuild", "--database", database)
+        html = (self.project / "shop-floor-dashboard.html").read_text(encoding="utf-8")
+        self.assertIn("Fits the 0.26K in Metabase, but a rounded number doesn't prove it", html.replace("&#x27;", "'"))
+        self.assertIn("Revenue", str(page), "it still waits for the exact number")
+        self.database("UPDATE orders SET amount = amount * 3")
+        self.good("check", "--fresh", "--database", database)
+        self.good("rebuild", "--database", database)
+        self.assertNotIn("Fits the 0.26K", (self.project / "shop-floor-dashboard.html").read_text(encoding="utf-8"), "newer data may not fit any more")
+
     def test_how_many_digits_are_enough(self):
         database = self.database("CREATE TABLE orders (region TEXT, amount REAL); INSERT INTO orders VALUES ('N', 174201.4);")
         for seen, state in (("£174K", "not compared"), ("0.17M", "not compared"), ("174.2K", "right in total"), ("£174,201", "right in total"), ("174201.40", "right in total")):

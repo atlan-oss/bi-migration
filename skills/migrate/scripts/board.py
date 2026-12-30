@@ -20,7 +20,7 @@ else:
 STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure")
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded")
 DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}

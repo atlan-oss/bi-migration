@@ -74,6 +74,8 @@ def says(board, number, place):
             return "This number couldn't be worked out on the data"
         if same is False:
             return f"{tool} shows {number['seen'] if isinstance(number['seen'], str) else formatted(number['seen'], number.get('format'))}"
+        if same is None and "total" in number.get("compared", {}) and number.get("too_rounded"):
+            return f"Fits the {number['too_rounded']} in {tool}, but a rounded number doesn't prove it"
         return (equal if place in number.get("unsure", []) else f"The same as in {tool}") if same else f"Not compared with {tool} yet"
     if same is False:
         return number.get("apart", {}).get(place) or f"Not the same as in {tool}"
@@ -165,7 +167,7 @@ def spec(board, parts):
         raise Problem("There is no number on this dashboard to put on a page.")
     everything = [each for page in pages.values() for each in (*page["tiles"], *page["charts"])]
     tool, states = tool_of(board), {each["status"] for each in everything}
-    waiting = {kind: [each["title"] for page in pages.values() for each in page[kind] if each["status"].startswith("Not compared")] for kind in ("tiles", "charts")}
+    waiting = {kind: [each["title"] for page in pages.values() for each in page[kind] if each["status"].startswith(("Not compared", "Fits the"))] for kind in ("tiles", "charts")}
     waiting = {kind: names for kind, names in waiting.items() if names}
     once = {f"Not compared with {tool} yet": f"None of these numbers is compared with {tool} yet.", f"The same as in {tool}": f"Every number here is the same as in {tool}."}
     only = min(states)
