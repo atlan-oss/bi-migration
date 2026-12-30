@@ -38,7 +38,39 @@ def compared_with_the_dashboard(board, number):
     else:
         places = {"right": "everywhere", "right in total": "in total", "right where compared": "in part"}
         found = {"parity": "matched", "reasons": [], "scope": places[state(number)], "on": max(number.get("proved", {}).values(), default="")}
+    return validation(board, found)
+
+
+def validation(board, found):
     return {"atlan_analytics": {"dashboard_validation": {**found, "compared_with": board.tool}}}
+
+
+def chart_compared(board, tile, numbers):
+    """What a saved query says: only its own chart counts, not the number's total."""
+    place = tile["id"]
+    same = [None if place in each.get("unsure", []) else each.get("compared", {}).get(place) for each in numbers]
+    days = [each.get("proved", {}).get(place) for each in numbers]
+    if False in same:
+        return validation(board, {"parity": "failed", "reasons": ["accepted_difference"]})
+    if any(place in each.get("unsure", []) for each in numbers):
+        return validation(board, {"parity": "unmeasured", "reasons": ["filters_not_confirmed"]})
+    if not all(one or day for one, day in zip(same, days)):
+        return validation(board, {"parity": "unmeasured", "reasons": ["independent_reference_not_compared"]})
+    every = all(place in each.get("every_part", []) for each in numbers)
+    return validation(board, {"parity": "matched", "reasons": [], "scope": "every part" if every else "in total, lowest and highest", "on": max(filter(None, days), default="")})
+
+
+# ---------------------------------------------------------------- a name in Trident
+
+def next_name(names, base):
+    """Trident keeps a name for what was archived, and says only "conflict". What people see stays, the address gets a number."""
+    names[base] = f"{base}-{int(names[base].rsplit('-', 1)[1]) + 1 if base in names else 2}"
+
+
+def under_its_name(item, names):
+    if name := names.get(item["name"]):
+        item["source_id"], item["name"] = item["source_id"][:-len(item["name"])] + name, name
+    return item
 
 
 # ---------------------------------------------------------------- the saved queries
@@ -61,7 +93,7 @@ def queries(board, workspace, without=()):
             if metric.ADDRESS.search(sql):
                 left.append({"name": title, "why": "Its SQL names a person's email address, and everyone who can open the workspace would see it."})
                 continue
-            name = metric.short_name(title)
+            name = f"{board.path.name[:60]}-{metric.short_name(title)}"
             while name in names:
                 name += f"-{tile['id']}"
             names.add(name)
@@ -72,7 +104,7 @@ def queries(board, workspace, without=()):
                               "spec_version": QUERY_SPEC, "sql": sql, "dialect": board.dialect, "question": question, "review_status": "unreviewed",
                               "analysis": {"tables": tile.get("tables", []), "dimensions": list(tile["by"]), "measures": [label(each) for each in shown]},
                               "usage_note": f"The query behind one chart of {board.known['dashboard']}. For another breakdown, use the metric itself.",
-                              "extensions": compared_with_the_dashboard(board, shown[0])}})
+                              "extensions": chart_compared(board, tile, shown)}})
             items[-1]["metrics"] = [each for each in there.values() if each]
     return items, left
 

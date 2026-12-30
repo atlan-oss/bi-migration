@@ -24,15 +24,18 @@ Read [the workspace page](workspace.md) first, or [Connect to Atlan Trident](con
    app isn't installed in your Atlan organization, which can be so even when your plan includes it, or your role can't add metrics to that
    workspace. An admin can check both, and can install Metric from the Store in Atlan. Then I can save them." In their personal workspace the
    first is more likely. Trying again gives the same answer. If they name another workspace, try it once.
+   **`conflict` on an item: its name is taken there.** The others are saved, so do step 7 for them. When step 2's list has the name, do what step 2 says. When it doesn't,
+   something that was archived still holds the name, and Trident lists it nowhere: run `MIGRATE metrics <workspace id> --taken "Revenue" ...` with the refused names, then steps 4 to 7. People still see the
+   same name, only its address in Atlan gets a number. Say so in one sentence.
 7. `MIGRATE shared <workspace id>`, with the name and id of each one that was saved on standard input: `{"Revenue": "metric_..."}`. The next save
    then updates the same metrics. It also deletes the file.
    **No reply?** It may have been saved all the same: list the metrics as in step 2. Take the ids of ours from there. Only when some are missing, do
    steps 4 to 6 again with the same file. It never makes a second metric.
 8. **The queries behind the charts:** `MIGRATE queries <workspace id>` makes their file, with `--without <tile id> ...` for the ones they leave out. Save it with steps 4 to 6,
    with `kind` `sql_query`. Then `MIGRATE shared <workspace id> --queries`, with the name and id of each: `{"Revenue by month": "sql_query_..."}`. It returns `links`: give them, as
-   they are, to `registry__relate_artifacts` in one call. When it says that there is no chart, go on. When this step fails, the metrics are saved all the same: say which
+   they are, to `registry__relate_artifacts` in one call. After a `conflict`, `queries` takes `--taken "Revenue by month" ...` as well. When it says that there is no chart, go on. When this step fails, the metrics are saved all the same: say which
    queries aren't.
-9. **Read back what stands there:** `registry__get_artifact` with `artifact_id` for each id from steps 6 and 8, up to 25 at a time through `mcp__call_read_tools`, each with `select` `["id",
+9. **Read back what stands there:** `registry__get_artifact` with `artifact_id` for each id from steps 6 and 8, up to 8 at a time through `mcp__call_read_tools`, each with `select` `["id",
    "is_released", "metadata.definition.formula", "metadata.definition.mandatory_filters", "metadata.definition.question"]`, and nothing more: the rest is long, and the upload's
    checksum covers it. Write the replies as they came, as one JSON list, to `.atlan-analytics/readback.json` with your file tool,
    and run `MIGRATE readback <workspace id> .atlan-analytics/readback.json`: in a shell command, the quotes in a formula get refused. It deletes the file. Only what comes back under `as_sent` is saved for sure. Name what

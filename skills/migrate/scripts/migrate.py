@@ -656,6 +656,9 @@ def command_metrics(project, options):
     board = boards.current(project, options.dashboard)
     items, left, same, elsewhere, parsed = [], [], [], {}, {}
     without = {board.one(each)["id"] for each in options.without}
+    taken, names_path, names = {board.one(each)["id"] for each in options.taken}, *names_there(project, board, workspace)
+    if there := [label(board.numbers[each]) for each in taken if board.numbers[each].get("in_trident", {}).get(workspace)]:
+        raise Problem(f"{', '.join(there)}: saved there from here already, so the name is its own.")
     rules = {each["name"]: each for each in load(project / STATE / "definitions.json", {"definitions": []})["definitions"]}
     candidates = [each for each in board.numbers.values() if each.get("kept") and each["id"] not in without]
     pending = []
@@ -687,6 +690,9 @@ def command_metrics(project, options):
                 **({"unit": unit} if unit else {}), **({"other_names": number["other_names"]} if number.get("other_names") else {}),
                 "dimensions": {each["name"]: {field: each[field] for field in ("kind", "sql", "datatype")} for each in ways}}, maker=f"bi-migration/{board.path.name}")
             made["definition"]["extensions"] = finishing.compared_with_the_dashboard(board, number)
+            if number["id"] in taken:
+                finishing.next_name(names["metric"], made["name"])
+            finishing.under_its_name(made, names["metric"])
             if made["name"] in elsewhere:
                 raise metric.NotAMetric(f"Its name is too much like {elsewhere[made['name']]}. Give one of them another with describe, and keep it again.")
         except metric.NotAMetric as error:
@@ -703,6 +709,7 @@ def command_metrics(project, options):
     if not items:
         raise Problem("There is nothing new to save there. Run keep first." if not same else "Trident has all of them already.", left_out=left)
     save(file, {"items": items})
+    save(names_path, names)
     clear_upload(board, workspace)
     for number, marker in pending:
         number.setdefault("trident_next", {})[workspace] = marker
@@ -726,6 +733,13 @@ def sent_file(project, board, workspace):
     return path
 
 
+def names_there(project, board, workspace):
+    """The addresses that differ from the names, because something archived holds those. They stay, or the next save would make another one."""
+    path = board.path / f"names-{workspace}.json"
+    boards.inside_state(project, path)
+    return path, {"metric": {}, "sql_query": {}, **load(path, {})}
+
+
 def queries_file(project, workspace):
     file = upload_file(project, workspace)
     return file.with_name(file.stem + "-queries.json")
@@ -738,12 +752,21 @@ def command_queries(project, options):
     if not any(each.get("in_trident", {}).get(options.workspace) for each in board.numbers.values()):
         raise Problem("Save the metrics first: a saved query belongs to one.")
     items, left = finishing.queries(board, options.workspace, set(options.without))
+    names_path, names = names_there(project, board, options.workspace)
+    for title in options.taken:
+        found = [each["name"] for each in items if each["display_name"].casefold() == title.casefold()]
+        if not found:
+            raise Problem(f"No query is called {title}.", queries=[each["display_name"] for each in items])
+        for name in found:
+            finishing.next_name(names["sql_query"], name)
+    items = [finishing.under_its_name(each, names["sql_query"]) for each in items]
     there = load(sent_file(project, board, options.workspace), {})
     known = {item["source_id"]: item["definition"] for item in there.values()}
     new = [each for each in items if each["source_id"] not in known]
     if not new:
         raise Problem("They are there already." if items else "There is no chart to save a query for.", left_out=left)
     save(file, {"items": [{field: value for field, value in each.items() if field != "metrics"} for each in new[:100]], "metrics": {each["name"]: each["metrics"] for each in new[:100]}})
+    save(names_path, names)
     return {"ok": True, "file": str(file), "items": [each["display_name"] for each in new[:100]], "left_out": left,
             **({"note": "The first 100. Run this again for the others once these are saved."} if len(new) > 100 else {})}
 
@@ -960,9 +983,9 @@ def parse(arguments):
     add("keep", command_keep, (("--also",), {"nargs": "+", "default": []}), (("--drop",), {"nargs": "+", "default": []}))
     add("offered", command_sharing)
     add("mention-trident", command_sharing)
-    add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
+    add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
     add("shared", command_shared, (("workspace",), {}), (("--queries",), {"action": "store_true"}))
-    add("queries", command_queries, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
+    add("queries", command_queries, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
     add("readback", command_readback, (("workspace",), {}), file)
     add("draft", command_draft)
     add("rebuild", command_rebuild, file, (("--database",), {}), (("--with",), {"dest": "command_line"}),

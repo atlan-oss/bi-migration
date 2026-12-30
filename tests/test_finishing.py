@@ -102,11 +102,44 @@ class FinishingTest(Case):
         self.share()
         reply = self.good('queries', WORKSPACE)
         item, = json.loads(Path(reply['file']).read_text(encoding='utf-8'))['items']
-        self.assertEqual(('Revenue by region', WORKSPACE, 'bi-migration/shop/query/revenue-by-region'), (item['display_name'], item['workspace_id'], item['source_id']))
+        self.assertEqual(('Revenue by region', WORKSPACE, 'bi-migration/shop/query/shop-revenue-by-region'), (item['display_name'], item['workspace_id'], item['source_id']))
         self.assertEqual('What is our Revenue by region?', item['definition']['question'])
         self.assertIn('GROUP BY t.region', item['definition']['sql'])
         self.assertEqual(('sqlite', 'unreviewed'), (item['definition']['dialect'], item['definition']['review_status']))
         self.fits('sql-query', item['definition'])
+
+    def file(self, reply):
+        return json.loads(Path(reply['file']).read_text(encoding='utf-8'))['items']
+
+    def test_a_query_speaks_for_its_own_chart(self):
+        """The total of Revenue is the same as on the dashboard. Nobody compared this chart."""
+        self.share()
+        self.assertEqual('unmeasured', self.parity(self.file(self.good('queries', WORKSPACE))[0])['parity'])
+        self.good('compare', '--tile', 't2', '--filters', 'none', '--database', self.folder / 'data.sqlite', send='region,Revenue\nNorth,150\nSouth,110\n')
+        self.assertEqual('matched', self.parity(self.file(self.good('queries', WORKSPACE))[0])['parity'])
+
+    def test_a_query_carries_its_dashboard_in_its_address(self):
+        """Every second dashboard has a "Revenue by month", and Trident takes each name once in a workspace."""
+        self.share()
+        self.assertEqual(('shop-revenue-by-region', 'Revenue by region'), tuple(self.file(self.good('queries', WORKSPACE))[0][field] for field in ('name', 'display_name')))
+
+    def test_a_name_that_something_archived_still_holds(self):
+        """Trident keeps the name of what was archived, and lists it nowhere. People go on seeing the name that they know."""
+        self.ready('--filters', 'none')
+        self.items()
+        self.good('shared', WORKSPACE, send={'Orders': 'metric_2'})   # the only one that Trident took
+        again, = self.items('--taken', 'Revenue').values()
+        self.assertEqual(('revenue-2', 'Revenue', 'bi-migration/shop/revenue-2'), (again['name'], again['display_name'], again['source_id']))
+        self.assertEqual('revenue-3', self.items('--taken', 'Revenue')['Revenue']['name'], 'archived twice')
+        self.assertEqual('revenue-3', self.items()['Revenue']['name'], 'and it stays, or the next save would make another metric')
+        self.good('shared', WORKSPACE, send={'Revenue': 'metric_1'})
+        self.assertIn('saved there', self.bad('metrics', WORKSPACE, '--taken', 'Revenue')['error'])
+        self.good('queries', WORKSPACE)
+        query, = self.file(self.good('queries', WORKSPACE, '--taken', 'Revenue by region'))
+        self.assertEqual(('shop-revenue-by-region-2', 'Revenue by region'), (query['name'], query['display_name']))
+        self.assertIn('Revenue by region', str(self.bad('queries', WORKSPACE, '--taken', 'Nonsense')))
+        self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_1'})
+        self.assertIn('already', self.bad('queries', WORKSPACE)['error'])
 
     def test_the_links_use_the_ids_that_trident_gave(self):
         self.share()
