@@ -171,6 +171,12 @@ class ClaudeDashboardTest(PageCase):
         self.assertIn('data-where="key=a%22b%26c%3D1"', page)
         self.assertNotRegex(page, r'\son\w+=')
 
+    def test_a_tile_links_only_to_a_web_address(self):
+        page = lambda link: claude_dashboard.page_of({'title': 'A', 'tiles': [{'title': 'T', 'text': '5', 'link': link}]})   # noqa: E731
+        self.assertIn('<h2><a href="https://example.com/a?b=1&amp;c=2">T</a></h2>', page('https://example.com/a?b=1&c=2'))
+        for link in ('javascript:alert(1)', 'http://example.com', 'https://example.com/"onclick="x', None):
+            self.assertIn('<h2>T</h2>', page(link))
+
     def test_what_cannot_be_drawn_is_no_number_in_the_file(self):
         spec = {'title': 'A', 'charts': [{'title': 'C', 'parts': [{'name': 'x', 'value': float('inf'), 'text': '∞'}]}]}
         self.assertIsNone([row for row in claude_dashboard.data_of(spec)['rows'] if row['kind'] == 'part'][0]['value'])

@@ -35,6 +35,7 @@ STYLE = '''.bd{display:grid;gap:var(--cds-gap-lg);font-family:var(--font-anthrop
 .bd-charts>section:last-child:nth-child(odd){grid-column:1/-1}
 .bd-tile,.bd-chart{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-lg);min-width:0}
 .bd-tile{container-type:inline-size}
+.bd-tile a{color:inherit}
 .bd-tile h2{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
 .bd-value{font-family:var(--font-anthropic-serif);font-size:var(--cds-font-size-title);font-variant-numeric:tabular-nums;min-height:1.3em;white-space:nowrap}
 .bd-tile small{display:block}
@@ -271,9 +272,12 @@ def drawn(tag, name, key, field=None, **about):
 
 
 def tile_in(key, tile):
+    title = escape(tile.get('title'))
+    if re.fullmatch(r'https://[^\s"<>]+', str(tile.get('link') or '')):
+        title = f'<a href="{escape(tile["link"])}">{title}</a>'
     note = f'<p>{escape(tile["note"])}</p>' if tile.get('note') else ''
     value = drawn('div', 'value', key, 'shown', class_='bd-value dash-skeleton').replace('></div>', '>—</div>')
-    return (f'<article class="bd-tile" id="{name_of(key)}" data-embeddable><h2>{escape(tile.get("title"))}</h2>{value}'
+    return (f'<article class="bd-tile" id="{name_of(key)}" data-embeddable><h2>{title}</h2>{value}'
             f'{drawn("small", "exact", key)}{note}{drawn("p", "text", key, "state", class_="bd-state")}</article>')
 
 
