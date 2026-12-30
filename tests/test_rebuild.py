@@ -109,7 +109,7 @@ class RebuildTest(PageCase):
         page = self.good('rebuild', '--database', database)
         self.assertEqual({'charts': ['n1 by region']}, page['still_to_compare'], 'the number was')
         self.assertEqual([{'title': 'Revenue', 'before': '£190', 'now': '£200'}], page['changed'])
-        self.assertNotIn('changed', self.good('rebuild', '--database', database))
+        self.assertEqual([], self.good('rebuild', '--database', database)['changed'])
         html = Path(page['file']).read_text(encoding='utf-8')
         self.assertIn('£200', html)
         self.assertIn(f'The same rule as in Power BI, compared on {before}', html)

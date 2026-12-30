@@ -688,7 +688,7 @@ def command_rebuild(project, options):
     empty = [each["title"] for each in charts if not each["parts"]]
     about = {"tiles": len(tiles), "charts": len(charts), "left_out": missing,
              **({"charts_without_data": empty} if empty else {}), **({"words_to_check": words} if words else {}),
-             **({"changed": changed} if changed else {}), **({"still_to_compare": waiting} if waiting else {})}
+             **({"changed": changed} if before else {}), **({"still_to_compare": waiting} if waiting else {})}
     if options.claude:
         return {**for_claude(board, made, now), **about}
     file = project / f"{board.path.name}-dashboard.html"
@@ -710,6 +710,7 @@ def for_claude(board, made, now):
     save(folder / "page.json", {"spec": made, "now": now})
     where = f"The dashboard is at {known['address']}." if known else "There is no dashboard yet: create one of the type for dashboards, with this title."
     return {"ok": True, "title": made["title"], "upload": str(folder / "data.json"), **({"address": known["address"]} if known else {}),
+            **({"html_page": board.known["rebuilt"]} if "rebuilt" in board.known and not known else {}),
             "next": f"{where} The file `upload` goes there as an asset. Then: rebuild --address ADDRESS --uploaded URL, with the url that the upload gave. It names what to write."}
 
 
@@ -748,7 +749,7 @@ def command_list(project, options):
         board = Dashboard(path)
         rows.append({"dashboard": path.name, "tool": board.tool, "numbers": len(board.numbers), "kept": sum(bool(each.get("kept")) for each in board.numbers.values()),
                      "in_trident": sum(bool(each.get("trident")) for each in board.numbers.values()), "counts": board.counts(), "read_on": board.known["read_on"],
-                     "source": board.known["source"]})
+                     "source": board.known["source"], "page": board.known.get("claude", {}).get("address") or board.known.get("rebuilt")})
     return {"ok": True, "dashboards": rows}
 
 

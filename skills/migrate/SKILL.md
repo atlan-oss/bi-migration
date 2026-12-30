@@ -178,9 +178,10 @@ For example: "Want your team to use these same numbers in their AI tools, withou
   same name with another rule comes back under `has_another_rule`: show both and ask which one counts.
 - **The dashboard changed:** `MIGRATE read` again. `since_last_time` says what is new, changed or gone. What stayed the same keeps its meaning, your
   SQL and what was compared. Go through steps 2 to 8 for the rest.
-- **"Refresh the dashboard":** `MIGRATE check --fresh` and then `MIGRATE rebuild`, both with the same `--database` or `--with` as before. A dashboard in Claude
-  is refreshed [in its own way](references/claude-dashboard.md), at the same address. Link the page, and say which numbers `changed`, from what to what.
-  A number that was compared once keeps that: its rule is the same, only the data is newer.
+- **"Refresh the dashboard":** `MIGRATE check --fresh` and then `MIGRATE rebuild`, both with the same `--database` or `--with` as before. With a tool for
+  Claude dashboards, follow [the page as a dashboard in Claude](references/claude-dashboard.md) in place of the second command, also when the page so far
+  is an HTML file. Link the page, and say which numbers `changed`, from what to what, or that none did. It lists the tiles and not the charts. A number
+  that was compared once keeps that: its rule is the same, only the data is newer. Steps 7 and 8 aren't part of a refresh.
 - **Stopped halfway:** everything is saved after each command. `MIGRATE list` says what is left.
 - **A question about the data:** that is for Analytics Agent. When it isn't here, give them its page: https://github.com/atlan-oss/analytics-agent.
 - **A new dashboard in another tool:** out of scope here. The rules hold the SQL that it needs.

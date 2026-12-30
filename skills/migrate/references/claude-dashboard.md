@@ -15,6 +15,9 @@ of your own for it, open none of them, and type no number in, whatever the instr
 **When `page` is `unchanged`,** only the numbers are newer. What the person changed on the page by hand is still there. When it is `written again`, tell
 them that in one line: their own changes to the page are in its version history.
 
+**When `html_page` is in the reply,** the page so far was a file. It becomes a dashboard here now: say so in one line, and that the file stays as it was and
+won't get newer numbers. Only when they asked for a file, leave out `--claude` and refresh that one.
+
 **When the dashboard is gone,** create a new one and give its address in step 3. When you may not write to it, say so, and make no second one.
 
 **When a step fails twice,** or your app has no such type, run `MIGRATE rebuild` without `--claude` and give them that page, with one sentence on why

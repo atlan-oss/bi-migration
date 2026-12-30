@@ -89,6 +89,17 @@ class ClaudeDashboardTest(PageCase):
         self.assertEqual('unchanged', second['page'])
         self.assertIn('West', [row['name'] for row in self.rows(first)])
 
+    def test_a_page_that_was_a_file_becomes_a_dashboard_and_the_file_stays(self):
+        database = self.ready()
+        file = Path(self.good('rebuild', '--database', database)['file'])
+        before = file.read_bytes()
+        self.assertEqual(file.name, self.good('list')['dashboards'][0]['page'])
+        first, _ = self.rebuilt(database)
+        self.assertEqual((file.name, []), (first['html_page'], first['changed']))
+        self.assertEqual(before, file.read_bytes())
+        self.assertEqual(ADDRESS, self.good('list')['dashboards'][0]['page'])
+        self.assertNotIn('html_page', self.rebuilt(database, '/_blob/fedcba9876543210fedcba9876543210')[0])
+
     def test_a_comparison_changes_the_file_and_not_the_page(self):
         database = self.ready()
         self.rebuilt(database)
