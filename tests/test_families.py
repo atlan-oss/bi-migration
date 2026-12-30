@@ -68,6 +68,9 @@ class FamiliesTest(unittest.TestCase):
             self.assertTrue(families.only_in_its_chart({'sql': sql}), sql)
         self.assertFalse(families.only_in_its_chart({'sql': "SELECT SUM(t.amount) AS v FROM t WHERE t.name = 'over (all)'"}))
         self.assertFalse(families.only_in_its_chart({}))
+        for formula in ('RANKX(ALL(Orders[region]), [Gross Sales])', 'RUNNING_SUM(SUM([Sales]))', 'WINDOW_AVG(SUM([Sales]), -2, 0)', 'INDEX()'):
+            self.assertTrue(families.only_in_its_chart({'sql': 'WITH a AS (SELECT 1 AS v) SELECT v FROM a', 'formula': formula}), formula)
+        self.assertFalse(families.only_in_its_chart({'formula': 'SUMX(Orders, LOOKUPVALUE(Rates[rate], Rates[id], Orders[id]))'}))
 
     def test_a_chain_keeps_its_conditions_on_the_plain_base(self):
         total = measure('total', 'sum((t.amount))', where="t.status = 'paid'")

@@ -108,13 +108,14 @@ def queries(board, workspace, without=(), coming=()):
                               "analysis": {"tables": tile.get("tables", []), "dimensions": list(tile["by"]), "measures": [label(each) for each in shown]},
                               "usage_note": f"The query behind one chart of {board.known['dashboard']}. For another breakdown, use the metric itself.",
                               "extensions": chart_compared(board, tile, shown)}})
-            items[-1]["metrics"] = [each for each in there.values() if each]
+            items[-1].update(metrics=[each for each in there.values() if each], numbers=[name for name, saved in there.items() if saved or name in coming])
     by_sql = {}
     for item, title in zip(items, told_apart(titles)):
         name = f"{board.path.name[:60]}-{metric.short_name(title)}"
         item.update(name=name, display_name=title, source_id=f"bi-migration/{board.path.name}/query/{name}")
         first = by_sql.setdefault(item["definition"]["sql"], item)
-        first["metrics"] = list(dict.fromkeys([*first["metrics"], *item["metrics"]]))
+        for field in ("metrics", "numbers"):
+            first[field] = list(dict.fromkeys([*first[field], *item[field]]))
     return list(by_sql.values()), left
 
 
@@ -190,6 +191,18 @@ def fingerprint(definition):
     return hashlib.sha256(written(definition).encode("utf-8")).hexdigest()
 
 
+def same_mark(mark, definition):
+    """Trident's fingerprint, or its first 12 signs or more: nobody has to copy 64 of them, and 12 are never the same by chance."""
+    return isinstance(mark, str) and len(mark) >= 12 and fingerprint(definition).startswith(mark.casefold())
+
+
+def from_codes(given):
+    """What was copied from the replies, as the replies have it: {"codes": {id: code}, "released": true, "not_released": [id]}."""
+    held = set(given.get("not_released") or [])
+    return [{"id": there, "is_released": False if there in held else given.get("released"), "metadata": {"definition_sha256": code}}
+            for there, code in given["codes"].items() if isinstance(code, str) and len(code) >= 12]
+
+
 def what_changes(before, now):
     """The fields of a saved metric or query that the next save changes, in words of its form."""
     ours, theirs = ({**item["definition"], "name": item.get("display_name"), "description": item.get("description"),
@@ -215,7 +228,7 @@ def read_back(sent, given):
         definition, mark, released = read.get(there, (None, None, None))
         whole = definition is not None and ours.keys() <= definition.keys()
         fields = [field for field, value in ours.items() if differs(value, definition.get(field))] if whole else []
-        if whole and not fields or not whole and mark == fingerprint(ours):
+        if whole and not fields or not whole and same_mark(mark, ours):
             reply["as_sent"].append(name)
             reply["ids"].append(there)
         elif whole or mark:

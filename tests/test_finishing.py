@@ -252,6 +252,44 @@ class FinishingTest(Case):
         self.share()
         self.assertIn('email', json.dumps(self.bad('queries', WORKSPACE)))
 
+    # what the agent reads
+
+    def test_a_long_list_of_names_is_counted_and_not_read_out(self):
+        """Hundreds of names in three replies cost more than the rest of the conversation, and nobody reads them."""
+        self.assertEqual(['a', 'b', 'c'], migrate.few(['a', 'b', 'c']))
+        self.assertEqual(['1', '2', '3', '4', '5', 'and 169 more'], migrate.few([str(n) for n in range(1, 175)]))
+
+    # all of it in one go
+
+    def test_metrics_and_their_queries_are_saved_together(self):
+        self.ready('--filters', 'none')
+        self.assertIn('metrics', self.bad('save', WORKSPACE)['error'], 'only after they saw what would be saved')
+        self.good('metrics', WORKSPACE)
+        uploads = self.good('save', WORKSPACE)['uploads']
+        self.assertEqual([('metric', 2), ('sql_query', 1)], [(each['kind'], each['items']) for each in uploads])
+        for each in uploads:
+            self.assertEqual({'workspace_id', 'size_bytes', 'sha256', 'upload_token_sha256'}, set(each['request']))
+            self.assertRegex(each['upload'], r'^atlan-upload-\w+$')
+        reply = self.good('shared', WORKSPACE, '--all', send={'metrics': {'Revenue': 'metric_1', 'Orders': 'metric_2'}, 'queries': {'Revenue by region': 'sql_query_7'}})
+        self.assertEqual([('sql_query_7', 'metric_1')], [(each['artifact_id'], each['subject_id']) for each in reply['links']])
+        self.assertEqual([['metric_1', 'metric_2', 'sql_query_7']], reply['read'])
+        codes = {there: finishing.fingerprint(item['definition']) for there, item in self.sent().items()}
+        short = {there: code[:12] for there, code in codes.items()}
+        self.assertEqual((['Orders'], ['Revenue by region']), tuple(self.good('readback', WORKSPACE, send={'codes': {**short, 'metric_2': 'ffffffffffff'}, 'released': False})[field] if field == 'not_linked' else
+                         [each['name'] for each in self.good('readback', WORKSPACE, send={'codes': {**short, 'metric_2': 'ffffffffffff'}, 'released': False})[field]] for field in ('differs', 'not_linked')))
+        done = self.good('readback', WORKSPACE, send={'linked': {'items': [{'index': 0, 'ok': True}]}, 'codes': short, 'released': True, 'not_released': ['metric_2']})
+        self.assertEqual((3, [], ['Orders'], []), (len(done['as_sent']), done['not_linked'], done['not_released'], done['differs']))
+        self.assertEqual(3, len(self.good('readback', WORKSPACE, send={'codes': codes, 'released': True})['as_sent']), 'the whole code is as good')
+        self.assertEqual(3, len(self.good('readback', WORKSPACE, send={'codes': {there: code[:6] for there, code in codes.items()}, 'released': True})['not_read']), 'too short to prove anything')
+
+    def test_a_metric_that_trident_refused_takes_no_link(self):
+        self.ready('--filters', 'none')
+        self.good('metrics', WORKSPACE)
+        self.good('save', WORKSPACE)
+        reply = self.good('shared', WORKSPACE, '--all', send={'metrics': {'Orders': 'metric_2'}, 'queries': {'Revenue by region': 'sql_query_7'}})
+        self.assertEqual([], reply['links'])
+        self.assertEqual(['Revenue'], self.good('metrics', WORKSPACE)['new'], 'it can be saved later')
+
     # reading back
 
     def replies(self, **change):

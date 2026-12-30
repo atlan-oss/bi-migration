@@ -180,6 +180,8 @@ def share_of(formula):
 
 def only_in_its_chart(number):
     """A rank or a running total: for a team that asks for it without its chart, it is a wrong answer."""
+    if re.search(r"\b(?:RANKX?|RANK_\w+|INDEX|OFFSET|ROWNUMBER|WINDOW(?:_\w+)?|RUNNING_\w+|LOOKUP)\s*\(", number.get("formula") or "", re.I):
+        return True
     code = metric.TOKENS.sub(lambda word: "" if word[0][0] == "'" else word[0] + " ", number.get("sql") or "")
     return bool(re.search(r"\b(?:rank_value|value_up_to_the_row)\b|\bOVER\s*\(", code, re.I))
 

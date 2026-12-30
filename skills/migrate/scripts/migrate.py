@@ -30,7 +30,8 @@
     migrate.py mention-trident                          remember that the link to request access was shown in this project
     migrate.py metrics WORKSPACE_ID [--without ID ...]  the kept rules as metrics for Atlan Trident, in a file. With --own ID ... or --own all:
                                                         give filtered copies and shares their own metrics
-    migrate.py shared WORKSPACE_ID [--queries]          which metric each one became there: {"Revenue": "metric_..."}. With --queries: which saved query
+    migrate.py save WORKSPACE_ID                        after a yes to what metrics named: the uploads for the metrics and the queries behind their charts
+    migrate.py shared WORKSPACE_ID [--all | --queries]  which metric each one became there: {"Revenue": "metric_..."}. With --queries: which saved query. With --all: both
     migrate.py queries WORKSPACE_ID [--without ID ...]  the charts of the saved metrics as saved queries, in a file
     migrate.py readback WORKSPACE_ID [FILE]             whether Trident holds what was sent, field by field
     migrate.py steps [--rebuild]                        how far this move is, for the app's own task list. With --rebuild: they want a new page too
@@ -710,6 +711,8 @@ def command_keep(project, options):
         reply["offer_to_share"] = True
     reply["metrics"] = families.main(board)
     reply["before_switching_off"] = migration_report.before_switching_off(board)
+    for field in ("moved", "kept_but_not_compared", "equal_but_filters_not_confirmed"):
+        reply[field] = few(reply[field])
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed),
             "next": "Step 8 of the migrate skill: check for the offer, then answer."}
 
@@ -757,6 +760,11 @@ def command_sharing(project, options):
     board.known["offered" if offer else "trident_mentioned"] = today
     board.save()
     return {"ok": True}
+
+
+def few(names):
+    """Enough of a list to say what is in it. A large dashboard has hundreds of names, and each one is paid for in every later step."""
+    return names if len(names) <= 12 else [*names[:5], f"and {len(names) - 5} more"]
 
 
 def upload_file(project, workspace):
@@ -864,7 +872,7 @@ def command_metrics(project, options):
     earlier = {number["kept"] for number, _ in pending if workspace in number.get("in_trident", {})}   # 1.1.0 kept the id and not what it sent
     along, _ = finishing.queries(board, workspace, coming={number["id"] for number, _ in pending})
     along = [finishing.under_its_name(each, names["sql_query"]) for each in along]
-    queries = {"folded": [{"into": label(board.numbers[name]), "names": [label(number) for number, _ in copies]}
+    queries = {"folded": [{"into": label(board.numbers[name]), "names": few([label(number) for number, _ in copies])}
                           for name, copies in groups.items() if name in accepted],
                "queries": [each["display_name"] for each in along if each["source_id"] not in known],
                "queries_that_change": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in along
@@ -923,34 +931,63 @@ def command_queries(project, options):
     boards.inside_state(project, file)
     if not any(each.get("in_trident", {}).get(options.workspace) for each in board.numbers.values()):
         raise Problem("Save the metrics first: a saved query belongs to one.")
-    items, left = finishing.queries(board, options.workspace, set(options.without))
-    names_path, names = names_there(project, board, options.workspace)
-    for title in options.taken:
+    made, items, left = queries_for(project, board, options.workspace, options.without, options.taken)
+    there = load(sent_file(project, board, options.workspace), {})
+    if not made and (links := finishing.links(there)):
+        return {"ok": True, "items": [], "links": links, "next": "All of them are saved, but not linked yet. Give links to registry__relate_artifacts, and what it returned to: shared WORKSPACE --linked"}
+    if not made:
+        raise Problem("They are there already." if items else "There is no chart to save a query for.", left_out=left)
+    return {"ok": True, "file": str(file), "items": made[:100], "left_out": left,
+            **({"note": "The first 100. Run this again for the others once these are saved."} if len(made) > 100 else {})}
+
+
+def queries_for(project, board, workspace, without=(), taken=(), coming=()):
+    """Writes the file with the queries that aren't there yet, or not like this. Returns their names, every item and what is left out."""
+    items, left = finishing.queries(board, workspace, set(without), coming)
+    names_path, names = names_there(project, board, workspace)
+    for title in taken:
         found = [each["name"] for each in items if each["display_name"].casefold() == title.casefold()]
         if not found:
             raise Problem(f"No query is called {title}.", queries=[each["display_name"] for each in items])
         for name in found:
             finishing.next_name(names["sql_query"], name)
     items = [finishing.under_its_name(each, names["sql_query"]) for each in items]
-    there = load(sent_file(project, board, options.workspace), {})
-    known = {item["source_id"]: item["definition"] for item in there.values()}
+    known = {item["source_id"]: item["definition"] for item in load(sent_file(project, board, workspace), {}).values()}
     new = [each for each in items if each["definition"] != known.get(each["source_id"])]
-    if not new and (links := finishing.links(there)):
-        return {"ok": True, "items": [], "links": links, "next": "All of them are saved, but not linked yet. Give links to registry__relate_artifacts, and what it returned to: shared WORKSPACE --linked"}
-    if not new:
-        raise Problem("They are there already." if items else "There is no chart to save a query for.", left_out=left)
-    save(file, {"items": [{field: value for field, value in each.items() if field != "metrics"} for each in new[:100]], "metrics": {each["name"]: each["metrics"] for each in new[:100]}})
-    save(names_path, names)
-    return {"ok": True, "file": str(file), "items": [each["display_name"] for each in new[:100]], "left_out": left,
-            **({"note": "The first 100. Run this again for the others once these are saved."} if len(new) > 100 else {})}
+    if new:
+        save(queries_file(project, board, workspace), {"items": [{field: value for field, value in each.items() if field not in ("metrics", "numbers")} for each in new[:100]],
+                                                       "numbers": {each["name"]: each["numbers"] for each in new[:100]}})
+        save(names_path, names)
+    return [each["display_name"] for each in new], items, left
 
 
-def shared_queries(project, options):
-    board, given = boards.current(project, options.dashboard), given_as_json('{"Revenue by month": "sql_query_01abc"}')
+def command_save(project, options):
+    """The metrics and the queries behind their charts, ready to be sent together. Only what `metrics` named before, and they said yes to."""
+    import trident
+    workspace, file = options.workspace, upload_file(project, options.workspace)
+    boards.inside_state(project, file)
+    board = boards.current(project, options.dashboard)
+    coming = {each["id"] for each in board.numbers.values() if workspace in each.get("trident_next", {})}
+    if not file.is_file() or not coming:
+        raise Problem("Run metrics first, tell them what it would save, and go on with this after their yes.")
+    second = queries_file(project, board, workspace)
+    boards.inside_state(project, second)
+    made, _, left = queries_for(project, board, workspace, options.without, coming=coming)
+    try:
+        uploads = [{"kind": kind, **trident.prepare(str(path), workspace)} for kind, path in (("metric", file), *([("sql_query", second)] if made else []))]
+    except trident.Refused as error:
+        raise Problem(str(error)) from None
+    return {"ok": True, "uploads": [{field: each[field] for field in ("kind", "items", "upload", "request")} for each in uploads], **({"left_out": left} if left else {}),
+            "next": "For each upload: registry__request_file_upload with its request, then send, then registry__create_artifacts with its kind. Then: shared WORKSPACE --all"}
+
+
+def shared_queries(project, options, given):
+    board = boards.current(project, options.dashboard)
     file = queries_file(project, board, options.workspace)
     boards.inside_state(project, file)
-    made = load(file, {"items": [], "metrics": {}})
-    items = {each["display_name"]: {**each, "metrics": made["metrics"].get(each["name"], [])} for each in made["items"]}
+    made = load(file, {"items": [], "numbers": {}})
+    ids = {name: each.get("in_trident", {}).get(options.workspace, {}).get("id") for name, each in board.numbers.items()}
+    items = {each["display_name"]: {**each, "metrics": [ids[name] for name in made["numbers"].get(each["name"], []) if ids.get(name)]} for each in made["items"]}
     if not all(re.fullmatch(r"sql_query_[a-z0-9]{1,60}", str(there)) and name in items for name, there in given.items()):
         raise Problem("Give each saved query's name with the id that Trident returned for it, such as sql_query_01abc.")
     path = sent_file(project, board, options.workspace)
@@ -975,7 +1012,8 @@ def command_readback(project, options):
     if not options.file and own.is_file() and not own.is_symlink():
         options.file = str(own)
     board, text = boards.current(project, options.dashboard), text_from(options)
-    sent = load(sent_file(project, board, options.workspace), {})
+    path = sent_file(project, board, options.workspace)
+    sent = load(path, {})
     if not sent:
         earlier = any(options.workspace in each.get("in_trident", {}) for each in board.numbers.values())
         raise Problem("An earlier version of this plugin saved them, and didn't keep what it sent. Save them once more, with metrics, and then read them back." if earlier else "Nothing from here is saved in that workspace.")
@@ -983,6 +1021,11 @@ def command_readback(project, options):
         given = json.loads(text)
     except ValueError:
         raise Problem("Give what registry__get_artifact returned for each of them, as one JSON list.") from None
+    if isinstance(given, dict) and isinstance(given.get("codes"), dict):
+        if given.get("linked"):
+            finishing.note_links(sent, given["linked"])
+            save(path, sent)
+        given = finishing.from_codes(given)
     reply = finishing.read_back(sent, given)
     ids = reply.pop("ids")
     board.known["read_back"] = len(sent) if len(reply["as_sent"]) == len(sent) and not reply["not_linked"] else 0
@@ -1017,11 +1060,25 @@ def command_shared(project, options):
     if options.linked:
         return linked(project, options)
     if options.queries:
-        return shared_queries(project, options)
+        return shared_queries(project, options, given_as_json('{"Revenue by month": "sql_query_01abc"}'))
+    if not options.everything:
+        return shared_metrics(project, options, given_as_json('{"Revenue": "metric_01abc"}'))
+    given = given_as_json('{"metrics": {"Revenue": "metric_01abc"}, "queries": {"Revenue by month": "sql_query_01abc"}}')
+    if given.keys() - {"metrics", "queries"} or not all(isinstance(each, dict) for each in given.values()):
+        raise Problem('Give both: {"metrics": {"Revenue": "metric_01abc"}, "queries": {"Revenue by month": "sql_query_01abc"}}')
+    names = {**shared_metrics(project, options, given.get("metrics", {})), "links": []}
+    if given.get("queries"):
+        names.update(links=shared_queries(project, options, given["queries"])["links"])
+    ids = [there for part in ("metrics", "queries") for there in given.get(part, {}).values()]
+    return {"ok": True, "shared": len(ids), "links": names["links"], "read": [ids[at:at + 8] for at in range(0, len(ids), 8)],
+            "next": "At once: links to registry__relate_artifacts, and each group in read to mcp__call_read_tools. Then readback."}
+
+
+def shared_metrics(project, options, given):
     workspace = options.workspace
     file = upload_file(project, workspace)
     boards.inside_state(project, file)
-    board, given = boards.current(project, options.dashboard), given_as_json('{"Revenue": "metric_01abc"}')
+    board = boards.current(project, options.dashboard)
     maker = f"bi-migration/{board.path.name}/"
     items = {each["display_name"]: each for each in load(file, {"items": []})["items"]
              if each["workspace_id"] == workspace and each["source_id"] == maker + each["name"]}
@@ -1087,7 +1144,7 @@ def command_rebuild(project, options):
     empty = [each["title"] for each in charts if not each["parts"]]
     about = {"tiles": len(tiles), "charts": len(charts), "left_out": missing,
              **({"charts_without_data": empty} if empty else {}), **({"words_to_check": words} if words else {}),
-             **({"changed": changed} if before else {}), **({"still_to_compare": waiting} if waiting else {})}
+             **({"changed": changed} if before else {}), **({"still_to_compare": {kind: few(names) for kind, names in waiting.items()}} if waiting else {})}
     if options.claude:
         return {**for_claude(board, made, now), **about}
     file = project / f"{board.path.name}-dashboard.html"
@@ -1233,7 +1290,8 @@ def parse(arguments):
     add("mention-trident", command_sharing)
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}),
         (("--own",), {"nargs": "+", "default": []}))
-    add("shared", command_shared, (("workspace",), {}), (("--queries",), {"action": "store_true"}), (("--linked",), {"action": "store_true"}))
+    add("save", command_save, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
+    add("shared", command_shared, (("workspace",), {}), (("--queries",), {"action": "store_true"}), (("--linked",), {"action": "store_true"}), (("--all",), {"action": "store_true", "dest": "everything"}))
     add("queries", command_queries, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
     add("readback", command_readback, (("workspace",), {}), file, (("--company",), {}))
     add("draft", command_draft)

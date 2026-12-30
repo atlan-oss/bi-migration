@@ -78,7 +78,7 @@ write all of them at once with `MIGRATE describe`. A number that is only another
 ```
 
 Say what is counted, what is left out and which date it goes by, from the formula and its SQL (`MIGRATE numbers n1 n7`). Don't repeat the
-formula. `rows` says what one row of the data stands for, and which rows count: it helps an AI tool to use the metric right. A `description` is what the dashboard says about the number without its filter: add the filter. Give a `name` only where the old one can't be understood, `unit` only when the format or the person says it, and `other_names`
+formula. Give `rows` for each of them too: what one row of the data stands for, and which rows count. It helps an AI tool to use the metric right. A `description` is what the dashboard says about the number without its filter: add the filter. Give a `name` only where the old one can't be understood, `unit` only when the format or the person says it, and `other_names`
 only when you know them. For the ids under `which_date`, add `date`: the one of its `dates` that the number goes by, as the dashboard's charts over
 time use it. When a formula surprises you, such as an exclusion nobody would guess from the name, tell the person.
 
@@ -176,7 +176,7 @@ when they already said what should happen with these numbers, there is none: if 
   Trident, also made by Atlan, which you can request here: https://atlan.com/trident. If your company already uses it, tell me and I'll help you
   connect it." Leave opening the link to them.
 
-Then answer, short, in this order:
+Then answer, short, in this order. Leave out a point that has nothing to say, such as "nothing is missing", say each thing once, and don't make headings of these points:
 
 1. **The page:** its link, and one line on what is on it. "Your new dashboard: all 20 pages, with 174 numbers and 60 charts from your own data." Without a page: how many numbers became rules. Then how to get
    newer numbers, in words that they can say, never as a command: "Say 'refresh the dashboard' when you want today's numbers."
