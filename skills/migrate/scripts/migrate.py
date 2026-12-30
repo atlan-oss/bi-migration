@@ -253,7 +253,7 @@ def command_connection(project, options):
 
 
 def command_begin(project, options):
-    known = by_hand.board_from(given_as_json(by_hand.EXAMPLE))
+    known = by_hand.board_from(given_as_json(project, by_hand.EXAMPLE))
     home = project / STATE / "dashboards"
     path = home / metric.short_name(options.dashboard or known["dashboard"])
     for each in (home, path, path / "dashboard.json"):
@@ -296,11 +296,21 @@ def command_numbers(project, options):
     return {"ok": True, "numbers": fits, **({"more": f"{len(rows)} more: numbers --after {fits[-1]['id']}"} if rows else {})}
 
 
-def given_as_json(example):
+def from_the_person_or_agent(project):
+    """What the command was given. An app's shell can refuse a command that holds JSON, so it can also lie in a file of this project's own, which is read once."""
+    text, own = sys.stdin.read(), project / STATE / "given.json"
+    if not text.strip() and own.is_file():
+        boards.inside_state(project, own)
+        text = own.read_text(encoding="utf-8")
+        own.unlink()
+    return text
+
+
+def given_as_json(project, example):
     try:
-        given = json.loads(sys.stdin.read().lstrip("\ufeff"), strict=False)
+        given = json.loads(from_the_person_or_agent(project).lstrip("\ufeff"), strict=False)
     except (ValueError, RecursionError) as error:
-        raise Problem(f"Standard input is not valid JSON ({error}). Send something like {example}") from None
+        raise Problem(f"Standard input is not valid JSON ({error}). Send something like {example} When your shell refuses that, write it to .atlan-analytics/given.json with your file tool, and run the command without it.") from None
     if not isinstance(given, dict) or not given:
         raise Problem(f"Send a JSON object, such as {example}")
     return given
@@ -326,7 +336,7 @@ def save_inherited(project, board, changed):
 
 def command_describe(project, options):
     board = boards.current(project, options.dashboard)
-    given = given_as_json('{"n1": {"name": "Net revenue", "meaning": "...", "rows": "One row per order.", "other_names": ["net sales"], "unit": "EUR"}}')
+    given = given_as_json(project, '{"n1": {"name": "Net revenue", "meaning": "...", "rows": "One row per order.", "other_names": ["net sales"], "unit": "EUR"}}')
     kinds = {"name": str, "meaning": str, "rows": str, "other_names": list, "unit": str, "date": str, "text": bool, "note": str, "confirmed": bool}
     for name, about in given.items():
         number = board.one(name)
@@ -355,7 +365,7 @@ def command_describe(project, options):
 
 
 def command_write(project, options):
-    board, given = boards.current(project, options.dashboard), given_as_json('{"sql": "SELECT ...", "chart": "SELECT month, ... AS v ... GROUP BY 1"}')
+    board, given = boards.current(project, options.dashboard), given_as_json(project, '{"sql": "SELECT ...", "chart": "SELECT month, ... AS v ... GROUP BY 1"}')
     number, sql, chart = board.one(options.id), given.get("sql"), given.get("chart")
     charts = board.charts_of(number)
     if not number.get("written") and state(number) not in ("not translated", "fails", "differs"):
@@ -395,7 +405,7 @@ def command_write(project, options):
 
 def text_from(options):
     if not options.file:
-        return sys.stdin.read()
+        return from_the_person_or_agent(Path(options.project).resolve())
     raw = Path(options.file).read_bytes()
     for encoding in ("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1252"):   # Tableau exports the first, and Excel can save the last
         try:
@@ -1002,7 +1012,7 @@ def linked(project, options):
     board = boards.current(project, options.dashboard)
     path = sent_file(project, board, options.workspace)
     sent = load(path, {})
-    left = finishing.note_links(sent, given_as_json('{"items": [{"index": 0, "ok": true}]}'))
+    left = finishing.note_links(sent, given_as_json(project, '{"items": [{"index": 0, "ok": true}]}'))
     save(path, sent)
     return {"ok": True, **({"still_to_link": left} if left else {})}
 
@@ -1060,10 +1070,10 @@ def command_shared(project, options):
     if options.linked:
         return linked(project, options)
     if options.queries:
-        return shared_queries(project, options, given_as_json('{"Revenue by month": "sql_query_01abc"}'))
+        return shared_queries(project, options, given_as_json(project, '{"Revenue by month": "sql_query_01abc"}'))
     if not options.everything:
-        return shared_metrics(project, options, given_as_json('{"Revenue": "metric_01abc"}'))
-    given = given_as_json('{"metrics": {"Revenue": "metric_01abc"}, "queries": {"Revenue by month": "sql_query_01abc"}}')
+        return shared_metrics(project, options, given_as_json(project, '{"Revenue": "metric_01abc"}'))
+    given = given_as_json(project, '{"metrics": {"Revenue": "metric_01abc"}, "queries": {"Revenue by month": "sql_query_01abc"}}')
     if given.keys() - {"metrics", "queries"} or not all(isinstance(each, dict) for each in given.values()):
         raise Problem('Give both: {"metrics": {"Revenue": "metric_01abc"}, "queries": {"Revenue by month": "sql_query_01abc"}}')
     names = {**shared_metrics(project, options, given.get("metrics", {})), "links": []}

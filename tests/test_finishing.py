@@ -259,6 +259,19 @@ class FinishingTest(Case):
         self.assertEqual(['a', 'b', 'c'], migrate.few(['a', 'b', 'c']))
         self.assertEqual(['1', '2', '3', '4', '5', 'and 169 more'], migrate.few([str(n) for n in range(1, 175)]))
 
+    def test_what_a_shell_refuses_can_come_from_a_file(self):
+        """Claude's own check stops a command that holds JSON with quotes and braces in it."""
+        own = self.state / 'given.json'
+        own.write_text('{"n5": {"meaning": "The place in the list."}}', encoding='utf-8')
+        self.good('describe', send='')
+        self.assertIn('The place in the list.', str(self.good('numbers', 'n5')))
+        self.assertFalse(own.exists(), 'read once, and gone')
+        self.assertIn('given.json', self.bad('describe', send='')['error'], 'and it says where to put it')
+        own.write_text('{"n5": {"meaning": "Another."}}', encoding='utf-8')
+        self.good('describe', send={'n5': {'meaning': 'From the command.'}})
+        self.assertIn('From the command.', str(self.good('numbers', 'n5')))
+        self.assertTrue(own.exists(), 'a command that brings its own words leaves the file alone')
+
     # all of it in one go
 
     def test_metrics_and_their_queries_are_saved_together(self):
