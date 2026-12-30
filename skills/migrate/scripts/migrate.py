@@ -460,9 +460,7 @@ def command_compare(project, options):
         if database and options.command_line:
             raise Problem("Give either --database or --with.")
         return compared(board, comparisons.compare_tile(board, options.tile, text, database, options.command_line))
-    if options.database or options.command_line:
-        raise Problem("For single numbers, leave --database and --with out. They are for every value in an exported chart, with --tile.")
-    given = checks.rows_in(text)
+    given = checks.rows_in(text)   # --database and --with are only needed for every value of a chart, and do no harm here
     if isinstance(given, dict) and given:
         return compared(board, comparisons.compare_shown(board, given))
     if board.known["tool"] == "other":   # rows with an id are what our own check returns
@@ -774,7 +772,10 @@ def command_readback(project, options):
         given = json.loads(text)
     except ValueError:
         raise Problem("Give what registry__get_artifact returned for each of them, as one JSON list.") from None
-    return {"ok": True, **finishing.read_back(sent, given)}
+    reply = finishing.read_back(sent, given)
+    if options.file and Path(options.file).resolve() == (project / STATE / "readback.json").resolve():
+        Path(options.file).unlink()
+    return {"ok": True, **reply}
 
 
 def command_shared(project, options):

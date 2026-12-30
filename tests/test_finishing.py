@@ -148,6 +148,14 @@ class FinishingTest(Case):
             each['result']['metadata']['definition'] = {'dialect': 'sqlite'}
         self.assertEqual(2, len(self.good('readback', WORKSPACE, send=small)['not_read']))
 
+    def test_the_file_for_reading_back_is_gone_afterwards(self):
+        self.share()
+        file, other = self.state / 'readback.json', self.folder / 'mine.json'
+        for path in (file, other):
+            path.write_text(json.dumps(self.replies()), encoding='utf-8')
+            self.assertEqual(2, len(self.good('readback', WORKSPACE, path)['as_sent']))
+        self.assertEqual((False, True), (file.exists(), other.exists()))
+
     def test_one_that_is_not_released_is_named(self):
         self.share()
         there = self.replies()

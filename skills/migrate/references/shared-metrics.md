@@ -34,7 +34,8 @@ Read [the workspace page](workspace.md) first, or [Connect to Atlan Trident](con
    queries aren't.
 9. **Read back what stands there:** `registry__get_artifact` with `artifact_id` for each id from steps 6 and 8, up to 25 at a time through `mcp__call_read_tools`, each with `select` `["id",
    "is_released", "metadata.definition.formula", "metadata.definition.mandatory_filters", "metadata.definition.question"]`, and nothing more: the rest is long, and the upload's
-   checksum covers it. Give the replies as they came, as one JSON list, to `MIGRATE readback <workspace id>` on stdin. Only what comes back under `as_sent` is saved for sure. Name what
+   checksum covers it. Write the replies as they came, as one JSON list, to `.atlan-analytics/readback.json` with your file tool,
+   and run `MIGRATE readback <workspace id> .atlan-analytics/readback.json`: in a shell command, the quotes in a formula get refused. It deletes the file. Only what comes back under `as_sent` is saved for sure. Name what
    is under `differs` or `not_read`, and don't send it again before you have looked at it.
 10. **Can people use them yet?** What `readback` names under `not_released` waits for someone: that workspace releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
    them in Atlan." When only some do, name those.
