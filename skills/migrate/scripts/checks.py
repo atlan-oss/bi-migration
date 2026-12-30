@@ -249,10 +249,11 @@ def forget_comparison(number, place):
         number.pop("accepted_difference", None)
     for field in ("apart", "seen_in_charts"):
         number.get(field, {}).pop(place, None)
-    if place in number.get("every_part", []):
-        number["every_part"].remove(place)
-        if not number["every_part"]:
-            number.pop("every_part")
+    for field in ("every_part", "settled"):
+        if place in number.get(field, []):
+            number[field].remove(place)
+            if not number[field]:
+                number.pop(field)
     if place in number.get("unsure", []):
         number["unsure"].remove(place)
     if place == "total":

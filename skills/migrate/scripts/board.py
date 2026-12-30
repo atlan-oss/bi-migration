@@ -20,7 +20,7 @@ else:
 STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded")
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "settled")
 DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
@@ -188,7 +188,7 @@ def state(number):
         return "not compared"
     if number.get("open_charts"):
         return "right in total" if number.get("compared", {}).get("total") else "right where compared"
-    if number.get("open_total"):
+    if number.get("open_total") or number.get("in_part"):
         return "right where compared"
     return "right"
 
@@ -199,6 +199,12 @@ def not_confirmed(number):
 
 
 MOVED = ("right", "right in total", "right where compared")
+NOT_CONFIRMED = "equal, filters not confirmed"
+
+
+def moved(number):
+    """It gives what the dashboard shows. One that is only equal, while nobody said whether a filter was on there, waits for that answer."""
+    return state(number) in MOVED and not not_confirmed(number)
 
 
 class Dashboard:
@@ -242,7 +248,7 @@ class Dashboard:
 
     def update_verdict(self, number):
         compared = number.get("compared", {})
-        for field in ("agrees", "open_charts", "open_total"):
+        for field in ("agrees", "open_charts", "open_total", "in_part"):
             number.pop(field, None)
         found = [same for place, same in compared.items() if same is not None and not (number.get("by") and place == "total")]
         if found:
@@ -251,6 +257,8 @@ class Dashboard:
             number["open_charts"] = [place for place in still_open if place != "total"]
             if "total" in still_open:
                 number["open_total"] = True
+            if any(same and place in self.tiles and place not in (*number.get("every_part", []), *number.get("settled", [])) for place, same in compared.items()):
+                number["in_part"] = True   # only the total, the lowest and the highest of a chart: two others can have changed places
         if number.get("agrees") is not False:
             number.pop("accepted_difference", None)
         for place, same in compared.items():   # the day on which the rule gave the dashboard's number, which newer data doesn't undo
@@ -270,7 +278,8 @@ class Dashboard:
     def counts(self):
         found = {}
         for number in self.numbers.values():
-            found[state(number)] = found.get(state(number), 0) + 1
+            kind = NOT_CONFIRMED if not_confirmed(number) and state(number) in MOVED else state(number)
+            found[kind] = found.get(kind, 0) + 1
         return found
 
 

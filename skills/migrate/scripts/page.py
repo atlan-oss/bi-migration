@@ -162,7 +162,7 @@ def number_row(board, n, rule, parsed):
     refusal = refusal_sentence(why) if kind == "not translated" else None
     return {"id": n["id"], "key": [n["name"], n["filters"], n.get("nth")], "name": boards.label(n),
             "meaning": n.get("meaning") or rule.get("meaning") or n.get("description") or "",
-            "state": STATES[kind], "verdict": verdict, "formula": n.get("formula") or "", "sql": n.get("sql", ""),
+            "state": "Not compared" if verdict in UNSURE.values() else STATES[kind], "verdict": verdict, "formula": n.get("formula") or "", "sql": n.get("sql", ""),
             "sql_display": sql_display(n.get("sql", "")),
             "remaining": ", ".join(c["place"] + " by " + c["by"] for c in charts if c["state"] == "Not compared"),
             "ours": formatted(n["value"], pattern) if has_total else "By " + ", ".join(by) if by else "",

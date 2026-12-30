@@ -1,13 +1,16 @@
 """How far a dashboard has moved, as a list of steps for the app's own task list. Every state and count comes from what is saved, so that no step is ticked
 from memory."""
-from board import STATE, current_path, dashboards, inside_state, load, save, state, Dashboard, Problem
+from board import MOVED, STATE, current_path, dashboards, inside_state, load, save, not_confirmed, state, Dashboard, Problem
+
+
+TELL = "Tell you what moved and what comes next"
 
 
 def steps(board, rebuild=False):
     """[{"content", "active", "status": pending, in_progress or completed, "needs_you"?}]. One step is in progress at a time. Before a dashboard is read,
     `board` is None."""
     if board is None:
-        names = ["Read the dashboard", "Say what each number means", "Run every number on your data", *["Build your new page"] * rebuild, "Compare with the dashboard", "Keep what is right"]
+        names = ["Read the dashboard", "Say what each number means", "Run every number on your data", *["Build your new page"] * rebuild, "Compare with the dashboard", "Keep what is right", TELL]
         return [{"content": name, "active": "Reading the dashboard" if not at else name, "status": "pending" if at else "in_progress"} for at, name in enumerate(names)]
     numbers = [each for each in board.numbers.values() if not each.get("text")]
     pages = list(dict.fromkeys(each["page"] for each in board.tiles.values()))
@@ -16,7 +19,8 @@ def steps(board, rebuild=False):
     to_run = [each for each in numbers if "sql" in each]
     ran = [each for each in to_run if "value" in each or "error" in each]
     states = [state(each) for each in numbers]
-    right = sum(each.startswith("right") for each in states)
+    unsure = sum(not_confirmed(each) and state(each) in MOVED for each in numbers)
+    right = sum(each in MOVED for each in states) - unsure
     differs, kept = states.count("differs"), any(each.get("kept") for each in numbers)
     looked = right + differs
     page = board.known.get("claude", {}).get("address") or board.known.get("rebuilt")
@@ -31,15 +35,21 @@ def steps(board, rebuild=False):
     if by_hand:
         written = sum(bool(each.get("written")) for each in by_hand)
         found.append(("Write the ones that couldn't be translated", of(written, len(by_hand), "written"), "Writing SQL from their formulas", written == len(by_hand) or kept, False))
-    said = [f"{right} the same", *([f"{differs} differ{'s' * (differs == 1)}"] if differs else []), *([f"{len(numbers) - looked} not compared"] if looked < len(numbers) else [])]
+    whole = sum(each == "right" for each in states) - sum(not_confirmed(each) and state(each) == "right" for each in numbers)
+    said = [f"{whole} the same", *([f"{right - whole} the same in total or in part"] if right > whole else []), *([f"{unsure} equal, filters not confirmed"] if unsure else []), *([f"{differs} differ{'s' * (differs == 1)}"] if differs else []), *([f"{len(numbers) - looked - unsure} not compared"] if looked + unsure < len(numbers) else [])]
     found += [("Compare with the dashboard", ", ".join(said), "Waiting for the dashboard's numbers", looked == len(numbers) or kept and looked > 0, True),
               ("Keep what is right", of(sum(bool(each.get("kept")) for each in numbers), len(numbers), "kept"), "Keeping what is right", kept, False)]
+    sent, back = [each for each in numbers if each.get("in_trident")], board.known.get("read_back", 0)
+    saving = bool(sent) or any(each.get("trident_next") for each in numbers)
+    found.append((TELL, "done", TELL, saving, False))
+    if saving:
+        found.append(("Save them in Atlan Trident", f"{back} saved and read back", "Saving them in Atlan Trident", bool(back), False))
     reply, busy = [], False
     for name, result, active, done, asks in found:
         now = not done and not busy
         busy = busy or now
         reply.append({"content": f"{name}: {result}" if done else name, "active": active, "status": "completed" if done else "in_progress" if now else "pending",
-                      **({"needs_you": True} if asks and now else {})})
+                      **({"needs_you": True} if asks and now else {}), **({"ends_with_your_answer": True} if name == TELL and now else {})})
     return reply
 
 

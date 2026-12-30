@@ -212,7 +212,7 @@ function code(title, text, tokens) {
 }
 function detail(n) {
   const box = el("div", undefined, "detail");
-  const compared = n.state === "Matches" || n.state === "Differs";
+  const equal = n.verdict.startsWith("Equal"), compared = n.state === "Matches" || n.state === "Differs" || equal;
   if (compared) {
     const comparison = el("div", undefined, "comparison " + (n.state === "Differs" ? "differ" : n.verdict === "Matches" ? "match" : ""));
     if (n.dashboard && n.ours) {
@@ -225,6 +225,7 @@ function detail(n) {
       const finding = c.difference || c.match || c.state.toLowerCase();
       comparison.append(el("p", c.place + ": " + finding + (finding.endsWith(".") ? "" : ".")));
     }
+    if (equal) comparison.append(el("p", "Say whether a filter was on in the dashboard. If none was, it counts as the same."));
     box.append(comparison);
   } else if (n.state === "Not compared") {
     box.append(el("p", "Use the same filters and compare the result with the dashboard.", "hint"));

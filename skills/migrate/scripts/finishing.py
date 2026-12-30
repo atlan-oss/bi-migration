@@ -1,6 +1,8 @@
 """The end of a move: a draft that never ran, what each metric says about its comparison, saved queries for the charts, and what Trident holds afterwards."""
+import hashlib
 import json
 import re
+from decimal import Decimal
 from pathlib import Path
 
 import metric
@@ -75,8 +77,8 @@ def under_its_name(item, names):
 
 # ---------------------------------------------------------------- the saved queries
 
-def queries(board, workspace, without=()):
-    """One saved query for each chart whose metric is in the workspace. Returns the items, and what stays here and why."""
+def queries(board, workspace, without=(), coming=()):
+    """One saved query for each chart whose metric is in the workspace, or is `coming` there. Returns the items, and what stays here and why."""
     items, left, names = [], [], set()
     for tile in board.tiles.values():
         if not tile["by"]:
@@ -85,7 +87,7 @@ def queries(board, workspace, without=()):
             shown = [board.numbers[name] for name, (own, _) in board.queries(tile).items() if own == sql]
             there = {each["id"]: each.get("in_trident", {}).get(workspace, {}).get("id") for each in shown}
             title = tile["title"] if len(tile["numbers"]) == 1 else f"{tile['title']}: {', '.join(map(label, shown))}"
-            if tile["id"] in without or not any(there.values()):
+            if tile["id"] in without or not any(there.values()) and not there.keys() & set(coming):
                 continue
             if "error" in str([tile.get("checked", {}).get(each["id"], {}) for each in shown]):
                 left.append({"name": title, "why": "Its query fails on the data."})
@@ -117,11 +119,12 @@ def links(sent):
 # ---------------------------------------------------------------- reading back
 
 def artifacts_in(value):
-    """Every artifact with its definition, however the tool wraps it."""
+    """Every artifact with what came back of its definition, however the tool wraps it."""
     if isinstance(value, dict):
-        definition = (value.get("metadata") or {}).get("definition") if isinstance(value.get("metadata"), dict) else value.get("definition")
-        if isinstance(value.get("id"), str) and isinstance(definition, dict):
-            yield value["id"], definition, value.get("is_released")
+        about = value.get("metadata") if isinstance(value.get("metadata"), dict) else value
+        definition, mark = about.get("definition"), about.get("definition_sha256")
+        if isinstance(value.get("id"), str) and (isinstance(definition, dict) or isinstance(mark, str)):
+            yield value["id"], definition if isinstance(definition, dict) else None, mark, value.get("is_released")
         for each in value.values():
             yield from artifacts_in(each)
     elif isinstance(value, list):
@@ -143,27 +146,54 @@ def differs(ours, theirs):
     return ours != theirs
 
 
-DECIDES = ("formula", "mandatory_filters", "version", "question")   # what makes a number another number. The file as a whole arrived whole, or Trident refuses it.
+def fingerprint(definition):
+    """Trident's own fingerprint of a definition (`definition_sha256`), so that one short code stands for all of it: the SQL, the filters and the source."""
+    def written(value):
+        if isinstance(value, dict):
+            return "{" + ",".join(f"{json.dumps(key, ensure_ascii=False)}:{written(value[key])}" for key in sorted(value)) + "}"
+        if isinstance(value, list):
+            return "[" + ",".join(map(written, value)) + "]"
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            sign, digits, exponent = Decimal(repr(value)).normalize().as_tuple()
+            return "0" if not any(digits) else f"{'-' * sign}{''.join(map(str, digits))}e{exponent}"
+        return json.dumps(value, ensure_ascii=False)
+    return hashlib.sha256(written(definition).encode("utf-8")).hexdigest()
+
+
+def what_changes(before, now):
+    """The fields of a saved metric or query that the next save changes, in words of its form."""
+    ours, theirs = ({**item["definition"], "name": item.get("display_name"), "description": item.get("description")} for item in (now, before))
+    names = {"extensions": "whether it was compared", "output": "unit or type", "source": "where its data comes from", "examples": "its example question"}
+    return [names.get(field, field) for field in dict.fromkeys([*ours, *theirs]) if field != "version" and ours.get(field) != theirs.get(field)]
+
+
+def not_linked(item):
+    return bool(item.get("metrics")) and item.get("linked") != item["metrics"]
 
 
 def read_back(sent, given):
-    """`given` has some of the fields that decide a number. Those are compared, and one that came back without any of them counts as not read."""
-    reply, read = {"as_sent": [], "differs": [], "not_read": [], "not_released": []}, {}
-    for there, definition, released in artifacts_in(given):
-        read[there] = definition, released
+    """What stands in Trident against what was sent, as a whole: by the fingerprint, or by a definition that came back in full. Anything less is not read."""
+    reply, read = {"as_sent": [], "differs": [], "not_read": [], "not_released": [], "release_not_known": [], "not_linked": []}, {}
+    for there, definition, mark, released in artifacts_in(given):
+        read[there] = definition, mark, released
     for there, item in sent.items():
-        name = item["display_name"]
-        if there not in read or not any(field in read[there][0] for field in DECIDES):
+        name, ours = item["display_name"], item["definition"]
+        definition, mark, released = read.get(there, (None, None, None))
+        whole = definition is not None and ours.keys() <= definition.keys()
+        fields = [field for field, value in ours.items() if differs(value, definition.get(field))] if whole else []
+        if whole and not fields or not whole and mark == fingerprint(ours):
+            reply["as_sent"].append(name)
+        elif whole or mark:
+            reply["differs"].append({"name": name, "id": there, **({"fields": fields} if whole else {})})
+        else:
             reply["not_read"].append(name)
             continue
-        definition, released = read[there]
-        fields = [field for field, value in item["definition"].items() if field in definition and differs(value, definition[field])]
-        if fields:
-            reply["differs"].append({"name": name, "fields": fields})
-        else:
-            reply["as_sent"].append(name)
-        if released is False:
-            reply["not_released"].append(name)
+        if released is not True:
+            reply["not_released" if released is False else "release_not_known"].append(name)
+        if not_linked(item):
+            reply["not_linked"].append(name)
+    if any("fields" not in each for each in reply["differs"]):
+        reply["next"] = "Read each one under differs once more, whole and without select, and give that to readback: then it names the fields."
     return reply
 
 

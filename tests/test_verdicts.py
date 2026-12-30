@@ -134,7 +134,7 @@ class VerdictTest(Case):
         self.good('results', send=[total, chart])
         self.good('compare', '--filters', 'none', send=[total, chart])
         self.good('results', send=[dict(total, total=str(total['total'])), chart])
-        self.assertEqual('right', self.states()['n1'])
+        self.assertEqual('right where compared', self.states()['n1'])
         self.good('results', send=[dict(total, total=42)])
         row = next(row for row in self.report()['numbers'] if row['id'] == 'n1')
         self.assertEqual(('', 'Matches'), (row['dashboard'], row['charts'][0]['state']))

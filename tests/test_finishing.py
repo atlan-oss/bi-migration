@@ -5,6 +5,7 @@ from pathlib import Path
 import unittest
 
 from test_migrate import Case, number, shop, tile
+import finishing
 
 WORKSPACE = 'workspace_01abc'
 SCHEMAS = Path(__file__).parent / 'fixtures/trident'
@@ -139,6 +140,7 @@ class FinishingTest(Case):
         self.assertEqual(('shop-revenue-by-region-2', 'Revenue by region'), (query['name'], query['display_name']))
         self.assertIn('Revenue by region', str(self.bad('queries', WORKSPACE, '--taken', 'Nonsense')))
         self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_1'})
+        self.good('shared', WORKSPACE, '--linked')
         self.assertIn('already', self.bad('queries', WORKSPACE)['error'])
 
     def test_the_links_use_the_ids_that_trident_gave(self):
@@ -147,6 +149,7 @@ class FinishingTest(Case):
         self.assertIn('id', self.bad('shared', WORKSPACE, '--queries', send={'Revenue by region': 'metric_9'})['error'])
         reply = self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_7'})
         self.assertEqual([('sql_query_7', 'metric_1', 'uses_metric')], [(each['artifact_id'], each['subject_id'], each['rel_type']) for each in reply['links']])
+        self.good('shared', WORKSPACE, '--linked')
         self.assertIn('already', self.bad('queries', WORKSPACE)['error'])
 
     def test_a_query_with_an_email_address_stays_here(self):
@@ -161,6 +164,9 @@ class FinishingTest(Case):
     def replies(self, **change):
         sent = json.loads((self.state / 'dashboards/shop' / f'sent-{WORKSPACE}.json').read_text(encoding='utf-8'))
         return [{'artifact': {'id': there, 'name': item['name'], 'is_released': True, 'metadata': {'definition': {**item['definition'], 'depends_on': [], 'grain': None, **change}}}} for there, item in sent.items()]
+
+    def sent(self):
+        return json.loads((self.state / f'dashboards/shop/sent-{WORKSPACE}.json').read_text(encoding='utf-8'))
 
     def test_what_trident_holds_is_compared_field_by_field(self):
         self.share()
@@ -186,13 +192,91 @@ class FinishingTest(Case):
         self.assertEqual(2, len(self.good('readback', WORKSPACE, send=self.replies())['links']))
         self.assertEqual([], [path.name for path in self.state.iterdir() if 'link' in path.name], 'nothing stays behind')
 
-    def test_the_few_fields_that_decide_a_number_are_enough(self):
+    def test_the_fingerprint_is_the_one_that_trident_makes(self):
+        """Two definitions that Trident stored, with the fingerprint that it gave each."""
+        for stored in json.loads((SCHEMAS / 'fingerprints.json').read_text(encoding='utf-8')):
+            self.assertEqual(stored['definition_sha256'], finishing.fingerprint(stored['definition']))
+        self.assertEqual(finishing.fingerprint({'a': 0.5, 'b': 100}), finishing.fingerprint({'b': 1e2, 'a': 0.50}))
+
+    def small(self, **change):
+        return [{'id': there, 'is_released': True, 'metadata': {'definition_sha256': finishing.fingerprint(item['definition'])}, **change} for there, item in self.sent().items()]
+
+    def test_the_fingerprint_stands_for_everything(self):
         self.share()
-        small = [{'result': {'id': each['artifact']['id'], 'is_released': True, 'metadata': {'definition': {'formula': each['artifact']['metadata']['definition']['formula']}}}} for each in self.replies()]
-        self.assertEqual(2, len(self.good('readback', WORKSPACE, send=small)['as_sent']))
-        for each in small:
-            each['result']['metadata']['definition'] = {'dialect': 'sqlite'}
-        self.assertEqual(2, len(self.good('readback', WORKSPACE, send=small)['not_read']))
+        self.assertEqual(2, len(self.good('readback', WORKSPACE, send=self.small())['as_sent']))
+        reply = self.good('readback', WORKSPACE, send=self.small(metadata={'definition_sha256': 'f' * 64}))
+        self.assertEqual(([], 2), (reply['as_sent'], len(reply['differs'])))
+        self.assertIn('whole', reply['next'], 'the whole definition says what differs')
+
+    def test_one_field_says_nothing_about_the_others(self):
+        """A saved query whose question came back, and whose SQL didn't, was counted as checked."""
+        self.share()
+        self.good('queries', WORKSPACE)
+        self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_1'})
+        for field in ('question', 'formula', 'dialect'):
+            some = [{'id': there, 'is_released': True, 'metadata': {'definition': {field: item['definition'].get(field)}}} for there, item in self.sent().items()]
+            reply = self.good('readback', WORKSPACE, send=some)
+            self.assertEqual(([], 3), (reply['as_sent'], len(reply['not_read'])), field)
+
+    def test_a_release_that_nobody_named_is_not_known(self):
+        self.share()
+        silent = [{key: value for key, value in each.items() if key != 'is_released'} for each in self.small()]
+        reply = self.good('readback', WORKSPACE, send=silent)
+        self.assertEqual((2, []), (len(reply['release_not_known']), reply['not_released']))
+
+    def test_a_query_that_is_not_linked_yet_is_named_until_it_is(self):
+        """The save went through, and then the linking failed. The next run said "They are there already"."""
+        self.share()
+        self.good('queries', WORKSPACE)
+        links = self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_1'})['links']
+        self.assertEqual(['Revenue by region'], self.good('readback', WORKSPACE, send=self.small())['not_linked'])
+        again = self.good('queries', WORKSPACE)
+        self.assertEqual((links, []), (again['links'], again['items']))
+        self.good('shared', WORKSPACE, '--linked')
+        self.assertEqual([], self.good('readback', WORKSPACE, send=self.small())['not_linked'])
+        self.assertIn('already', self.bad('queries', WORKSPACE)['error'])
+
+    def test_a_chart_that_changed_is_sent_again(self):
+        self.share()
+        self.good('queries', WORKSPACE)
+        self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_1'})
+        self.good('shared', WORKSPACE, '--linked')
+        path = self.state / 'dashboards/shop/dashboard.json'
+        board = json.loads(path.read_text(encoding='utf-8'))
+        board['tiles'][1]['sql'] = board['tiles'][1]['sql'].replace('SUM(t.amount)', 'SUM(t.amount * 2)')
+        path.write_text(json.dumps(board), encoding='utf-8')
+        item, = self.file(self.good('queries', WORKSPACE))
+        self.assertIn('t.amount * 2', item['definition']['sql'])
+        self.assertEqual('bi-migration/shop/query/shop-revenue-by-region', item['source_id'], 'the same one, in a newer version')
+        self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_1'})
+        self.assertEqual(3, len(self.sent()))
+
+    def test_what_will_happen_is_said_before_the_yes(self):
+        """New ones, changed ones with what changes, what stays here and why, and the queries that go along."""
+        self.ready('--filters', 'none')
+        reply = self.good('metrics', WORKSPACE)
+        self.assertEqual((['Orders', 'Revenue'], [], ['Revenue by region'], ['Orders']), (sorted(reply['new']), reply['changes'], reply['queries'], reply['not_compared']))
+        self.good('shared', WORKSPACE, send={'Revenue': 'metric_1', 'Orders': 'metric_2'})
+        self.good('describe', send={'n2': {'meaning': 'All orders, returned ones too.'}})
+        self.good('keep')
+        reply = self.good('metrics', WORKSPACE)
+        self.assertEqual(([], [{'name': 'Orders', 'what': ['description']}]), (reply['new'], reply['changes']))
+
+    # the rules in the project
+
+    def rule(self, name):
+        return next(each for each in json.loads((self.state / 'definitions.json').read_text(encoding='utf-8'))['definitions'] if each['name'] == name)
+
+    def test_a_rule_says_itself_whether_it_was_compared(self):
+        """Another AI tool reads only this file."""
+        self.ready()
+        self.assertEqual('Never compared with Power BI.', self.rule('Revenue')['checked'])
+        self.good('compare', send={'n1': 260})
+        self.assertIn('whether a filter was on', self.rule('Revenue')['checked'])
+        self.good('compare', '--filters', 'none', send={'n1': 260})
+        self.assertRegex(self.rule('Revenue')['checked'], r'^Compared with Power BI on \d+ \w+ \d{4}: the same in total, not compared by region\.$')
+        self.good('compare', '--filters', 'none', send={'n1': 999})
+        self.assertIn('Differs from Power BI', self.rule('Revenue')['checked'])
 
     def test_the_file_for_reading_back_is_gone_afterwards(self):
         self.share()

@@ -438,6 +438,7 @@ def command_dashboard(project, options):
 
 def compared(board, unclear=()):
     board.save()
+    say_in_the_rules(board)
     unsure = [label(each) for each in board.numbers.values() if boards.not_confirmed(each)]
     differs = [{"id": each["id"], "name": label(each), "how": migration_report.how_it_differs(board, each), "formula": (each.get("formula") or "")[:400]}
                for each in board.numbers.values() if state(each) == "differs"]
@@ -447,6 +448,20 @@ def compared(board, unclear=()):
                 "error" not in found and board.numbers[name].get("compared", {}).get(tile["id"]) is None for name, found in tile.get("checked", {}).items())],
             "right_in_total_only": [f"{each['id']} {label(each)}: {migration_report.how_it_was_checked(board, each)}" for each in board.numbers.values() if state(each) == "right in total"],
             **({"filters_not_confirmed": unsure} if unsure else {})}
+
+
+def say_in_the_rules(board):
+    """The kept rules say themselves how they were compared: another AI tool reads only that file."""
+    path = board.path.parents[1] / "definitions.json"
+    known = load(path, None) if path.is_file() else None
+    if not known:
+        return
+    kept, before = {each["kept"]: each for each in board.numbers.values() if each.get("kept")}, json.dumps(known)
+    for rule in known["definitions"]:
+        if rule.get("dashboard") == board.path.name and rule["name"] in kept:
+            rule["checked"] = migration_report.in_a_sentence(board, kept[rule["name"]])
+    if json.dumps(known) != before:
+        save(path, known)
 
 
 def command_compare(project, options):
@@ -459,7 +474,13 @@ def command_compare(project, options):
         database = Path(options.database).expanduser().resolve() if options.database else None
         if database and options.command_line:
             raise Problem("Give either --database or --with.")
-        return compared(board, comparisons.compare_tile(board, options.tile, text, database, options.command_line))
+        given = {name: checks.rows_in(json.dumps(rows)) for name, rows in load(Path(options.rows), {}).items()} if options.rows else None
+        reply = compared(board, comparisons.compare_tile(board, options.tile, text, database, options.command_line, given))
+        tile = board.tiles[options.tile]
+        if not (database or options.command_line or options.rows) and any(board.numbers[each].get("in_part") for each in tile["numbers"]):
+            reply["every_value"] = {"run": comparisons.to_run(tile, comparisons.tile_queries(board, tile)), "next": "Only the total, the lowest and the highest are compared. "
+                                    "For every value: compare the same export again, with the --database or --with that check had. With a connector: run this, save the rows as JSON, {id: rows}, and add --rows FILE."}
+        return reply
     given = checks.rows_in(text)   # --database and --with are only needed for every value of a chart, and do no harm here
     if isinstance(given, dict) and given:
         return compared(board, comparisons.compare_shown(board, given))
@@ -482,7 +503,7 @@ def rule_for(board, number):
     meaning = number.get("meaning") or f"As calculated in {board.known['dashboard']}: {number.get('formula') or label(number)}"
     return {"name": label(number), "meaning": meaning, "source": tables[:500], "came_from": came_from[:500], "date": date.today().isoformat(),
             "sql": boards.without_empty_rows_clause(number["sql"]) if number.get("by") else boards.by_itself(number, metric.short_name(label(number)).replace("-", "_")),
-            "dashboard": board.path.name, **{field: number[field] for field in ("by", "column") if number.get(field)},
+            "dashboard": board.path.name, "checked": migration_report.in_a_sentence(board, number), **{field: number[field] for field in ("by", "column") if number.get(field)},
             **({"rules": {"date_column": dates[0]}} if len(dates) == 1 and not number.get("by") else {}), **in_a_breakdown(board, number),
             **({"trident": number["trident"]} if number.get("trident") else {})}
 
@@ -535,7 +556,7 @@ def command_keep(project, options):
     gone = {key: rule["name"] for key, rule in by_name.items() if rule.get("dashboard") == board.path.name and key not in active}
     if not ran and not gone:
         raise Problem("Nothing has run on the data yet. Run check first, so that only numbers that work are kept. When they don't want to run anything now: draft")
-    reply = {"moved": [], "moved_but_filters_not_confirmed": [], "moved_in_total_only": [], "moved_where_compared": [], "kept_but_not_compared": [], "kept_although_it_differs": [],
+    reply = {"moved": [], "equal_but_filters_not_confirmed": [], "moved_in_total_only": [], "moved_where_compared": [], "kept_but_not_compared": [], "kept_although_it_differs": [],
              "not_kept": [], "has_another_rule": [], "no_longer_kept": []}
     for name in options.drop:
         key = name.casefold()
@@ -562,12 +583,11 @@ def command_keep(project, options):
             reply["has_another_rule"].append({"name": rule["name"], "came_from": was.get("came_from"), "sql": its_sql(was)})
             continue
         number["kept"] = rule["name"]
-        reply["moved" if kind in boards.MOVED else "kept_although_it_differs" if kind == "differs" else "kept_but_not_compared"].append(rule["name"])
-        if kind in boards.MOVED and boards.not_confirmed(number):
-            reply["moved_but_filters_not_confirmed"].append(rule["name"])
-        if kind == "right in total":
+        moved = boards.moved(number)
+        reply["moved" if moved else "equal_but_filters_not_confirmed" if kind in boards.MOVED else "kept_although_it_differs" if kind == "differs" else "kept_but_not_compared"].append(rule["name"])
+        if moved and kind == "right in total":
             reply["moved_in_total_only"].append(rule["name"])
-        if kind == "right where compared":
+        if moved and kind == "right where compared":
             reply["moved_where_compared"].append(rule["name"])
         if kind == "differs" and number["id"] in also:
             number["accepted_difference"] = True
@@ -710,11 +730,19 @@ def command_metrics(project, options):
         raise Problem("There is nothing new to save there. Run keep first." if not same else "Trident has all of them already.", left_out=left)
     save(file, {"items": items})
     save(names_path, names)
+    board.known.pop("read_back", None)
     clear_upload(board, workspace)
     for number, marker in pending:
         number.setdefault("trident_next", {})[workspace] = marker
     board.save()
-    return {"ok": True, "file": str(file), "items": [each["display_name"] for each in items], "left_out": left, "there_already": same,
+    there = load(sent_file(project, board, workspace), {})
+    known = {each["source_id"]: each for each in there.values()}
+    coming = {number["id"] for number, _ in pending}
+    along, _ = finishing.queries(board, workspace, coming=coming)
+    return {"ok": True, "file": str(file), "items": [each["display_name"] for each in items], "new": [each["display_name"] for each in items if each["source_id"] not in known],
+            "changes": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in items if each["source_id"] in known],
+            "not_compared": [each["display_name"] for each in items if each["definition"]["extensions"]["atlan_analytics"]["dashboard_validation"]["parity"] == "unmeasured"],
+            "queries": [each["display_name"] for each in along if each["definition"] != known.get(each["source_id"], {}).get("definition")], "left_out": left, "there_already": same,
             **({"note": "The first 100. Run this again for the others once these are saved."} if len(items) + len(left) + len(same) < len(candidates) else {})}
 
 
@@ -762,7 +790,9 @@ def command_queries(project, options):
     items = [finishing.under_its_name(each, names["sql_query"]) for each in items]
     there = load(sent_file(project, board, options.workspace), {})
     known = {item["source_id"]: item["definition"] for item in there.values()}
-    new = [each for each in items if each["source_id"] not in known]
+    new = [each for each in items if each["definition"] != known.get(each["source_id"])]
+    if not new and (links := finishing.links({name: item for name, item in there.items() if finishing.not_linked(item)})):
+        return {"ok": True, "items": [], "links": links, "next": "All of them are saved, but not linked yet. Give links to registry__relate_artifacts, and then: shared WORKSPACE --linked"}
     if not new:
         raise Problem("They are there already." if items else "There is no chart to save a query for.", left_out=left)
     save(file, {"items": [{field: value for field, value in each.items() if field != "metrics"} for each in new[:100]], "metrics": {each["name"]: each["metrics"] for each in new[:100]}})
@@ -783,7 +813,19 @@ def shared_queries(project, options):
     new = {there: items[name] for name, there in given.items()}
     save(path, {**load(path, {}), **new})
     file.unlink(missing_ok=True)
-    return {"ok": True, "shared": list(given), "links": finishing.links(new)}
+    return {"ok": True, "shared": list(given), "links": finishing.links({there: item for there, item in load(path, {}).items() if finishing.not_linked(item)}),
+            "next": "Give links to registry__relate_artifacts. When all of them are ok: shared WORKSPACE --linked"}
+
+
+def linked(project, options):
+    board = boards.current(project, options.dashboard)
+    path = sent_file(project, board, options.workspace)
+    sent = load(path, {})
+    for item in sent.values():
+        if finishing.not_linked(item):
+            item["linked"] = item["metrics"]
+    save(path, sent)
+    return {"ok": True}
 
 
 def command_readback(project, options):
@@ -796,6 +838,8 @@ def command_readback(project, options):
     except ValueError:
         raise Problem("Give what registry__get_artifact returned for each of them, as one JSON list.") from None
     reply = finishing.read_back(sent, given)
+    board.known["read_back"] = len(sent) if len(reply["as_sent"]) == len(sent) and not reply["not_linked"] else 0
+    board.save()
     if options.file and Path(options.file).resolve() == (project / STATE / "readback.json").resolve():
         Path(options.file).unlink()
     return {"ok": True, **reply, **links_to(project, options.company, [{"id": there, "name": item["display_name"], "workspace_id": options.workspace}
@@ -824,6 +868,8 @@ def links_to(project, company, items):
 
 
 def command_shared(project, options):
+    if options.linked:
+        return linked(project, options)
     if options.queries:
         return shared_queries(project, options)
     workspace = options.workspace
@@ -1001,12 +1047,12 @@ def parse(arguments):
         (("--with",), {"dest": "command_line"}))
     add("results", command_results, file)
     add("dashboard", command_dashboard, (("--fetch",), {"action": "store_true"}), (("--without",), {"nargs": "+", "default": []}))
-    add("compare", command_compare, file, (("--filters",), {}), (("--tile",), {}), (("--database",), {}), (("--with",), {"dest": "command_line"}))
+    add("compare", command_compare, file, (("--filters",), {}), (("--tile",), {}), (("--rows",), {}), (("--database",), {}), (("--with",), {"dest": "command_line"}))
     add("keep", command_keep, (("--also",), {"nargs": "+", "default": []}), (("--drop",), {"nargs": "+", "default": []}))
     add("offered", command_sharing)
     add("mention-trident", command_sharing)
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
-    add("shared", command_shared, (("workspace",), {}), (("--queries",), {"action": "store_true"}))
+    add("shared", command_shared, (("workspace",), {}), (("--queries",), {"action": "store_true"}), (("--linked",), {"action": "store_true"}))
     add("queries", command_queries, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
     add("readback", command_readback, (("workspace",), {}), file, (("--company",), {}))
     add("draft", command_draft)
@@ -1063,7 +1109,7 @@ def step_reached(options, reply):
     if command == "compare" or command == "dashboard" and options.fetch:
         if not (reply.get("could_not_compare") or reply.get("power_bi_refused")):
             return "compared-some-differ" if reply.get("differs") else "compared"
-    if command == "keep" and any(reply.get(key) for key in ("moved", "kept_but_not_compared", "kept_although_it_differs")):
+    if command == "keep" and any(reply.get(key) for key in ("moved", "equal_but_filters_not_confirmed", "kept_but_not_compared", "kept_although_it_differs")):
         return "kept"
     return {"page": "page-opened", "metrics": "metrics-made", "offered": "sharing-came-up", "shared": "metrics-shared",
             "mention-trident": "trident"}.get(command)

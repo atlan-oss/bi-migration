@@ -147,6 +147,12 @@ def compare_facts(board, tile, number, seen, found, order=None, places_read=True
         else:
             seen_in_charts[place] = evidence
     compared[place] = same
+    settled = [each for each in number.get("settled", []) if each != place]
+    if same and (order is True or shown.as_number(ours.get("parts")) in (1, 2, 3) and len(tile["by"]) == 1 and all(ours.get(fact) and seen.get(fact) for fact in PLACES)):
+        settled.append(place)   # its order fits too, or the total and both edges leave only one possible value for the third part
+    number.pop("settled", None)
+    if settled:
+        number["settled"] = settled
     note_filters(board, number, place)
     board.update_verdict(number)
 
@@ -280,16 +286,18 @@ def compare_shown(board, given):
     return unclear
 
 
-def compare_tile(board, name, text, database=None, command=None):
-    """A tile's own data, as Tableau and Power BI export it: what it is broken down by, and then its numbers."""
+def compare_tile(board, name, text, database=None, command=None, given=None):
+    """A tile's own data, as Tableau and Power BI export it: what it is broken down by, and then its numbers. `given` has the chart's rows by the id
+    of its query, as a connector returned them."""
     tile = board.tiles.get(name)
     if not tile or not tile["by"]:
         raise Problem("Say which chart.", tiles=[f"{each['id']} {each['page']}: {each['title']}" for each in board.tiles.values() if each["by"]][:80])
     lines = table_in(text.lstrip("\ufeff").strip())
     header, lines = [cell.strip().casefold() for cell in lines[0]] if lines else [], lines[1:]
-    detailed = database or command
+    detailed = database or command or given is not None
     queries = tile_queries(board, tile) if detailed else {}
-    rows = chart_rows(board, {sql: query for sql, (query, _) in queries.items()}, database, command)
+    rows = {sql: given.get(each["id"]) for sql, each in zip(queries, to_run(tile, queries))} if given is not None else chart_rows(
+        board, {sql: query for sql, (query, _) in queries.items()}, database, command)
     values = value_columns(board, tile, header)
     axes = [column for column in range(len(header)) if column not in values]
     unclear, done, columns = [], 0, {}
@@ -367,6 +375,11 @@ def tile_queries(board, tile):
         if metric.only_reads(query):
             found[sql] = query, keys
     return found
+
+
+def to_run(tile, queries):
+    """One id for each query of a chart. It has one, unless some of its numbers were written by hand."""
+    return [{"id": tile["id"] if at == 0 else f"{tile['id']}.{at + 1}", "sql": query} for at, (query, _) in enumerate(queries.values())]
 
 
 def part_key(value, kind, places, mark=None):

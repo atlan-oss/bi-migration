@@ -1,7 +1,9 @@
 """Summaries of what a dashboard contains and how its numbers were checked."""
 import metric
 import shown
-from board import MOVED, label, not_confirmed, state
+from datetime import date
+
+from board import MOVED, label, moved as has_moved, not_confirmed, state
 
 CHART_COMPARISON = ("For each chart we compare how many parts it has, their total, the lowest and highest and where they are. "
                     "For dates and numbers a check of their order finds most values that stand in the wrong place. "
@@ -69,6 +71,20 @@ def how_it_was_checked(board, number):
     return ", ".join(checked)
 
 
+def in_a_sentence(board, number):
+    """For whoever reads only the rule, such as another AI tool."""
+    tool = board.tool if board.tool != "a dashboard" else "the dashboard"
+    if state(number) == "differs":
+        return f"Differs from {tool}. {how_it_differs(board, number).rstrip('.')}."
+    if not number.get("agrees"):
+        return f"Never compared with {tool}."
+    if not_confirmed(number):
+        return f"Equal to {tool}, but nobody said whether a filter was on there, so it isn't confirmed."
+    days = sorted(number.get("proved", {}).values())
+    day = date.fromisoformat(days[-1]) if days else None
+    return f"Compared with {tool}{f' on {day.day} {day:%B %Y}' if day else ''}: {how_it_was_checked(board, number)}."
+
+
 def comparison_scope(counts):
     full, total, parts = (counts.get(kind, 0) for kind in MOVED)
     if not (total or parts):
@@ -91,11 +107,11 @@ def what_moved(board, gone=()):
                 *("| " + " | ".join(cell(fill(each)) for _, fill in columns) + " |" for each in numbers), ""]
     numbers = [each for each in board.numbers.values() if not each.get("text")]
     texts = [label(each) for each in board.numbers.values() if each.get("text")]
-    moved, waiting, anyway, rest = [], [], [], []
+    moved, unsure, waiting, anyway, rest = [], [], [], [], []
     for each in numbers:
         kind = state(each)
         if each.get("kept") and kind in MOVED:
-            moved.append(each)
+            (moved if has_moved(each) else unsure).append(each)
         elif each.get("kept") and kind in ("not compared", "not run"):
             waiting.append(each)
         elif each.get("kept") and kind == "differs" and each.get("accepted_difference"):
@@ -117,6 +133,9 @@ def what_moved(board, gone=()):
         lines += [CHART_COMPARISON, ""]
     if moved:
         lines += ["## Moved", *table(moved, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
+    if unsure:
+        lines += ["## Equal, but filters and date are not confirmed", "", f"With another filter on in {board.tool}, an equal number can be chance. They count as moved once someone says that none was on.",
+                  *table(unsure, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
     if waiting:
         lines += ["## Kept, but not compared with the dashboard yet", *table(waiting, [name, meaning, where, data])]
     if anyway:

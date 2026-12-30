@@ -36,13 +36,32 @@ class ProgressTest(Case):
         self.good('rebuild', '--database', self.database('SELECT 1;'))
         waiting = next(each for each in self.steps() if each['status'] == 'in_progress')
         self.assertEqual(('Compare with the dashboard', True), (waiting['content'], waiting['needs_you']))
-        self.good('compare', send={'n1': 260, 'n2': 5})
+        self.good('compare', '--filters', 'none', send={'n1': 260, 'n2': 5})
         self.assertEqual('Keep what is right', self.now())
         self.good('keep')
         found = self.steps()
-        self.assertEqual({'completed'}, {each['status'] for each in found})
+        self.assertEqual(('Tell you what moved and what comes next', True), (found[-1]['content'], found[-1]['ends_with_your_answer']))
+        self.assertEqual({'completed'}, {each['status'] for each in found[:-1]})
         self.assertEqual(['Read the dashboard: 2 numbers on 1 page', 'Say what each number means: 2 of 2 have a meaning', 'Run every number on your data: 2 of 2 ran', 'Build your new page: it is there',
-                          'Compare with the dashboard: 1 the same, 1 differs', 'Keep what is right: 1 of 2 kept'], [each['content'] for each in found])
+                          'Compare with the dashboard: 1 the same, 1 differs', 'Keep what is right: 1 of 2 kept'], [each['content'] for each in found[:-1]])
+
+    def test_saving_for_the_team_is_a_step_of_its_own(self):
+        """It ends once everything was read back, not when it was sent."""
+        self.two()
+        self.good('describe', send={'n2': {'meaning': 'All orders.'}})
+        self.good('check', '--database', self.database())
+        self.good('compare', '--filters', 'none', send={'n1': 260})
+        self.good('keep')
+        self.good('metrics', 'workspace_01abc')
+        self.assertEqual('Save them in Atlan Trident', self.now())
+        self.good('shared', 'workspace_01abc', send={'N1': 'metric_1', 'N2': 'metric_2'})
+        self.assertEqual('Save them in Atlan Trident', self.now())
+        path, = self.state.glob('dashboards/*/sent-workspace_01abc.json')
+        back = [{'id': there, 'is_released': True, 'metadata': {'definition': item['definition']}} for there, item in json.loads(path.read_text(encoding='utf-8')).items()]
+        self.good('readback', 'workspace_01abc', send=back[:1])
+        self.assertEqual('Save them in Atlan Trident', self.now())
+        self.good('readback', 'workspace_01abc', send=back)
+        self.assertEqual('Save them in Atlan Trident: 2 saved and read back', self.steps()[-1]['content'])
 
     def test_what_nobody_could_compare_stays_open_and_is_never_called_the_same(self):
         self.two(meaning='All orders.')

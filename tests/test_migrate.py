@@ -107,8 +107,8 @@ class CheckingTest(Case):
 
     def power_bi(self, **changes):
         """What Power BI answers: N2 goes by where an order was shipped to."""
-        rows = {'n1': (1, 260, None, None), 't1.n1': (2, 260, 110, 150), 'n2': (1, 260, None, None), 't2.n2': (2, 260, 130, 130), 'n6': (1, 3, None, None), **changes}
-        return [dict(zip(('[id]', '[parts]', '[total]', '[low]', '[high]'), (name, *row))) for name, row in rows.items()]
+        rows = {'n1': (1, 260, None, None), 't1.n1': (2, 260, 110, 150, 'South', 'North'), 'n2': (1, 260, None, None), 't2.n2': (2, 260, 130, 130), 'n6': (1, 3, None, None), **changes}
+        return [dict(zip(('[id]', '[parts]', '[total]', '[low]', '[high]', '[low_at]', '[high_at]'), (name, *row))) for name, row in rows.items()]
 
     def test_nothing_compared_is_not_called_moved(self):
         self.good('check', '--database', self.database())
@@ -253,7 +253,7 @@ class CheckingTest(Case):
         self.good('check', '--database', database)
         self.assertIn("SUMMARIZECOLUMNS('Orders'[region], \"@v\", [N5])", self.good('dashboard')['query'])
         self.good('compare', '--filters', 'none', send=[{'id': 't3.n5', 'parts': 2, 'total': 410, 'low': 150, 'high': 260}])
-        self.assertEqual('right', self.states()['n5'])
+        self.assertEqual('right where compared', self.states()['n5'], 'nobody knows which region has which value')
         self.assertIn('N5', self.rules_after_keep())
         self.assertIn('stays a rule', self.good('metrics', 'workspace_01team')['left_out'][0]['why'])
 
@@ -313,7 +313,7 @@ class CheckingTest(Case):
         self.good('write', 'n5', send={'chart': 'SELECT region, AVG(amount) AS v FROM shop.orders GROUP BY region'})
         self.good('check', '--database', self.database())
         reply = self.good('compare', '--filters', 'none', '--tile', 't1', send='Region,N1,N5\nNorth,150,75\nSouth,110,55\n')
-        self.assertEqual(2, reply['counts']['right'])
+        self.assertEqual((1, 1), (reply['counts']['right'], reply['counts']['right where compared']), "SQL written by hand doesn't say which region is the lowest")
         self.assertIn('no column has its name', self.bad('compare', '--tile', 't1', send='Region,A,B\nNorth,150,75\n')['error'])
 
     def test_a_dashboard_is_read_again(self):
