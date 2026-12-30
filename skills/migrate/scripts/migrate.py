@@ -887,6 +887,7 @@ def command_metrics(project, options):
     known = {each["source_id"]: each for each in load(sent_file(project, board, workspace), {}).values()}
     earlier = {number["kept"] for number, _ in pending if workspace in number.get("in_trident", {})}   # 1.1.0 kept the id and not what it sent
     along, _ = finishing.queries(board, workspace, coming={number["id"] for number, _ in pending})
+    agreed = [each["source_id"] for each in along]   # by the first address: a name that is taken there gets another one later
     along = [finishing.under_its_name(each, names["sql_query"]) for each in along]
     queries = {"folded": [{"into": label(board.numbers[name]), "names": few([label(number) for number, _ in copies])}
                           for name, copies in groups.items() if name in accepted],
@@ -894,7 +895,7 @@ def command_metrics(project, options):
                "queries": [each["display_name"] for each in along if each["source_id"] not in known],
                "queries_that_change": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in along
                                        if each["source_id"] in known and each["definition"] != known[each["source_id"]]["definition"]]}
-    board.known.setdefault("named", {})[workspace] = [each["source_id"] for each in along]
+    board.known.setdefault("named", {})[workspace] = agreed
     if not items and (queries["queries"] or queries["queries_that_change"]):
         file.unlink(missing_ok=True)
         clear_upload(board, workspace)
@@ -972,9 +973,10 @@ def queries_for(project, board, workspace, without=(), taken=(), coming=(), name
             raise Problem(f"No query is called {title}.", queries=[each["display_name"] for each in items])
         for name in found:
             finishing.next_name(names["sql_query"], name)
+    wanted = [named is None or each["source_id"] in named for each in items]
     items = [finishing.under_its_name(each, names["sql_query"]) for each in items]
     known = {item["source_id"]: item["definition"] for item in load(sent_file(project, board, workspace), {}).values()}
-    new = [each for each in items if each["definition"] != known.get(each["source_id"]) and (named is None or each["source_id"] in named)]
+    new = [each for each, agreed in zip(items, wanted) if agreed and each["definition"] != known.get(each["source_id"])]
     if new:
         save(queries_file(project, board, workspace), {"items": [{field: value for field, value in each.items() if field not in ("metrics", "numbers")} for each in new[:100]],
                                                        "numbers": {each["name"]: each["numbers"] for each in new[:100]}})
@@ -995,7 +997,7 @@ def command_save(project, options):
         raise Problem("Run metrics for this dashboard first, tell them what it would save, and go on with this after their yes.")
     second = queries_file(project, board, workspace)
     boards.inside_state(project, second)
-    made, _, left = queries_for(project, board, workspace, options.without, coming=coming, named=named)
+    made, _, left = queries_for(project, board, workspace, options.without, options.taken, coming, named)
     if not coming and not made:
         raise Problem("Trident has all of it already.")
     try:
@@ -1089,7 +1091,8 @@ def command_shared(project, options):
     if options.linked:
         return linked(project, options)
     if options.queries:
-        return shared_queries(project, options, given_as_json(project, '{"Revenue by month": "sql_query_01abc"}'))
+        given = given_as_json(project, '{"Revenue by month": "sql_query_01abc"}')
+        return shared_queries(project, options, given["queries"] if isinstance(given.get("queries"), dict) else given)
     if not options.everything:
         return shared_metrics(project, options, given_as_json(project, '{"Revenue": "metric_01abc"}'))
     given = given_as_json(project, '{"metrics": {"Revenue": "metric_01abc"}, "queries": {"Revenue by month": "sql_query_01abc"}}')
@@ -1332,7 +1335,7 @@ def parse(arguments):
     add("mention-trident", command_sharing)
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}),
         (("--own",), {"nargs": "+", "default": []}))
-    add("save", command_save, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
+    add("save", command_save, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
     add("shared", command_shared, (("workspace",), {}), (("--queries",), {"action": "store_true"}), (("--linked",), {"action": "store_true"}), (("--all",), {"action": "store_true", "dest": "everything"}))
     add("queries", command_queries, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
     add("readback", command_readback, (("workspace",), {}), file, (("--company",), {}))

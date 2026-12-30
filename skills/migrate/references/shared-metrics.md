@@ -48,8 +48,8 @@ one is missing before you called it that way.
   workspace. An admin can check both, and can install Metric from the Store in Atlan. Then I can save them." In their personal workspace the
   first is more likely. Trying again gives the same answer. If they name another workspace, try it once.
 - **`conflict` on an item: its name is taken there.** The others are saved, so go on with step 5 for them. When step 1's list has the name, do what step 1 says. When it doesn't,
-  something that was archived still holds the name, and Trident lists it nowhere: run `MIGRATE metrics <workspace id> --taken "Revenue" ...` with the refused names, then steps 4 to 7. For a query,
-  `MIGRATE queries <workspace id> --taken "Revenue by month" ...` makes its file alone: send it with `TRIDENT prepare <file> <workspace id>`, steps 4.2 to 4.4 and `MIGRATE shared <workspace id> --queries`. People still
+  something that was archived still holds the name, and Trident lists it nowhere: run `MIGRATE metrics <workspace id> --taken "Revenue" ...` with the refused metrics, then `MIGRATE save <workspace id> --taken "Revenue by month" ...` with the refused queries, and go on with step 4.2 for
+  all of them together. That is the same yes: don't ask again. People still
   see the same name, only its address in Atlan gets a number. Say so in one sentence.
 - **No reply to `registry__create_artifacts`:** it may have been saved all the same. List the metrics as in step 1, and take the ids of ours from there. Only when some are missing, do step 4 again: it never makes a second one.
 - **The queries fail and the metrics don't:** the metrics are saved all the same. Say which queries aren't.

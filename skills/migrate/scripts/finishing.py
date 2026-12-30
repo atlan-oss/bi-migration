@@ -143,6 +143,8 @@ def note_links(sent, answer):
     """What registry__relate_artifacts said about each link, in the order in which they were sent."""
     said = answer.get("items", answer.get("results")) if isinstance(answer, dict) else None
     pairs = to_link(sent)
+    if not pairs and isinstance(said, list):
+        return []   # noted before
     if not isinstance(said, list) or len(said) != len(pairs) or not all(isinstance(each, dict) for each in said):
         raise Problem("Give what registry__relate_artifacts returned for these links, whole, as JSON on standard input.", links=links(sent))
     for (there, one), each in zip(pairs, said):

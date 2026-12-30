@@ -91,6 +91,25 @@ class SavingTest(Shared):
         self.good('save', WORKSPACE)
         self.good('shared', WORKSPACE, '--all', send={'metrics': {'Net revenue': 'metric_1'}})
 
+    def test_names_that_something_archived_holds_are_settled_in_one_go(self):
+        """Seen with a first-time user: Trident refused all of them, and the metrics and their queries had to go up one after the other."""
+        self.ready()
+        self.good('metrics', WORKSPACE)
+        self.good('save', WORKSPACE)
+        self.good('metrics', WORKSPACE, '--taken', 'Revenue')
+        reply = self.good('save', WORKSPACE, '--taken', 'Revenue by region')
+        self.assertEqual({'metric': ['bi-migration/shop/revenue-2'], 'sql_query': ['bi-migration/shop/query/shop-revenue-by-region-2']}, self.uploaded(reply))
+
+    def test_what_was_given_in_the_other_form_is_understood(self):
+        self.ready()
+        self.good('metrics', WORKSPACE)
+        self.good('save', WORKSPACE)
+        self.good('shared', WORKSPACE, '--all', send={'metrics': {'Revenue': 'metric_1'}})
+        self.assertEqual(1, len(self.good('shared', WORKSPACE, '--queries', send={'queries': {'Revenue by region': 'sql_query_1'}})['links']))
+        said = {'items': [{'index': 0, 'ok': True}]}
+        self.good('shared', WORKSPACE, '--linked', send=said)
+        self.assertEqual([], self.good('readback', WORKSPACE, send={'linked': said, 'codes': {'metric_1': 'f' * 12}, 'released': True})['not_linked'], 'noted already, and no mistake')
+
     def test_a_forgotten_file_never_speaks_for_a_later_command(self):
         own = self.state / 'given.json'
         own.write_text('{"n1": {"meaning": "Old words."}}', encoding='utf-8')

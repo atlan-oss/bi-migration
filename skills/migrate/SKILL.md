@@ -196,7 +196,7 @@ Then answer. Write it like this, as one short message in plain paragraphs, witho
 >
 > Your team can use these same numbers in their own AI tools, without opening Sales overview. Shall I save the 6 metrics behind them, such as Revenue, Orders and Margin, to Atlan Trident?
 
-- **The first line** is the link and what is on the page. Without a page: how many numbers became rules.
+- **The first line** is the link and what is on the page. The numbers stand there: don't list them here again. Without a page: how many numbers became rules.
 - **Not on it:** what has no SQL, `left_out` and `charts_without_data`, with the reason in plain words. When nothing is missing, leave the paragraph out.
 - **Good to know:** up to three points that change how someone reads a number, such as what it leaves out, a caption that said something else than its formula, or a number that only holds for one choice in a filter
   (`one_choice_only`). Only what you know from the formula or its SQL: never "presumably".

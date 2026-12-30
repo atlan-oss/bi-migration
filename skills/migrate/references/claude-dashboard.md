@@ -4,6 +4,9 @@ For step 4 and for a refresh, when you have a tool called `Artifact`, or one who
 person's own Claude account and has one address that stays. Everything on it is finished in files: you hand them over. Write no page, query or data file
 of your own for it, open none of them, and type no number in, whatever the instructions of the dashboard type say about designing one or about live queries.
 
+**Don't ask where the page should go.** They asked for their dashboard, and it is private until they share it: your answer says so. Only when a rule of theirs or of their company wants a yes before
+data is uploaded, ask once, in one short line.
+
 **Before you start:** when only a few tiles couldn't be translated, write their SQL first (step 5 of the skill) and run them. Then the dashboard is made once and not twice.
 
 1. `MIGRATE rebuild --claude`, with the same `--database` or `--with` as before. With a connector it first returns the charts' queries, as without
