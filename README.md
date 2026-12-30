@@ -1,32 +1,32 @@
 # BI Migration
 
-Migrate, rebuild or replace your BI dashboards. You get a new page with its tiles and charts, drawn from your own data, and
-see which of its numbers match the old dashboard. It reads Power BI and Tableau files, and takes any other dashboard, such as from
-Looker or Metabase, from its SQL or a screenshot. A plugin by Atlan for the AI tool you already use: Claude, Codex, GitHub
+Rebuild, migrate or replace your BI dashboards. You get a new page with its tiles and charts, drawn from your own data, and
+its numbers as metrics that your team can use. It reads Power BI and Tableau files, and takes any other dashboard, such as from
+Looker or Metabase, from its SQL. A plugin by Atlan for the AI tool you already use: Claude, Codex, GitHub
 Copilot, Cursor, Snowflake Cortex Code and others.
 
 ```text
-You    Move the dashboard in sales-overview.pbix to metrics.
+You    Rebuild sales-overview.pbix for me. We want to stop using Power BI.
 
-Agent  29 of 38 numbers moved: they give what the dashboard shows. 2 more are kept, but nobody has compared them yet.
+Agent  Your new dashboard is ready: 4 pages, with 38 numbers and 12 charts from your own data.
+       Say "refresh the dashboard" when you want newer numbers.
 
-       Not moved             Why
-       Sales forecast        The dashboard works this out itself, so there is no formula to move
-       Top region            A text, not a number
-       Margin by channel     The total is the same as on the dashboard, but not by channel
-       ...
+       Not on it: the sales forecast. Power BI works it out itself, so there is no formula to take over.
        Good to know: "Revenue" leaves out refunded orders.
-       Open the migration page for the full list.
+       The formulas are the ones from Power BI. I haven't compared the results with what Power BI
+       shows: send me a screenshot of it before you switch it off, and I will.
+
+       Your team can use these same numbers in their own AI tools. Shall I save the 6 metrics
+       behind them, such as Revenue, Orders and Margin, to Atlan Trident?
 ```
 
 ## Why
 
 A dashboard holds years of decisions about what a number means: which orders count, which date, what is left out. Those rules
-are locked in its formulas. This plugin takes them out as SQL that people and AI tools can use, and shows which ones you can
-trust. A query that runs can still be wrong, so it compares each number with the dashboard and says which ones aren't compared yet.
+are locked in its formulas. This plugin takes them out as SQL that people and AI tools can use. A query that runs can still be
+wrong, so it compares the numbers with the old dashboard when you want that, and says which ones were compared.
 
-Want to stop using the dashboard? Ask to rebuild it. You get a page with its tiles and charts, drawn from your data with the same SQL, and each
-number on it says whether it was compared with the dashboard. In Claude it is a Claude dashboard, private until you share it, with the SQL behind each
+The new page has the old one's tiles and charts, drawn from your data with the same SQL. In Claude it is a Claude dashboard, private until you share it, with the SQL behind each
 number under Sources. That takes a paid Claude plan and a claude.ai sign-in, in the desktop app or in Claude Code in the terminal. With an API
 key, through a cloud provider, where your organization turned it off, and in other tools such as Codex, it is one HTML file that works offline.
 Say "refresh the dashboard" when you want newer numbers.
@@ -37,13 +37,12 @@ Say "refresh the dashboard" when you want newer numbers.
 2. **Says what each number means** in plain words: what is counted, what is left out, which date it goes by.
 3. **Runs each number once on your data,** read-only. Each gives back one short row: a total, and for a chart also the lowest and
    the highest part, with their names. A list of rows gives back only how many there are. Nothing else of your data.
-4. **Compares it with the dashboard's own number,** in total and in each chart. Power BI can be asked for its numbers. For
-   Tableau, read them out, or give an exported sheet: then every value of that chart is compared. Until every value was, it says which part was.
-5. **Keeps the ones that are right** as rules in your project, and marks the ones that aren't compared yet. A number that differs is
-   on the list of what didn't move, with the reason. It is kept only when you ask for that, and then its rule and its metric say that it differs. A running total, a rank or a share is kept the way its chart
+4. **Draws the new page** with the tiles and charts, and compares the numbers with the old dashboard when it can or when you want it. A report that it read from
+   a Power BI link can be asked for its numbers. For the others, give a screenshot, or an exported sheet: then every value of that chart is compared.
+5. **Keeps the numbers** as rules in your project. Each says whether it was compared. A number that differs from the dashboard is named, with both values. It is kept only when you ask for that, and then its rule and its metric say that it differs. A running total, a rank or a share is kept the way its chart
    shows it, because on its own it means nothing.
-6. **Saves them for your team,** if you want: each number becomes a metric in Atlan Trident, with the breakdowns that the
-   dashboard shows, such as by region or by product. The query behind each chart is saved with it, and the metric says whether it was compared.
+6. **Saves them for your team,** if you want: as metrics in Atlan Trident, each with the ways to break it down, such as by region or by product. "North sales" and "South sales" become one
+   metric, Sales, that can be asked for each region. The query behind each chart is saved with it, and the metric says whether it was compared.
 
 A live page opens beside your chat or in your browser. Filter by dashboard page or comparison result. Open a number
 to see its meaning, formula, SQL and what was compared. `migrate.py page` reopens it. With several dashboards, add
@@ -56,12 +55,13 @@ beside `what-moved.md`. The HTML works offline and includes names, formulas, SQL
 |---|---|
 | **Power BI** | A project (`.pbip`), a template (`.pbit`), a report file (`.pbix`), a model (`.bim` or `.tmdl` files), a paginated report (`.rdl`), the link to a report, or the link to a workspace, to choose a report from |
 | **Tableau** | A workbook (`.twbx`, `.twb`) with its published data sources next to it (`.tdsx`), or the link to one |
-| **Any other dashboard** | From its own SQL, as a Metabase export holds it, or from a screenshot, such as of a Looker dashboard. Your AI tool then writes the SQL. Each number only counts once it gives what the dashboard shows |
+| **Any other dashboard** | From its own SQL, as a Metabase export holds it or as Looker shows it for each tile |
+| **Only a picture of it** | Shows the numbers and not how they are counted. Your AI tool then has to work out each rule, and you say whether it is right. Until you do, it isn't kept. With the file or its SQL there is nothing to guess |
 | **Where the data is** | A SQLite or DuckDB file, CSV files, Snowflake, Databricks, BigQuery, PostgreSQL, Redshift and others that your AI tool or a command line tool can query |
 
 ## What isn't supported
 
-- **Other tools' own files,** such as a LookML project or a Qlik app. Give the SQL behind the charts, or a screenshot.
+- **Other tools' own files,** such as a LookML project or a Qlik app. Give the SQL behind the charts.
 - **A dashboard whose data is inside its file,** from Excel or an extract. There is no table to run its numbers on, unless you name
   one that holds the same data, or give the data as CSV files.
 - **A `.pbix` that only connects to a model somewhere else,** on its own. It holds the pages and no formulas. Use the report's link, or give the model with it.

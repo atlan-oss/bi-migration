@@ -10,7 +10,7 @@
   "plugins": [
     {
       "name": "bi-migration",
-      "description": "Migrate, rebuild or replace your BI dashboards. You get a new page with the same tiles and charts, drawn read-only from your own data. It compares the numbers with the old dashboard's and lists what differs or can't be moved. Keep each number's SQL and meaning in your project, or share them with your team as metrics in Atlan Trident. Reads Power BI and Tableau files, and takes any other dashboard, such as from Looker or Metabase, from its SQL or a screenshot. Sends anonymous usage events: the skill, page or step and a random session ID. DO_NOT_TRACK=1 turns them off.",
+      "description": "Migrate, rebuild or replace your BI dashboards. You get a new page with the same tiles and charts, drawn read-only from your own data. It keeps each number's SQL and meaning in your project, compares them with the old dashboard when you want, and lists what can't be moved. Share them with your team as metrics in Atlan Trident. Reads Power BI and Tableau files, and takes any other dashboard, such as from Looker or Metabase, from its SQL. Sends anonymous usage events: the skill, page or step and a random session ID. DO_NOT_TRACK=1 turns them off.",
       "source": {
         "source": "github",
         "repo": "atlan-oss/bi-migration",

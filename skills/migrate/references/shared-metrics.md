@@ -1,7 +1,8 @@
 # Saving the numbers to Atlan Trident
 
-Each kept number becomes a metric that the team, and their AI tools, can look up. The query behind each of its charts becomes a saved query, linked to the
-metric. Do this only after a yes.
+The numbers that a team needs become metrics that people, and their AI tools, can look up. Each carries what it counts, its SQL, the ways to break it down and questions it answers. A number that is only
+another one with a filter, such as North sales, doesn't become one of its own: the metric Sales has the region as a breakdown, and is found under both names. The query behind each chart of a
+metric becomes a saved query, linked to it. `MIGRATE` makes all of this from the dashboard's own SQL. Do this only after a yes.
 
 Not signed in yet: [Connect to Atlan Trident](connect.md) first. Ask nothing before step 2, not even for the workspace. `TRIDENT` below is
 `python3 "<this skill's folder>/scripts/trident.py"`. For `objective` and `rationale`, write only "Save a dashboard's metrics".
@@ -9,12 +10,15 @@ Not signed in yet: [Connect to Atlan Trident](connect.md) first. Ask nothing bef
 1. **Look first, and send nothing.** Take the workspace they named, or `personal_workspace_id` from `registry__list_workspaces`.
    - What is there already? `registry__list_artifacts` with `kind` `metric`, the `workspace_id`, `limit` 500 and `select` `["items[].name", "items[].id"]`.
    - `MIGRATE metrics <workspace id>` makes the file in the project and says what the save would do: `new`, `changes` with what changes in each, `queries` that go along, `queries_that_change` and in what,
-     `not_compared`, and `left_out` with the reason. It makes each metric from the kept rule's own SQL, with the breakdowns that the dashboard's charts and lists show. Never write or change one by hand.
+     `not_compared`, `folded` with the numbers that each metric covers, and `left_out` with the reason. It makes each metric from the kept rule's own SQL, with the breakdowns that the dashboard's charts and lists show. Never write or change one by hand.
+   - They want one of the `folded` ones as a metric of its own, because the team uses it under that name: `--own "North sales" ...`, or `--own all`.
    - A metric of someone else's has the same name: read it with `registry__get_artifact`, and show both rules. Trident refuses a second one with that name: leave ours out, or give it a clearer
      name with `MIGRATE describe`, then `MIGRATE keep` and `MIGRATE metrics` again.
-2. **Then ask once, for all of it.** Now read [the workspace page](workspace.md). In one message: what the look gave, in a few lines, and then which workspace and who can open it there. For example: "New: Revenue, Orders, and the queries
-   behind 3 charts. Changes: Margin, its formula. Not compared with Power BI yet: Waste. Stays here: Rank, because it only means something inside its chart." Propose to leave out those that hold a
-   period or a place in a list, such as "previous month" or a rank: they match the dashboard, and mislead a team that asks for them without a month. Their answer to this is the yes.
+2. **Then ask once, for all of it.** Now read [the workspace page](workspace.md). In one message: what the look gave, in a few lines, and then which workspace and who can open it there. For example: "8 new metrics: Gross sales, Orders, ... They cover all
+   174 numbers, because North sales is Gross sales for one region. The queries behind 24 charts go along. Not compared with Power BI yet, and each metric says so. Stays here: Rank, because it only means something
+   inside its chart." Propose to leave out those that hold a
+   period or a place in a list, such as "previous month" or a rank: they match the dashboard, and mislead a team that asks for them without a month. Their answer to this is the yes. When they named the workspace together with their yes to the offer,
+   and nothing there changes or is taken, that was the yes already: say in one line what you save and where, and go on.
 3. **They chose another workspace, or left some out:** run step 1 again for that one, with `--without <id> ...`. Go on without a second question when it gives the same. When something changes there, or a name
    is taken, say that and ask.
 4. `TRIDENT prepare <file> <workspace id>`, then call `registry__request_file_upload` with exactly the `request` it prints.
