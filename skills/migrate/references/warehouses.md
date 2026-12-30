@@ -45,7 +45,8 @@ with what the tool said in place of the rows where one failed.
 
 **A DuckDB file** needs one more package. Before the first use, run `PREPARE --check duckdb`, together with the check in step 1 of the skill when both are needed: `PREPARE --check core duckdb`.
 `plan`: ask as in that step, with the size it gives, and run `PREPARE --apply` with the same words on a yes. On a no, say that the numbers can't run on that file here. Never install
-`duckdb` in another way.
+`duckdb` in another way. In an app with a sandbox, such as Codex, each command with `--database` needs your app's permission then, because it starts that package. Say so once,
+and when the app can remember a permission, ask for one that covers `migrate.py` with this file.
 
 ## The tables have another name now
 
