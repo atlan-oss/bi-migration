@@ -12,8 +12,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+duckdb = ["duckdb==1.5.6"]
 pbix = ["pbixray==0.15.5"]
 
-# The tests run the SQL they check on it. No command of the plugin installs this group.
+# The tests run the SQL they check on it.
 [dependency-groups]
 dev = ["duckdb==1.5.6"]

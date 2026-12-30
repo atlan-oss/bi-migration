@@ -20,6 +20,8 @@ def empty(folder):
 
 
 def groups_for(request):
+    if "database" in request:
+        return ["duckdb"]
     return ["pbix"] if request.get("path", "").lower().endswith(".pbix") else []
 
 
@@ -64,7 +66,8 @@ def start(request, folder, *, script=None, aloud=False):
     if missing == locked_runtime.SANDBOX_HELP:
         raise Problem(missing)
     if missing:
-        raise Problem(f"The packages that read dashboards aren't ready on this computer. {missing}", next=setup_check(groups))
+        what = "The package that reads a DuckDB file isn't" if groups == ["duckdb"] else "The packages that read dashboards aren't"
+        raise Problem(f"{what} ready on this computer. {missing}", next=setup_check(groups))
     given = folder.with_name(f"{folder.name}-request.json")   # beside it: the engine reads into an empty folder
     given.write_text(json.dumps({**request, "folder": str(folder)}), encoding="utf-8")
     command = (locked_runtime.command(HERE / script, [given], groups) if script else
@@ -88,6 +91,11 @@ def start(request, folder, *, script=None, aloud=False):
 
 def translate(request, folder):
     return start(request, folder, aloud="link" in request)["read"]
+
+
+def ask_duckdb(database, queries, tables, folder, most=5_000):
+    """The rows that a DuckDB file gives to each query, or why it refused."""
+    return start({"database": str(database), "queries": queries, "tables": tables, "most": most}, folder, script="duckdb_queries.py")["answers"]
 
 
 def reports_of(workspace, folder):

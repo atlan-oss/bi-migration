@@ -57,7 +57,7 @@ beside `what-moved.md`. The HTML works offline and includes names, formulas, SQL
 | **Power BI** | A project (`.pbip`), a template (`.pbit`), a report file (`.pbix`), a model (`.bim` or `.tmdl` files), a paginated report (`.rdl`), the link to a report, or the link to a workspace, to choose a report from |
 | **Tableau** | A workbook (`.twbx`, `.twb`) with its published data sources next to it (`.tdsx`), or the link to one |
 | **Any other dashboard** | From its own SQL, as a Metabase export holds it, or from a screenshot, such as of a Looker dashboard. Your AI tool then writes the SQL. Each number only counts once it gives what the dashboard shows |
-| **Where the data is** | Snowflake, Databricks, BigQuery, PostgreSQL, Redshift and others that your AI tool or a command line tool can query |
+| **Where the data is** | A SQLite or DuckDB file, Snowflake, Databricks, BigQuery, PostgreSQL, Redshift and others that your AI tool or a command line tool can query |
 
 ## What isn't supported
 

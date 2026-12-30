@@ -41,7 +41,11 @@ with what the tool said in place of the rows where one failed.
 
 ## A file on this computer
 
-`MIGRATE check --database <file.sqlite>` runs them on a SQLite file.
+`MIGRATE check --database <file>` runs them on a SQLite or a DuckDB file, opened to read only. Read the dashboard with `--dialect sqlite` or `--dialect duckdb` then.
+
+**A DuckDB file** needs one more package. Before the first use, run `PREPARE --check duckdb`, together with the check in step 1 of the skill when both are needed: `PREPARE --check core duckdb`.
+`plan`: ask as in that step, with the size it gives, and run `PREPARE --apply` with the same words on a yes. On a no, say that the numbers can't run on that file here. Never install
+`duckdb` in another way.
 
 ## The tables have another name now
 

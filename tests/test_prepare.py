@@ -52,7 +52,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(setup.features(["core", "pbix", "pbix"]), ["pbix"])
         self.assertEqual(set(runtime_check.IMPORTS), runtime.EXTRAS | {"core"})
         for args in ([], ["--app", "core"], ["--apply"], ["--apply", "--with"],
-                     ["--apply", "powerbi"], ["--plan", "duckdb"], ["--plan", "core", "--apply", "pbix"],
+                     ["--apply", "powerbi"], ["--plan", "snowflake"], ["--plan", "core", "--apply", "pbix"],
                      ["--status", "--apply", "core"]):
             with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 setup.main(args)
@@ -118,7 +118,7 @@ class Setup(unittest.TestCase):
         core = self.cli("--plan", "core")["packages"]
         self.assertEqual((len(core), len(result["packages"])), (9, 21))
         self.assertLess(set(core), set(result["packages"]))
-        self.assertNotIn("duckdb", json.dumps(result), "only the tests need it")
+        self.assertNotIn("duckdb", json.dumps(result), "only a DuckDB file needs it")
         self.run_uv.assert_not_called()
         self.assertFalse(self.path.exists())
 
