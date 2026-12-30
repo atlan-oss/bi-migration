@@ -28,7 +28,7 @@ wrong, so it compares the numbers with the old dashboard when you want that, and
 
 The new page has the old one's tiles and charts, drawn from your data with the same SQL. In Claude it is a Claude dashboard, private until you share it, with the SQL behind each
 number under Sources. That takes a paid Claude plan and a claude.ai sign-in, in the desktop app or in Claude Code in the terminal. With an API
-key, through a cloud provider, where your organization turned it off, and in other tools such as Codex, it is one HTML file that works offline.
+key, through a cloud provider, where your organization turned it off, and in other tools such as Codex, it is one HTML file that works offline. Where Claude has artifacts but no dashboards, that page becomes a private artifact.
 Say "refresh the dashboard" when you want newer numbers.
 
 ## How it works

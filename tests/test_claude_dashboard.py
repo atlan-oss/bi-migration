@@ -119,6 +119,22 @@ class ClaudeDashboardTest(PageCase):
         self.assertEqual(ADDRESS, self.good('list')['dashboards'][0]['page'])
         self.assertNotIn('html_page', self.rebuilt(database, '/_blob/fedcba9876543210fedcba9876543210')[0])
 
+    def test_without_dashboards_the_same_page_becomes_an_artifact_with_one_address(self):
+        """Claude can have artifacts and no type for dashboards. The person should still find the page in their account, and at the same place after a refresh."""
+        database = self.ready()
+        first = self.good('rebuild', '--database', database)
+        self.assertNotIn('artifact', first)
+        self.assertIn('https', self.bad('rebuild', '--published', 'my page')['error'])
+        self.assertIn('link', self.good('rebuild', '--published', ADDRESS)['next'])
+        again = self.good('rebuild', '--database', database)
+        self.assertEqual((first['file'], ADDRESS), (again['file'], again['artifact']))
+        self.assertIn(ADDRESS, again['next'])
+        self.assertEqual(ADDRESS, json.loads((self.state / 'dashboards/shop/dashboard.json').read_text(encoding='utf-8'))['artifact'])
+
+    def test_nothing_is_published_before_there_is_a_page(self):
+        self.ready()
+        self.assertIn('rebuild', self.bad('rebuild', '--published', ADDRESS)['error'])
+
     def test_a_comparison_changes_the_file_and_not_the_page(self):
         database = self.ready()
         self.rebuilt(database)

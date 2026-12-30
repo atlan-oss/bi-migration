@@ -1145,6 +1145,14 @@ def command_rebuild(project, options):
         return confirmed_in_claude(board, options)
     if options.uploaded or options.address:
         return into_claude(board, options)
+    if options.published:
+        if not re.fullmatch(r"https://[\w.-]+/[\w/.?=&%#-]+", options.published):
+            raise Problem("Give the address that the artifact got, https://...")
+        if not board.known.get("rebuilt"):
+            raise Problem("Run rebuild first. It writes the page to publish.")
+        board.known["artifact"] = options.published
+        board.save()
+        return {"ok": True, "artifact": options.published, "next": "Now say that it is there, with the link."}
     if not any("value" in number for number in board.numbers.values()):
         raise Problem("No number has run on the data yet. Run check first.")
     if board.known.get("recheck"):
@@ -1184,6 +1192,9 @@ def command_rebuild(project, options):
     boards.put_text(file, drawn.page(made).replace("<!doctype html>", f"<!doctype html>\n<!-- {boards.REFRESH_PAGE} -->\n", 1))
     board.known.update(rebuilt=file.name, on_the_page=now)
     board.save()
+    if known := board.known.get("artifact"):
+        return {"ok": True, "file": str(file), "artifact": known, **about,
+                "next": f"Publish the file as the next version of the artifact at {known}, and link that. Without a tool for artifacts, link the file, and say that the one online is older."}
     return {"ok": True, "file": str(file), **about,
             "next": "Link the file. After comparing more, or changing a note, run rebuild again: it writes the same file. To refresh it: check --fresh, then rebuild."}
 
@@ -1327,7 +1338,7 @@ def parse(arguments):
     add("readback", command_readback, (("workspace",), {}), file, (("--company",), {}))
     add("draft", command_draft)
     add("rebuild", command_rebuild, file, (("--database",), {}), (("--with",), {"dest": "command_line"}),
-        (("--claude",), {"action": "store_true"}), (("--address",), {}), (("--uploaded",), {}), (("--run",), {"dest": "in_run"}), (("--written",), {"action": "store_true"}))
+        (("--claude",), {"action": "store_true"}), (("--address",), {}), (("--uploaded",), {}), (("--run",), {"dest": "in_run"}), (("--written",), {"action": "store_true"}), (("--published",), {}))
     add("steps", command_steps, (("--rebuild",), {"action": "store_true"}))
     add("list", command_list)
     return parser.parse_args(arguments)

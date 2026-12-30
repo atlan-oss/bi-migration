@@ -26,8 +26,18 @@ won't get newer numbers. Only when they asked for a file, leave out `--claude` a
 **When the address no longer works,** because the dashboard was deleted, belongs to another account or can't be changed by you, create a new one, give its
 address in step 3, and say in one line that there is a new address and why.
 
-**When a step fails twice,** or your app has no such type, run `MIGRATE rebuild` without `--claude` and give them that page, with one sentence on why
+**When a step fails twice,** or your app has no such type, make the page [an artifact](#as-an-artifact) instead, and only when that fails too, give them the file with one sentence on why
 it is a file. When a write failed, the same call as in step 3 names all the documents again. Never make both unless they ask for both.
 
 **What you say:** the link, and one line on what it shows. Then that only they can see it until they share it, that everyone they share it with can read all
 of its numbers and their SQL, and that it holds the numbers of today: "Say 'refresh the dashboard' when you want newer ones. The address stays the same."
+
+## As an artifact
+
+For an app that has artifacts and no type for dashboards, or where making one was refused.
+
+1. `MIGRATE rebuild` without `--claude`, with the same `--database` or `--with`. It writes one HTML file that loads nothing from the internet.
+2. Publish exactly that file as a private artifact, with your tool's way of giving it a file (`file_path`, or `files` with `as` `index.html`). Write no page of your own, and don't copy the HTML into the call.
+3. `MIGRATE rebuild --published <its address>`. From then on, the reply to `MIGRATE rebuild` has `artifact`: after a refresh or a comparison, publish the file as the next version there, so that the address stays.
+
+Say the same as for a dashboard, above: who can see it, and that it holds the numbers of today.

@@ -113,9 +113,12 @@ Then the numbers:
 
 Only when they want the dashboard rebuilt or replaced. Do it as soon as the numbers have run, before you ask them for anything else.
 
-**When you have a tool called `Artifact`, or one whose name ends in `create_from_type`,** the page becomes a dashboard in their Claude account: read
-[the page as a dashboard in Claude](references/claude-dashboard.md) and do what it says wherever `MIGRATE rebuild` stands below. Without such a tool, or
-when that fails, it is an HTML file in the project. Make one of the two, not both.
+**Where the page goes,** the first of these that works. Make one, not several:
+
+1. **A dashboard in their Claude account,** when you have a tool called `Artifact`, or one whose name ends in `create_from_type`: read
+   [the page as a dashboard in Claude](references/claude-dashboard.md) and do what it says wherever `MIGRATE rebuild` stands below.
+2. **An artifact in their Claude account,** when there is a tool for artifacts and no type for dashboards, or making one was refused. That page says how, under "As an artifact".
+3. **An HTML file in the project,** everywhere else, such as in Codex, and when both fail. It works offline. In an app with a browser pane, open it there.
 
 1. `MIGRATE rebuild`, with the same `--database` or `--with` as in step 3. With a connector it returns one query for each chart: run them, save the rows as
    it says, and give it the file. It writes one page into the project, with every tile and chart in the dashboard's own format, and beside
@@ -223,7 +226,7 @@ For example: "Your team can use these same numbers in their own AI tools, withou
   SQL and what was compared. Go through steps 2 to 8 for the rest.
 - **"Refresh the dashboard":** `MIGRATE check --fresh` and then `MIGRATE rebuild`, both with the same `--database` or `--with` as before. With a tool for
   Claude dashboards, follow [the page as a dashboard in Claude](references/claude-dashboard.md) in place of the second command, also when the page so far
-  is an HTML file. With a connector, `check --fresh` returns queries: run them and give them to `MIGRATE results` until it says `done`, as in step 3. Then `MIGRATE rebuild` returns one for each chart. Link the page, and say which numbers `changed`, from what to what, or that none did. It lists the tiles and not the charts. A number
+  is an HTML file. When the reply to `rebuild` has an `artifact`, publish the file there again. With a connector, `check --fresh` returns queries: run them and give them to `MIGRATE results` until it says `done`, as in step 3. Then `MIGRATE rebuild` returns one for each chart. Link the page, and say which numbers `changed`, from what to what, or that none did. It lists the tiles and not the charts. A number
   that was compared once keeps that: its rule is the same, only the data is newer. Steps 7 and 8 aren't part of a refresh.
 - **Stopped halfway:** everything is saved after each command. `MIGRATE list` says what is left.
 - **A question about the data, more metrics from their team's past queries, or a test of how accurately an AI tool answers with these rules:** that is for Analytics Agent. When its skills
