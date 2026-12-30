@@ -20,10 +20,11 @@ class ProgressTest(Case):
         self.place(board)
 
     def test_before_anything_is_read(self):
+        self.assertNotIn('Build your new page', [each['content'] for each in self.steps()])
         found = self.steps('--rebuild')
         self.assertEqual(('Read the dashboard', 'in_progress'), (found[0]['content'], found[0]['status']))
         self.assertIn('Build your new page', [each['content'] for each in found])
-        self.assertNotIn('Build your new page', [each['content'] for each in self.steps()])
+        self.assertIn('Build your new page', [each['content'] for each in self.steps()], 'they said it once')
 
     def test_each_step_is_ticked_once_it_is_saved_and_says_what_it_gave(self):
         self.two()
@@ -54,6 +55,19 @@ class ProgressTest(Case):
     def test_a_number_that_could_not_be_translated_has_a_step_of_its_own(self):
         self.place({**shop(), 'numbers': [number('n5', meaning='x')], 'tiles': [tile('t1', 'n5', 'region', None)]})
         self.assertIn("Write the ones that couldn't be translated", [each['content'] for each in self.steps()])
+
+    def test_a_command_brings_the_list_along_when_a_step_has_changed(self):
+        self.assertIn('task list', self.good('steps', '--rebuild')['next'])
+        self.two(meaning='All orders.')
+        found = self.good('check', '--database', self.database())['task_list']
+        self.assertEqual('Build your new page', next(each['content'] for each in found if each['status'] == 'in_progress'))
+        self.assertNotIn('task_list', self.good('check', '--database', self.database('SELECT 1;')), 'nothing changed')
+        self.assertIn('task_list', self.good('compare', '--filters', 'none', send={'n1': 260, 'n2': 4}))
+
+    def test_nobody_gets_a_list_that_they_did_not_ask_for(self):
+        self.two(meaning='All orders.')
+        self.assertNotIn('task_list', self.good('check', '--database', self.database()))
+        self.assertFalse((self.state / 'steps.json').exists())
 
     def test_several_dashboards_need_a_name(self):
         self.two()

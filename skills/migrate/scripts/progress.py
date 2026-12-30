@@ -1,6 +1,6 @@
 """How far a dashboard has moved, as a list of steps for the app's own task list. Every state and count comes from what is saved, so that no step is ticked
 from memory."""
-from board import state
+from board import STATE, current_path, dashboards, inside_state, load, save, state, Dashboard, Problem
 
 
 def steps(board, rebuild=False):
@@ -41,3 +41,34 @@ def steps(board, rebuild=False):
         reply.append({"content": f"{name}: {result}" if done else name, "active": active, "status": "completed" if done else "in_progress" if now else "pending",
                       **({"needs_you": True} if asks and now else {})})
     return reply
+
+
+def noted(project):
+    path = project / STATE / "steps.json"
+    inside_state(project, path)
+    return path
+
+
+def ask_for(project, rebuild, found):
+    """From now on, each command says when the list has changed, so that nobody has to think of asking."""
+    path = noted(project)
+    before = load(path, {})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save(path, {"rebuild": rebuild or before.get("rebuild", False), "last": found})
+
+
+def news(project, dashboard):
+    """The list when it has changed since the app got it, and nothing before someone asked for one."""
+    path = noted(project)
+    before = load(path, {}) if path.is_file() else {}
+    if not before or not dashboards(project):
+        return {}
+    try:
+        board = Dashboard(current_path(project, dashboard))
+    except Problem:
+        return {}
+    found = steps(board, before.get("rebuild", False))
+    if found == before.get("last"):
+        return {}
+    save(path, {**before, "last": found})
+    return {"task_list": found}

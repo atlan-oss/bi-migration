@@ -140,6 +140,14 @@ class FinishingTest(Case):
         self.assertEqual([['formula']], [each['fields'] for each in reply['differs']])
         self.assertEqual(1, len(reply['not_read']))
 
+    def test_the_few_fields_that_decide_a_number_are_enough(self):
+        self.share()
+        small = [{'result': {'id': each['artifact']['id'], 'is_released': True, 'metadata': {'definition': {'formula': each['artifact']['metadata']['definition']['formula']}}}} for each in self.replies()]
+        self.assertEqual(2, len(self.good('readback', WORKSPACE, send=small)['as_sent']))
+        for each in small:
+            each['result']['metadata']['definition'] = {'dialect': 'sqlite'}
+        self.assertEqual(2, len(self.good('readback', WORKSPACE, send=small)['not_read']))
+
     def test_one_that_is_not_released_is_named(self):
         self.share()
         there = self.replies()

@@ -903,7 +903,10 @@ def command_steps(project, options):
     board = boards.current(project, options.dashboard) if known and (options.dashboard or len(known) == 1) else None
     if board is None and len(known) > 1:
         raise Problem("Say which dashboard, with --dashboard NAME.", dashboards=list(known))
-    return {"ok": True, "steps": progress.steps(board, options.rebuild)}
+    wanted = options.rebuild or load(progress.noted(project), {}).get("rebuild", False)
+    found = progress.steps(board, wanted)
+    progress.ask_for(project, wanted, found)
+    return {"ok": True, "steps": found, "next": "Put these into your app's own task list now, such as with TaskCreate or update_plan. From here on, a command's reply holds `task_list` when a step has changed: update the app's list with it."}
 
 
 def command_list(project, options):
@@ -1030,6 +1033,8 @@ def main():
         if not project.is_dir():
             raise Problem(f"There is no folder at {project}.")
         reply = options.run(project, options)
+        if reply["ok"] and options.command not in ("steps", "list", "page", "numbers", "readback"):
+            reply = {**reply, **progress.news(project, options.dashboard)}
     except Problem as error:
         reply = {"ok": False, "error": str(error), **{field: value for field, value in error.details.items() if value}}
     except OSError as error:

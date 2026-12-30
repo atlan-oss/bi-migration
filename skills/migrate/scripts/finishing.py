@@ -111,17 +111,21 @@ def differs(ours, theirs):
     return ours != theirs
 
 
+DECIDES = ("formula", "mandatory_filters", "version", "question")   # what makes a number another number. The file as a whole arrived whole, or Trident refuses it.
+
+
 def read_back(sent, given):
+    """`given` has some of the fields that decide a number. Those are compared, and one that came back without any of them counts as not read."""
     reply, read = {"as_sent": [], "differs": [], "not_read": [], "not_released": []}, {}
     for there, definition, released in artifacts_in(given):
         read[there] = definition, released
     for there, item in sent.items():
         name = item["display_name"]
-        if there not in read:
+        if there not in read or not any(field in read[there][0] for field in DECIDES):
             reply["not_read"].append(name)
             continue
         definition, released = read[there]
-        fields = [field for field, value in item["definition"].items() if differs(value, definition.get(field))]
+        fields = [field for field, value in item["definition"].items() if field in definition and differs(value, definition[field])]
         if fields:
             reply["differs"].append({"name": name, "fields": fields})
         else:
