@@ -8,7 +8,7 @@ Not signed in yet: [Connect to Atlan Trident](connect.md) first. Ask nothing bef
 
 1. **Look first, and send nothing.** Take the workspace they named, or `personal_workspace_id` from `registry__list_workspaces`.
    - What is there already? `registry__list_artifacts` with `kind` `metric`, the `workspace_id`, `limit` 500 and `select` `["items[].name", "items[].id"]`.
-   - `MIGRATE metrics <workspace id>` makes the file in the project and says what the save would do: `new`, `changes` with what changes in each, `queries` that go along,
+   - `MIGRATE metrics <workspace id>` makes the file in the project and says what the save would do: `new`, `changes` with what changes in each, `queries` that go along, `queries_that_change` and in what,
      `not_compared`, and `left_out` with the reason. It makes each metric from the kept rule's own SQL, with the breakdowns that the dashboard's charts and lists show. Never write or change one by hand.
    - A metric of someone else's has the same name: read it with `registry__get_artifact`, and show both rules. Trident refuses a second one with that name: leave ours out, or give it a clearer
      name with `MIGRATE describe`, then `MIGRATE keep` and `MIGRATE metrics` again.

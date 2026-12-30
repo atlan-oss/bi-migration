@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import metric
-from board import STATE, Problem, label, not_confirmed, state
+from board import STATE, Problem, from_other_days, label, not_confirmed, state
 from comparisons import tile_queries
 
 QUERY_SPEC = "1.0-draft.1"
@@ -37,6 +37,8 @@ def compared_with_the_dashboard(board, number):
         found = {"parity": "unmeasured", "reasons": ["independent_reference_not_compared"]}
     elif not_confirmed(number):
         found = {"parity": "unmeasured", "reasons": ["filters_not_confirmed"]}
+    elif from_other_days(number):
+        found = {"parity": "unmeasured", "reasons": ["different_days"]}
     else:
         places = {"right": "everywhere", "right in total": "in total", "right where compared": "in part"}
         found = {"parity": "matched", "reasons": [], "scope": places[state(number)], "on": max(number.get("proved", {}).values(), default="")}
@@ -56,6 +58,8 @@ def chart_compared(board, tile, numbers):
         return validation(board, {"parity": "failed", "reasons": ["accepted_difference"]})
     if any(place in each.get("unsure", []) for each in numbers):
         return validation(board, {"parity": "unmeasured", "reasons": ["filters_not_confirmed"]})
+    if any(each.get("compared", {}).get(place) and place in each.get("other_day", []) for each in numbers):
+        return validation(board, {"parity": "unmeasured", "reasons": ["different_days"]})
     if not all(one or day for one, day in zip(same, days)):
         return validation(board, {"parity": "unmeasured", "reasons": ["independent_reference_not_compared"]})
     every = all(place in each.get("every_part", []) for each in numbers)
@@ -196,16 +200,20 @@ def not_linked(item):
 
 def read_back(sent, given):
     """What stands in Trident against what was sent, as a whole: by the fingerprint, or by a definition that came back in full. Anything less is not read."""
-    reply, read = {"as_sent": [], "differs": [], "not_read": [], "not_released": [], "release_not_known": [], "not_linked": []}, {}
+    reply, read = {"as_sent": [], "differs": [], "not_read": [], "not_released": [], "release_not_known": [], "not_linked": [], "ids": []}, {}
     for there, definition, mark, released in artifacts_in(given):
         read[there] = definition, mark, released
+    titles = [item["display_name"].casefold() for item in sent.values()]
     for there, item in sent.items():
         name, ours = item["display_name"], item["definition"]
+        if "sql" in ours and titles.count(name.casefold()) > 1:   # a metric can have the title of a chart
+            name += " (the query behind the chart)"
         definition, mark, released = read.get(there, (None, None, None))
         whole = definition is not None and ours.keys() <= definition.keys()
         fields = [field for field, value in ours.items() if differs(value, definition.get(field))] if whole else []
         if whole and not fields or not whole and mark == fingerprint(ours):
             reply["as_sent"].append(name)
+            reply["ids"].append(there)
         elif whole or mark:
             reply["differs"].append({"name": name, "id": there, **({"fields": fields} if whole else {})})
         else:

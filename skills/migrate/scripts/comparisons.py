@@ -8,7 +8,7 @@ from math import fsum
 import metric
 import shown
 from board import Problem, label
-from checks import MOST_PARTS, PLACES, SUMMARY_FACTS, axis, chart_rows, find, forget_comparison, table_in
+from checks import fingerprint, MOST_PARTS, PLACES, SUMMARY_FACTS, axis, chart_rows, find, forget_comparison, table_in
 
 SLACK = {"tsql": 1e-5}   # SQL Server writes a float with six digits
 TOTALS = re.compile(r"\b(?:grand total|total(?: g[eé]n[eé]ral)?|totals|gesamt\w*|summe|totaal|totale|итого)\b|総計|合計|总计", re.I)
@@ -29,6 +29,9 @@ def note_filters(board, number, place):
     number.pop("unsure", None)
     if unsure:
         number["unsure"] = unsure
+    other = [each for each in number.pop("other_day", []) if each != place] + [place] * (board.refreshed not in (None, board.known.get("ran_day", board.refreshed)))
+    if other:
+        number["other_day"] = other
     days = {**number.pop("refreshed", {}), place: board.refreshed}
     if days := {each: day for each, day in days.items() if day}:
         number["refreshed"] = days
@@ -196,8 +199,6 @@ def currency_conflict(number, seen):
 def rounded_too_far(board, ours, texts, mark, share):
     """SQL that was written for a number on a screenshot fits 1.2M by chance: anything within 50,000 does. A whole number is exact, 34.1% is
     as much as a dashboard shows, and one with K or M needs enough digits of its own, such as 1,204.31K."""
-    if board.known["tool"] != "other":
-        return False
     found, whole = [read[0] for text in texts if (read := shown.readings(text, mark, share))], shown.as_number(ours)
     exact = whole is not None and whole.is_integer() and all(isinstance(value, int) for value, _, _ in found)
     room = 0.0005 if any(near > 1 for _, near, _ in found) else 0.005
@@ -471,6 +472,7 @@ def compare_parts(board, tile, number, cells, rows, value_key):
     if how:
         number.setdefault("apart", {})[place] = how
     number.setdefault("compared", {})[place] = not different
+    number.setdefault("compared_rows", {})[place] = fingerprint(rows, value_key)
     note_filters(board, number, place)
     board.update_verdict(number)
     return True

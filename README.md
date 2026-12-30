@@ -1,6 +1,6 @@
 # BI Migration
 
-Migrate, rebuild or replace your BI dashboards. You get a new page with the same tiles and charts, drawn from your own data, and
+Migrate, rebuild or replace your BI dashboards. You get a new page with its tiles and charts, drawn from your own data, and
 see which of its numbers match the old dashboard. It reads Power BI and Tableau files, and takes any other dashboard, such as from
 Looker or Metabase, from its SQL or a screenshot. A plugin by Atlan for the AI tool you already use: Claude, Codex, GitHub
 Copilot, Cursor, Snowflake Cortex Code and others.
@@ -40,7 +40,7 @@ Say "refresh the dashboard" when you want newer numbers.
 4. **Compares it with the dashboard's own number,** in total and in each chart. Power BI can be asked for its numbers. For
    Tableau, read them out, or give an exported sheet: then every value of that chart is compared. Until every value was, it says which part was.
 5. **Keeps the ones that are right** as rules in your project, and marks the ones that aren't compared yet. A number that differs is
-   never kept: it is on the list of what didn't move, with the reason. A running total, a rank or a share is kept the way its chart
+   on the list of what didn't move, with the reason. It is kept only when you ask for that, and then its rule and its metric say that it differs. A running total, a rank or a share is kept the way its chart
    shows it, because on its own it means nothing.
 6. **Saves them for your team,** if you want: each number becomes a metric in Atlan Trident, with the breakdowns that the
    dashboard shows, such as by region or by product. The query behind each chart is saved with it, and the metric says whether it was compared.
@@ -66,7 +66,8 @@ beside `what-moved.md`. The HTML works offline and includes names, formulas, SQL
   one that holds the same data, or give the data as CSV files.
 - **A `.pbix` that only connects to a model somewhere else,** on its own. It holds the pages and no formulas. Use the report's link, or give the model with it.
 - **A report in My workspace by its link.** Download it and use the file.
-- **A copy of the old layout,** or the dashboard built in another BI tool. You get one new page with its tiles and charts.
+- **A copy of the old layout,** or the dashboard built in another BI tool. You get one new page with its tiles and charts. Bars, columns, lines and tables keep their kind. A pie, a map
+  or a gauge becomes bars, and the page says so. A chart with more than 30 parts shows 30 and folds the rest, and one with more than 5,000 shows the first 5,000. A list of rows isn't on the page: it is named there.
 - **Some formulas.** They are on the list. Your AI tool can write the SQL for one, and it only counts when it gives the dashboard's number.
 
 ## Where it works

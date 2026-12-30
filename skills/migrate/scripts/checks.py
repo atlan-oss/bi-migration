@@ -4,6 +4,7 @@ Both sides answer with the same short row: the number's id, how many parts it ha
 lowest and the highest are. A number that is right in total and wrong by region shows there, and no row of the person's data goes through
 the conversation."""
 import csv
+import hashlib
 import io
 import json
 import os
@@ -254,8 +255,10 @@ def forget_comparison(number, place):
             number[field].remove(place)
             if not number[field]:
                 number.pop(field)
-    if place in number.get("unsure", []):
-        number["unsure"].remove(place)
+    for field in ("unsure", "other_day"):
+        if place in number.get(field, []):
+            number[field].remove(place)
+    number.get("compared_rows", {}).pop(place, None)
     if place == "total":
         number.pop("seen", None)
 
@@ -424,6 +427,12 @@ def file_queries(board, path):
             con.execute(f'ATTACH ? AS "{schema}"', (path.as_uri() + "?mode=ro",))
         con.execute("PRAGMA query_only = ON")
         yield con
+
+
+def fingerprint(rows, value_key):
+    """Of a chart's rows for one number, so that it is known later whether they are still the ones that were compared."""
+    return hashlib.sha256(json.dumps(sorted([[str(value) for key, value in sorted(row.items()) if key.startswith("part_") and key != "part_count"], str(shown.as_number(row.get(value_key)))]
+                                            for row in rows)).encode("utf-8")).hexdigest()
 
 
 def chart_rows(board, queries, database=None, command=None):

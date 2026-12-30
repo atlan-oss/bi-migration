@@ -225,7 +225,7 @@ function detail(n) {
       const finding = c.difference || c.match || c.state.toLowerCase();
       comparison.append(el("p", c.place + ": " + finding + (finding.endsWith(".") ? "" : ".")));
     }
-    if (equal) comparison.append(el("p", "Say whether a filter was on in the dashboard. If none was, it counts as the same."));
+    if (equal) comparison.append(el("p", n.verdict.endsWith("days") ? "The dashboard's number is from another day than your data. Compare both for the same day." : "Say whether a filter was on in the dashboard. If none was, it counts as the same."));
     box.append(comparison);
   } else if (n.state === "Not compared") {
     box.append(el("p", "Use the same filters and compare the result with the dashboard.", "hint"));

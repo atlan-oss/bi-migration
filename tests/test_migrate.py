@@ -181,6 +181,8 @@ class CheckingTest(Case):
     def test_numbers_as_people_read_them(self):
         self.good('check', '--database', self.database())
         reply = self.good('compare', '--filters', 'none', send={'n1': '€0.26K', 'N6 (status is paid)': '4'})
+        self.assertIn('€0.26K is rounded too far', reply['could_not_compare'][0])
+        reply = self.good('compare', '--filters', 'none', send={'n1': '€0.2600K', 'N6 (status is paid)': '4'})
         self.assertEqual({'right in total': 1, 'differs': 1}, {name: reply['counts'].get(name) for name in ('right in total', 'differs')})
         self.assertIn('Gives 3 on the data, and 4 on the dashboard', reply['differs'][0]['how'])
         self.assertIn('There is no number', self.bad('compare', send={'Sales': '4'})['error'])
@@ -397,7 +399,7 @@ class CheckingTest(Case):
         made = self.good('metrics', 'workspace_01team')
         self.good('shared', 'workspace_01team', send={'N1': 'metric_01a', 'N2': 'metric_01b', 'N6 (status is paid)': 'metric_01c'})
         self.assertFalse(Path(made['file']).exists(), 'nobody has to tidy up')
-        self.assertIn('all of them already', self.bad('metrics', 'workspace_01team')['error'])
+        self.assertEqual(([], 2), (self.good('metrics', 'workspace_01team')['items'], len(self.good('metrics', 'workspace_01team')['queries'])), 'the metrics are there, the queries behind the charts are not')
         self.assertEqual(3, len(self.good('metrics', 'workspace_01other')['items']))
 
     def test_the_page_that_stays_says_that_the_metrics_are_shared(self):

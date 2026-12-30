@@ -37,7 +37,8 @@ A report in **My workspace** can only be downloaded.
 A download from the browser needs no token, so offer it first: on the workbook, **Download**, **Tableau Workbook**, and **Download** on each published
 data source that it uses. When you can use their signed-in browser, offer to do it for them, and wait for a yes: "The files can hold rows of its data." Keep the files in one folder and give that folder to `MIGRATE read`.
 
-Without download rights, a personal access token works. The person makes it in Tableau under **My Account Settings**, and sets it in the
+When a browser download isn't practical, such as for a job that runs on its own, a personal access token works too. It signs them in and gives no more rights: who may not download in the browser may not
+with a token either. The person makes it in Tableau under **My Account Settings**, and sets it in the
 environment that this app starts with, never in the chat: `TABLEAU_SERVER_URL`, `TABLEAU_SITE`, `TABLEAU_PAT_NAME` and `TABLEAU_PAT_SECRET`. Then
 `MIGRATE read <link>`.
 
@@ -49,6 +50,9 @@ isn't possible, or when they are set already:
 | **Tableau Server, or Tableau Cloud without single sign-on or a second factor** | `TABLEAU_USERNAME` and `TABLEAU_PASSWORD` |
 | **A connected app that their admin set up** | `TABLEAU_CONNECTED_APP_CLIENT_ID`, `TABLEAU_CONNECTED_APP_SECRET_ID`, `TABLEAU_CONNECTED_APP_SECRET_VALUE` and `TABLEAU_USERNAME` |
 | **A token that another system made** | `TABLEAU_JWT`, or `TABLEAU_UAT` for a unified access token |
+
+**They may not download the workbook:** no sign-in changes that. Its owner can: ask them for the `.twbx`, or to allow **Download/Save a Copy** for this person. Without the owner, move it from
+[a screenshot of each page](#any-other-dashboard), with SQL written for each number.
 
 **A published data source that can't be downloaded:** the workbook has a copy of its fields, and only where the tables are is missing. It is on the
 data source's page in Tableau, under **Lineage**. Write it next to the workbook as `<data source name>.lineage.json`, and read again:
@@ -84,7 +88,8 @@ For Metabase, Superset, Redash, Mode, Looker, Qlik, QuickSight and the like, and
      comma before the letter divides by a thousand. `formats_left_out` names a format that would show another number.
    - `sql` is one SELECT with the number `AS v`. Leave it out when you don't know yet: `MIGRATE write <id>` adds it later.
    - `by` names what a chart is broken down by, each a `date`, a `number` or a `text`. A chart of the same number has the same `number`.
-   - A filter that is set on the dashboard, such as "last 30 days" or one region, belongs in the SQL and in the `meaning`, and its name in `filters`. When the picture shows
+   - A filter that is set on the dashboard, such as "last 30 days" or one region, belongs in the SQL and in the `meaning`, and its name in `filters`. An exact number or an export from
+     that same view can follow later, with the same words after `--filters`. When the picture shows
      every filter and none is set, `filters` is `none`. When you can't see it, leave `filters` out and ask: without it, an equal number isn't called the same.
 3. **Go on with step 2 of the skill.** `MIGRATE check` compares each `shows` by itself. SQL from here only counts once it gives the dashboard's number, so:
    - A rounded number such as `$1.2M` can't prove it. Ask for the exact one: it is often in the tooltip or in an export.

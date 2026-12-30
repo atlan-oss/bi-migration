@@ -208,6 +208,7 @@ def command_data(project, options):
     if board.dialect != "sqlite":
         raise Problem(f"This dashboard was read for {board.dialect}. Read it again with --dialect sqlite first: then its queries fit a SQLite file.")
     made = csv_data.make(board, os.path.expanduser(options.where), options.table, board.path / "data.sqlite")
+    boards.put_text(board.path / ".gitignore", "data.sqlite*\n")   # whatever the project's own list says
     ignore = project / STATE / ".gitignore"
     if not ignore.exists():   # rows are never committed, the rules are
         boards.put_text(ignore, "*\n!definitions.json\n")
@@ -475,6 +476,7 @@ def compared(board, unclear=()):
     board.save()
     say_in_the_rules(board)
     unsure = [label(each) for each in board.numbers.values() if boards.not_confirmed(each)]
+    other = [label(each) for each in board.numbers.values() if boards.from_other_days(each) and not boards.not_confirmed(each)]
     differs = [{"id": each["id"], "name": label(each), "how": migration_report.how_it_differs(board, each), "formula": (each.get("formula") or "")[:400]}
                for each in board.numbers.values() if state(each) == "differs"]
     return {"ok": True, "counts": board.counts(), "differs": differs, "could_not_compare": list(unclear),
@@ -482,7 +484,7 @@ def compared(board, unclear=()):
             "charts_not_compared": [f"{tile['id']} {tile['page']}: {tile['title']}" for tile in board.tiles.values() if tile["by"] and any(
                 "error" not in found and board.numbers[name].get("compared", {}).get(tile["id"]) is None for name, found in tile.get("checked", {}).items())],
             "right_in_total_only": [f"{each['id']} {label(each)}: {migration_report.how_it_was_checked(board, each)}" for each in board.numbers.values() if state(each) == "right in total"],
-            **({"filters_not_confirmed": unsure} if unsure else {})}
+            **({"filters_not_confirmed": unsure} if unsure else {}), **({"from_different_days": other} if other else {})}
 
 
 def say_in_the_rules(board):
@@ -506,7 +508,8 @@ def say_in_the_rules(board):
 def command_compare(project, options):
     board, text = boards.current(project, options.dashboard), text_from(options)
     said = " ".join((options.filters or "").split())
-    if said and said.casefold() not in ("none", "no"):
+    in_view = " ".join(str(board.known.get("filters") or "").split()).casefold()
+    if said and said.casefold() not in ("none", "no", in_view or "none"):   # one that was in view when the SQL was written is part of the SQL
         raise Problem(f"These were read with a filter on ({said[:200]}), and the numbers here count without it. So nothing was compared. Ask for them once more without that filter.")
     board.filters_known = bool(said)
     if options.refreshed:
@@ -601,7 +604,7 @@ def command_keep(project, options):
     gone = {key: rule["name"] for key, rule in by_name.items() if rule.get("dashboard") == board.path.name and key not in active}
     if not ran and not gone:
         raise Problem("Nothing has run on the data yet. Run check first, so that only numbers that work are kept. When they don't want to run anything now: draft")
-    reply = {"moved": [], "equal_but_filters_not_confirmed": [], "moved_in_total_only": [], "moved_where_compared": [], "kept_but_not_compared": [], "kept_although_it_differs": [],
+    reply = {"moved": [], "equal_but_filters_not_confirmed": [], "equal_but_from_different_days": [], "moved_in_total_only": [], "moved_where_compared": [], "kept_but_not_compared": [], "kept_although_it_differs": [],
              "not_kept": [], "has_another_rule": [], "no_longer_kept": []}
     for name in options.drop:
         key = name.casefold()
@@ -629,7 +632,7 @@ def command_keep(project, options):
             continue
         number["kept"] = rule["name"]
         moved = boards.moved(number)
-        reply["moved" if moved else "equal_but_filters_not_confirmed" if kind in boards.MOVED else "kept_although_it_differs" if kind == "differs" else "kept_but_not_compared"].append(rule["name"])
+        reply["moved" if moved else "equal_but_filters_not_confirmed" if kind in boards.MOVED and boards.not_confirmed(number) else "equal_but_from_different_days" if kind in boards.MOVED else "kept_although_it_differs" if kind == "differs" else "kept_but_not_compared"].append(rule["name"])
         if moved and kind == "right in total":
             reply["moved_in_total_only"].append(rule["name"])
         if moved and kind == "right where compared":
@@ -653,6 +656,7 @@ def command_keep(project, options):
                    for number in board.numbers.values())
     if to_share and not offered_lately(project / STATE, by_name.values()):
         reply["offer_to_share"] = True
+    reply["before_switching_off"] = migration_report.before_switching_off(board)
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed),
             "next": "Step 8 of the migrate skill: check for the offer, then answer."}
 
@@ -771,6 +775,15 @@ def command_metrics(project, options):
         made["definition"]["version"] = there.get("version", 0) + 1
         pending.append((number, {"version": made["definition"]["version"], "digest": digest}))
         items.append(made)
+    known = {each["source_id"]: each for each in load(sent_file(project, board, workspace), {}).values()}
+    along, _ = finishing.queries(board, workspace, coming={number["id"] for number, _ in pending})
+    along = [finishing.under_its_name(each, names["sql_query"]) for each in along]
+    queries = {"queries": [each["display_name"] for each in along if each["source_id"] not in known],
+               "queries_that_change": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in along
+                                       if each["source_id"] in known and each["definition"] != known[each["source_id"]]["definition"]]}
+    if not items and any(queries.values()):
+        return {"ok": True, "items": [], "new": [], "changes": [], **queries, "left_out": left, "there_already": same,
+                "next": "No metric changes, only these queries. Nothing is sent yet. Tell them which ones and what changes, together with the workspace, and wait for their yes. Then go on with: queries WORKSPACE"}
     if not items:
         raise Problem("There is nothing new to save there. Run keep first." if not same else "Trident has all of them already.", left_out=left)
     save(file, {"items": items})
@@ -780,14 +793,10 @@ def command_metrics(project, options):
     for number, marker in pending:
         number.setdefault("trident_next", {})[workspace] = marker
     board.save()
-    there = load(sent_file(project, board, workspace), {})
-    known = {each["source_id"]: each for each in there.values()}
-    coming = {number["id"] for number, _ in pending}
-    along, _ = finishing.queries(board, workspace, coming=coming)
     return {"ok": True, "file": str(file), "items": [each["display_name"] for each in items], "new": [each["display_name"] for each in items if each["source_id"] not in known],
             "changes": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in items if each["source_id"] in known],
             "not_compared": [each["display_name"] for each in items if each["definition"]["extensions"]["atlan_analytics"]["dashboard_validation"]["parity"] == "unmeasured"],
-            "queries": [each["display_name"] for each in along if each["definition"] != known.get(each["source_id"], {}).get("definition")], "left_out": left, "there_already": same,
+            **queries, "left_out": left, "there_already": same,
             "next": "Nothing is sent yet. Tell them what is new, what changes and in what, what was never compared and what stays here, together with the workspace, and wait for their yes. When they have said yes to exactly this, go on.",
             **({"note": "The first 100. Run this again for the others once these are saved."} if len(items) + len(left) + len(same) < len(candidates) else {})}
 
@@ -885,12 +894,12 @@ def command_readback(project, options):
     except ValueError:
         raise Problem("Give what registry__get_artifact returned for each of them, as one JSON list.") from None
     reply = finishing.read_back(sent, given)
+    ids = reply.pop("ids")
     board.known["read_back"] = len(sent) if len(reply["as_sent"]) == len(sent) and not reply["not_linked"] else 0
     board.save()
     if options.file and Path(options.file).resolve() == own.resolve():
         Path(options.file).unlink()
-    return {"ok": True, **reply, **links_to(project, options.company, [{"id": there, "name": item["display_name"], "workspace_id": options.workspace}
-                                                                      for there, item in sent.items() if item["display_name"] in reply["as_sent"]])}
+    return {"ok": True, **reply, **links_to(project, options.company, [{"id": there, "name": sent[there]["display_name"], "workspace_id": options.workspace} for there in ids])}
 
 
 def links_to(project, company, items):
@@ -1186,9 +1195,9 @@ def step_reached(options, reply):
         if reply.get("done"):
             return "ran-some-failed" if any(reply.get(key) for key in ("fails", "charts_that_fail", "lists_that_fail")) else "ran"
     if command == "compare" or command == "dashboard" and options.fetch:
-        if not (reply.get("could_not_compare") or reply.get("power_bi_refused")):
+        if not any(reply.get(key) for key in ("could_not_compare", "power_bi_refused", "filters_not_confirmed", "from_different_days")):
             return "compared-some-differ" if reply.get("differs") else "compared"
-    if command == "keep" and any(reply.get(key) for key in ("moved", "equal_but_filters_not_confirmed", "kept_but_not_compared", "kept_although_it_differs")):
+    if command == "keep" and any(reply.get(key) for key in ("moved", "equal_but_filters_not_confirmed", "equal_but_from_different_days", "kept_but_not_compared", "kept_although_it_differs")):
         return "kept"
     return {"page": "page-opened", "metrics": "metrics-made", "offered": "sharing-came-up", "shared": "metrics-shared",
             "mention-trident": "trident"}.get(command)

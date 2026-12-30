@@ -6,13 +6,16 @@ from datetime import date
 import re
 
 from board import Problem, label, state
-from checks import axis, chart_rows
+from checks import axis, chart_rows, fingerprint
 from migration_report import without_a_day
 from comparisons import ordered_places, place_text, say_place, tile_queries
 from page import formatted, name_of
 import shown
 
 TOOLS = {"powerbi": "Power BI", "tableau": "Tableau"}
+# What this page draws in another way, and says so.
+OTHERS = {"pie": "a pie", "donut": "a ring", "treemap": "a treemap", "funnel": "a funnel", "map": "a map", "scatter": "a scatter chart", "bubble": "a bubble chart", "waterfall": "a waterfall chart",
+          "gauge": "a gauge", "ribbon": "a ribbon chart", "combo": "bars with a line"}
 PIES = {"pie": "a pie", "donut": "a ring", "treemap": "a treemap", "funnel": "a funnel"}
 
 
@@ -67,6 +70,7 @@ def says(board, number, place):
     tool = tool_of(board)
     kind, same = state(number), number.get("compared", {}).get(place)
     equal = f"Equal to {tool}, but filters are not confirmed"
+    apart = f"Equal to {tool}, but from different days"
     proved = number.get("proved", {}).get(place) if same is None and kind not in ("not translated", "fails") else None
     if proved:   # newer data came in since, and the dashboard may be gone by now
         return f"The same rule as in {tool}, compared on {day(proved)}"
@@ -77,11 +81,15 @@ def says(board, number, place):
             return f"{tool} shows {number['seen'] if isinstance(number['seen'], str) else formatted(number['seen'], number.get('format'))}"
         if same is None and "total" in number.get("compared", {}) and number.get("too_rounded"):
             return f"Fits the {number['too_rounded']} in {tool}, but a rounded number doesn't prove it"
+        if same and place in number.get("other_day", []) and place not in number.get("unsure", []):
+            return apart
         return (equal if place in number.get("unsure", []) else f"The same as in {tool}") if same else f"Not compared with {tool} yet"
     if same is False:
         return number.get("apart", {}).get(place) or f"Not the same as in {tool}"
     if same and place in number.get("unsure", []):
         return equal
+    if same and place in number.get("other_day", []):
+        return apart
     if same:
         return f"The same as in {tool}" + ("" if place in number.get("every_part", []) else " in total, lowest and highest")
     return f"Not compared with {tool} yet"
@@ -122,9 +130,9 @@ def drawn_chart(board, tile, number, found):
     title = tile["title"] if len(tile["numbers"]) == 1 else f"{tile['title']}: {label(number)}"
     chart = {"id": f"{tile['id']}.{number['id']}", "counts": number.get("meaning") or "", "sql": sql or "", "title": title, "kind": kind_of(tile.get("visual"), tile["by"], axis_kind), "by": list(tile["by"]), "note": tile.get("subtitle") or "",
              "status": says(board, number, tile["id"]), "parts": []}
-    pie = next((name for word, name in PIES.items() if word in (tile.get("visual") or "").casefold()), None)
-    if pie:
-        chart["note"] = " ".join(filter(None, (chart["note"], f"The dashboard shows this as {pie}.")))
+    other = next((name for word, name in OTHERS.items() if word in (tile.get("visual") or "").casefold()), None)
+    if other:
+        chart["note"] = " ".join(filter(None, (chart["note"], f"The dashboard shows this as {other}.")))
     value_key = keys.get(number["id"])
     if not rows or value_key not in rows[0]:
         chart["status"] = "This chart has no rows on the data" if rows == [] else "This chart couldn't be worked out on the data"
@@ -145,8 +153,10 @@ def drawn_chart(board, tile, number, found):
     else:
         ordered.sort(key=lambda each: -each[1]["value"])
     chart["parts"] = [part for _, part in ordered]
-    if number.get("compared", {}).get(tile["id"]) is not None and changed_since(tile.get("checked", {}).get(number["id"], {}), chart["parts"]):
-        chart["status"] = "The data has changed since this was compared"
+    was, day_of = number.get("compared", {}).get(tile["id"]), number.get("proved", {}).get(tile["id"])
+    seen = number.get("compared_rows", {}).get(tile["id"])
+    if was is not None and (fingerprint(rows, value_key) != seen if seen else changed_since(tile.get("checked", {}).get(number["id"], {}), chart["parts"])):
+        chart["status"] = f"The same rule as in {tool_of(board)}, compared on {day(day_of)}" if was and day_of else "The data has changed since this was compared"
     if (shown.as_number(rows[0].get("part_count")) or 0) > len(rows):
         chart["note"] = " ".join(filter(None, (chart["note"], f"Only the first {len(rows):,} parts.")))
     return chart

@@ -144,7 +144,8 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
             (("describe",), {"n1": {"meaning": "Total sample revenue."}}, "described"),
             (("check", "--database", database), None, "ran"),
             (("check",), None, None),
-            (("compare",), {"n1": "4242"}, "compared"),
+            (("compare",), {"n1": "4242"}, None),   # nobody said yet whether a filter was on
+            (("compare", "--filters", "none"), {"n1": "4242"}, "compared"),
             (("keep",), None, "kept"),
             (("offered",), None, "sharing-came-up"),
             (("metrics", "workspace_id"), None, "metrics-made"),

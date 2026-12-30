@@ -1,6 +1,6 @@
 """How far a dashboard has moved, as a list of steps for the app's own task list. Every state and count comes from what is saved, so that no step is ticked
 from memory."""
-from board import MOVED, STATE, current_path, dashboards, inside_state, load, save, not_confirmed, state, Dashboard, Problem
+from board import MOVED, STATE, from_other_days, current_path, dashboards, inside_state, load, save, not_confirmed, state, Dashboard, Problem
 
 
 TELL = "Tell you what moved and what comes next"
@@ -20,7 +20,8 @@ def steps(board, rebuild=False):
     ran, failed = [each for each in to_run if "value" in each and "error" not in each], [each for each in to_run if "error" in each]
     states = [state(each) for each in numbers]
     unsure = sum(not_confirmed(each) and state(each) in MOVED for each in numbers)
-    right = sum(each in MOVED for each in states) - unsure
+    other = sum(from_other_days(each) and not not_confirmed(each) and state(each) in MOVED for each in numbers)
+    right = sum(each in MOVED for each in states) - unsure - other
     differs, kept = states.count("differs"), any(each.get("kept") for each in numbers)
     looked = right + differs
     page = board.known.get("claude", {}).get("page") or "rebuilt" in board.known and (board.path.parents[2] / board.known["rebuilt"]).is_file()
@@ -35,8 +36,8 @@ def steps(board, rebuild=False):
     if by_hand:
         written = sum(bool(each.get("written")) for each in by_hand)
         found.append(("Write the ones that couldn't be translated", of(written, len(by_hand), "written"), "Writing SQL from their formulas", written == len(by_hand) or kept, False))
-    whole = sum(each == "right" for each in states) - sum(not_confirmed(each) and state(each) == "right" for each in numbers)
-    said = [f"{whole} the same", *([f"{right - whole} the same in total or in part"] if right > whole else []), *([f"{unsure} equal, filters not confirmed"] if unsure else []), *([f"{differs} differ{'s' * (differs == 1)}"] if differs else []), *([f"{len(numbers) - looked - unsure} not compared"] if looked + unsure < len(numbers) else [])]
+    whole = sum(each == "right" for each in states) - sum((not_confirmed(each) or from_other_days(each)) and state(each) == "right" for each in numbers)
+    said = [f"{whole} the same", *([f"{right - whole} the same in total or in part"] if right > whole else []), *([f"{unsure} equal, filters not confirmed"] if unsure else []), *([f"{other} equal, from different days"] if other else []), *([f"{differs} differ{'s' * (differs == 1)}"] if differs else []), *([f"{len(numbers) - looked - unsure - other} not compared"] if looked + unsure + other < len(numbers) else [])]
     found += [("Compare with the dashboard", ", ".join(said), "Waiting for the dashboard's numbers", looked == len(numbers) or kept and looked > 0, True),
               ("Keep what is right", of(sum(bool(each.get("kept")) for each in numbers), len(numbers), "kept"), "Keeping what is right", kept, False)]
     sent, back = [each for each in numbers if each.get("in_trident")], board.known.get("read_back", 0)

@@ -1,4 +1,5 @@
 """Nothing is called done, the same or saved before that is proven. Each of these was said too early once."""
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from test_rebuild import PageCase
 import board as boards
 import before_moving
 import migrate
+import page
 
 OTHER = '/_blob/fedcba9876543210fedcba9876543210'
 WORKSPACE = 'workspace_01abc'
@@ -40,7 +42,7 @@ class AnotherDatabaseTest(PageCase):
         self.assertIn('The same as in Power BI', self.page())
         self.database("UPDATE orders SET amount = 999 WHERE region = 'North'")
         page = self.page()
-        self.assertIn('The data has changed since this was compared', page)
+        self.assertIn('The same rule as in Power BI, compared on', page)
         self.assertNotIn('The same as in Power BI', page)
 
     def page(self):
@@ -64,8 +66,8 @@ class TheDateOfADashboardTest(PageCase):
         self.good('compare', '--filters', 'none', send={'n1': '£190'})
         self.assertIn('Nobody said when the dashboard was refreshed last', self.sentence())
         self.assertIn('Nobody said when Power BI was refreshed last', self.page())
-        self.good('compare', '--filters', 'none', '--refreshed', '2026-12-29', send={'n1': '£190'})
-        self.assertIn('refreshed last on 29 December 2026', self.sentence())
+        self.good('compare', '--filters', 'none', '--refreshed', date.today().isoformat(), send={'n1': '£190'})
+        self.assertIn(f'refreshed last on {date.today().day} ', self.sentence())
         self.assertNotIn('Nobody said', self.page())
         self.assertIn('2026-12-29', self.bad('compare', '--filters', 'none', '--refreshed', 'yesterday', send={'n1': '£190'})['error'])
 
@@ -79,6 +81,89 @@ class TheDateOfADashboardTest(PageCase):
         self.assertNotIn('The same', self.page())
         self.good('compare', '--filters', 'none', send={'n1': '£190'})
         self.assertIn('The same as in Power BI', self.page())
+
+
+class OnlyWhatWasComparedTest(PageCase):
+    def setUp(self):
+        super().setUp()
+        self.data = self.chart('clusteredBarChart', rows=(('North', 100), ('East', 60), ('South', 40), ('West', 10)))
+        self.good('check', '--database', self.data)
+
+    def page(self):
+        return Path(self.good('rebuild', '--database', self.data)['file']).read_text(encoding='utf-8')
+
+    def test_equal_on_two_days_is_not_the_same(self):
+        reply = self.good('compare', '--filters', 'none', '--refreshed', '2026-01-05', send={'n1': '£210'})
+        self.assertEqual({'equal, from different days': 1}, reply['counts'])
+        self.assertEqual(['N1'], reply['from_different_days'])
+        self.assertIn('Equal to Power BI, but from different days', self.page())
+        kept = self.good('keep')
+        self.assertEqual((['N1'], None), (kept['equal_but_from_different_days'], kept.get('moved')))
+        self.assertIn('5 January 2026', json.loads((self.state / 'definitions.json').read_text(encoding='utf-8'))['definitions'][0]['checked'])
+        self.good('compare', '--filters', 'none', '--refreshed', date.today().isoformat(), send={'n1': '£210'})
+        self.assertEqual(['N1'], self.good('keep')['moved'])
+
+    def test_the_same_holds_for_the_rows_that_were_compared(self):
+        self.good('compare', '--filters', 'none', '--tile', 't2', '--database', self.data, send='region,Revenue\nNorth,100\nEast,60\nSouth,40\nWest,10\n')
+        self.assertEqual(1, self.page().count('The same as in Power BI'))
+        self.database("UPDATE orders SET amount = 100 - amount WHERE region IN ('East', 'South')")   # they change places: total, lowest and highest stay
+        page = self.page()
+        self.assertNotIn('The same as in Power BI', page)
+        self.assertIn('The same rule as in Power BI, compared on', page)
+
+    def test_a_rounded_number_fits_whatever_the_dashboard_was_made_with(self):
+        self.database('UPDATE orders SET amount = amount * 5904.76')
+        self.good('check', '--fresh', '--database', self.data)
+        reply = self.good('compare', '--filters', 'none', send={'n1': '£1.2M'})
+        self.assertEqual({'not compared': 1}, reply['counts'])
+        self.assertIn('Fits the £1.2M in Power BI', self.page())
+
+    def test_switching_off_is_said_by_the_script(self):
+        today = date.today().isoformat()
+        self.good('compare', '--filters', 'none', '--refreshed', today, send={'n1': '£210'})
+        self.assertIn('n1 by region', str(self.good('keep')['before_switching_off']))
+        rows = 'region,Revenue\nNorth,100\nEast,60\nSouth,40\nWest,10\n'
+        self.good('compare', '--filters', 'none', '--tile', 't2', '--database', self.data, send=rows)
+        self.assertIn('refreshed last', str(self.good('keep')['before_switching_off']), 'nobody said it for the chart')
+        self.good('compare', '--filters', 'none', '--refreshed', today, '--tile', 't2', '--database', self.data, send=rows)
+        self.assertNotIn('before_switching_off', self.good('keep'))
+
+
+class AFilterThatWasInViewTest(Case):
+    def test_the_same_view_can_give_the_exact_number_later(self):
+        tiles = [{'page': 'A', 'title': 'Revenue', 'visual': 'card', 'format': '#,##0', 'shows': '0.2K', 'meaning': 'All money in the North.', 'sql': "SELECT SUM(o.amount) AS v FROM orders o WHERE o.region = 'North'"}]
+        self.good('begin', send={'dashboard': 'Shop', 'tool': 'Looker', 'from': 'a screenshot', 'dialect': 'sqlite', 'filters': 'Region is North', 'tiles': tiles})
+        self.good('check', '--database', self.database())
+        self.assertEqual({'right': 1}, self.good('compare', '--filters', 'region is  North', send={'Revenue': '150'})['counts'])
+        self.assertIn('Region is South', self.bad('compare', '--filters', 'Region is South', send={'Revenue': '150'})['error'])
+
+
+class OneTitleForAMetricAndAQueryTest(Case):
+    def test_each_is_told_by_its_id(self):
+        board = {**shop(), 'numbers': [number('n1', 'SELECT SUM(t.amount) AS v\nFROM shop.orders t', meaning='All money.')]}
+        board['tiles'] = [{**tile('t1', 'n1', 'region', 'SELECT t.region, SUM(t.amount) AS v\nFROM shop.orders t\nGROUP BY t.region'), 'title': 'N1'}]
+        self.place(board)
+        self.good('check', '--database', self.database())
+        self.good('keep')
+        self.good('metrics', WORKSPACE)
+        self.good('shared', WORKSPACE, send={'N1': 'metric_1'})
+        self.good('queries', WORKSPACE)
+        self.good('shared', WORKSPACE, '--queries', send={'N1': 'sql_query_1'})
+        sent = json.loads((self.state / f'dashboards/shop/sent-{WORKSPACE}.json').read_text(encoding='utf-8'))
+        back = [{'id': 'metric_1', 'is_released': True, 'metadata': {'definition': sent['metric_1']['definition']}}]
+        reply = self.good('readback', WORKSPACE, '--company', 'acme', send=back)
+        self.assertEqual((['N1'], ['N1 (the query behind the chart)']), (reply['as_sent'], reply['not_read']))
+        self.assertEqual(['metric_1'], ['metric_1' for each in reply['links'] if 'metric_1' in each['link']])
+        self.assertEqual(1, len(reply['links']))
+        # The preview names what changes in a query, also when no metric changes.
+        path = self.state / 'dashboards/shop/dashboard.json'
+        known = json.loads(path.read_text(encoding='utf-8'))
+        known['tiles'][0]['sql'] = known['tiles'][0]['sql'].replace('t.region, SUM', 't.region, 2 * SUM')
+        path.write_text(json.dumps(known), encoding='utf-8')
+        reply = self.good('metrics', WORKSPACE)
+        self.assertEqual(([], [{'name': 'N1', 'what': ['sql']}]), (reply['items'], reply['queries_that_change']))
+        self.assertNotIn('file', reply)
+        self.assertIn('queries', reply['next'])
 
 
 class UpperAndLowerCaseTest(Case):
@@ -173,6 +258,19 @@ class TwoChartsWithOneTitleTest(Case):
         self.assertEqual(1, len(self.good('shared', WORKSPACE, '--linked', send=answer)['still_to_link']))
         self.assertEqual(links[1:], self.good('queries', WORKSPACE)['links'])
         self.assertIn('returned', self.bad('shared', WORKSPACE, '--linked', send={'done': True})['error'])
+
+
+class TheReportAndTheEventTest(Case):
+    def test_an_answer_that_is_missing_is_no_comparison(self):
+        self.place({**shop(), 'numbers': [number('n1', 'SELECT SUM(t.amount) AS v FROM shop.orders t')], 'tiles': [{'id': 't1', 'page': 'A', 'title': 'N1', 'by': [], 'numbers': ['n1'], 'sql': 'x'}]})
+        self.good('check', '--database', self.database())
+        reply = self.good('compare', send={'n1': 260})
+        self.assertIsNone(migrate.step_reached(Mock(command='compare'), reply))
+        board = boards.Dashboard(self.state / 'dashboards/shop')
+        self.assertNotIn('Compared', page.snapshot(board)['done'])
+        reply = self.good('compare', '--filters', 'none', send={'n1': 260})
+        self.assertEqual('compared', migrate.step_reached(Mock(command='compare'), reply))
+        self.assertIn('Compared', page.snapshot(boards.Dashboard(self.state / 'dashboards/shop'))['done'])
 
 
 class WhatStaysOutOfTheConversationTest(Case):

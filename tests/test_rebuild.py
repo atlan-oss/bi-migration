@@ -37,6 +37,12 @@ class RebuildTest(PageCase):
         self.assertEqual(('n1 by region', 'bar'), (chart['title'], chart['kind']))
         self.assertEqual([('North', 7646.5, '£7,647'), ('East', 60.0, '£60'), ('South', -20.0, '-£20')], [(p['name'], p['value'], p['text']) for p in chart['parts']])
 
+    def test_what_is_drawn_in_another_way_says_so(self):
+        for visual, said in (('pieChart', 'a pie'), ('map', 'a map'), ('scatterChart', 'a scatter chart'), ('waterfallChart', 'a waterfall chart'), ('clusteredBarChart', '')):
+            with self.subTest(visual):
+                note = self.spec(self.chart(visual))['charts'][0]['note']
+                self.assertEqual(f'The dashboard shows this as {said}.' if said else '', note)
+
     def test_the_kind_of_chart_is_the_dashboards_own(self):
         for visual, by, kind, expected in (('clusteredColumnChart', 'region', 'string', 'column'), ('barChart', 'region', 'string', 'bar'), ('lineChart', 'month', 'date', 'line'),
                                            ('areaChart', 'month', 'date', 'line'), ('Line', 'month', 'date', 'line'), ('Bar', 'month', 'date', 'column'), ('Bar', 'region', 'string', 'bar'),

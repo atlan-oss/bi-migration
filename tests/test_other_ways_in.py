@@ -4,7 +4,9 @@ import csv
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 import unittest
 import unittest.mock
 import zipfile
@@ -92,6 +94,16 @@ class DataAsCsvFiles(Case):
         self.good('check', '--database', reply['file'])
         self.assertEqual({'right in total': 1}, self.good('compare', '--filters', 'none', send={'n1': '260.5'})['counts'])
         self.assertIn('is there already', self.bad('data', self.folder / 'extracts')['error'], 'it replaces nothing')
+
+    @unittest.skipUnless(shutil.which('git'), 'needs git')
+    def test_git_leaves_the_rows_out_whatever_the_project_ignores(self):
+        self.ready()
+        self.state.mkdir(exist_ok=True)
+        (self.state / '.gitignore').write_text('*.log\n', encoding='utf-8')
+        file = self.good('data', self.files(orders='region,amount\nNorth,1\n'))['file']
+        subprocess.run(['git', 'init', '-q', str(self.project)], check=True)
+        self.assertEqual(0, subprocess.run(['git', '-C', str(self.project), 'check-ignore', '-q', file]).returncode)
+        self.assertEqual('*.log\n', (self.state / '.gitignore').read_text(encoding='utf-8'), 'theirs stays as it is')
 
     def test_a_table_without_a_file_is_named_and_can_be_given(self):
         self.ready()

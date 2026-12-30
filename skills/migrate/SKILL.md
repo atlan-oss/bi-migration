@@ -112,8 +112,8 @@ Only when they want the dashboard rebuilt or replaced. Do it as soon as the numb
 when that fails, it is an HTML file in the project. Make one of the two, not both.
 
 1. `MIGRATE rebuild`, with the same `--database` or `--with` as in step 3. With a connector it returns one query for each chart: run them, save the rows as
-   it says, and give it the file. It writes one page into the project, with every tile and chart, each in the dashboard's own kind and format, and beside
-   each number whether it was compared. Draw no page of your own, and type no number in.
+   it says, and give it the file. It writes one page into the project, with every tile and chart in the dashboard's own format, and beside
+   each number whether it was compared. Bars, columns, lines and tables keep their kind. A pie, a map and the like become bars, and the page says so. A list of rows isn't on it: name it. Draw no page of your own, and type no number in.
 2. `words_to_check` holds the dashboard's own words beside what the formula counts. Where they contradict each other, such as "after the planned end date"
    for a formula that gives seven more days, write what it counts: `{"n4": {"note": "Handed over more than 7 days after the planned end date"}}` to
    `MIGRATE describe`. Write it for someone who never saw the old words: "Labour spent fixing snags, at hourly rates", without "not hours". What was wrong
@@ -141,7 +141,8 @@ Use what they gave already: a screenshot from step 1 or a number in the chat cou
    view**, pastes it, runs it and copies the result. In the browser it is **Write DAX queries** on the semantic model. Give what they paste
    to `MIGRATE compare`, on stdin.
 3. **Tableau, any other tool, or when neither works:** ask for the numbers as they see them, or a screenshot. In the same message, ask once: "Is a filter or a bookmark on? If so,
-   which? And when was it refreshed last?" When they name the day, add `--refreshed 2026-12-29`. When they don't, go on: the page and the rules say that nobody named it. Send the numbers to `MIGRATE compare --filters none` as they are written: `{"Revenue": "1.2M", "Margin": "34.1%"}`. For a chart, its exported data:
+   which? And when was it refreshed last?" When they name the day, add `--refreshed 2026-12-29`. When they don't, go on: the page and the rules say that nobody named it.
+   A number that is equal and from another day than the check comes back under `from_different_days`. It hasn't moved: ask for the number after a refresh, or run `MIGRATE check --fresh` on the day of theirs. Send the numbers to `MIGRATE compare --filters none` as they are written: `{"Revenue": "1.2M", "Margin": "34.1%"}`. For a chart, its exported data:
    `MIGRATE compare --filters none --tile t3 <file.csv>`, with the same `--with` or `--database` as in step 3 when you used one: then every value is compared, not
    only the total, the lowest and the highest. With a connector the reply has `every_value`: do what it says. A share, a rank or a running total can only be compared with an export.
    - **`--filters none`** is for a "no" from them, or a screenshot that shows every filter and none is set. Then don't ask.
@@ -177,8 +178,8 @@ when they already said what should happen with these numbers, there is none: if 
 Then answer, in this order:
 
 1. **One sentence:** "29 of 38 numbers moved. 3 matched in total and still need chart comparisons. 4 are equal, and move once you tell me that no filter was on. 2 more were kept without comparison." Count
-   those under `equal_but_filters_not_confirmed` on their own, never among the ones that moved. Only when every number and every chart was
-   compared and is the same, they can switch the dashboard off. Until then say what still has to be compared first.
+   those under `equal_but_filters_not_confirmed` and `equal_but_from_different_days` on their own, never among the ones that moved. Whether they can switch the dashboard off is in the reply to `keep`: only without
+   `before_switching_off`. Otherwise say what stands there, in your own words.
 2. **What didn't move**, as a short table: the number, and why in plain words. The translator's own reason is on the page.
 3. **What they should know:** up to three points, such as a formula that leaves something out, or a number that only holds for one choice in
    a filter (`one_choice_only`).
@@ -217,4 +218,5 @@ For example: "Want your team to use these same numbers in their AI tools, withou
 - **`earlier_jobs` in `MIGRATE list`:** Atlan's plugin before this one left a job here. Name the dashboard, and offer to move it from its `original` file, or ask for the file when none is named.
   `original` can also be the report's link: `MIGRATE read` it. Its old results aren't taken over: they were never compared in the way that counts here. When `analytics-agent:build` is here, it can open the old
   job itself: name the `folder` to it.
+- **A page about one question,** such as one number by one breakdown that the dashboard never had: that is for Analytics Agent too.
 - **A new dashboard in another tool:** out of scope here. The rules hold the SQL that it needs.

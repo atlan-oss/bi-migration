@@ -20,7 +20,7 @@ else:
 STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "settled", "refreshed")
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "settled", "refreshed", "other_day", "compared_rows")
 DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
@@ -198,13 +198,19 @@ def not_confirmed(number):
     return bool(number.get("agrees")) and any(number.get("compared", {}).get(place) for place in number.get("unsure", []))
 
 
+def from_other_days(number):
+    """It is equal to what the dashboard showed for another day than the data that it was compared with."""
+    return bool(number.get("agrees")) and any(number.get("compared", {}).get(place) for place in number.get("other_day", []))
+
+
 MOVED = ("right", "right in total", "right where compared")
-NOT_CONFIRMED = "equal, filters not confirmed"
+NOT_CONFIRMED, OTHER_DAYS = "equal, filters not confirmed", "equal, from different days"
 
 
 def moved(number):
-    """It gives what the dashboard shows. One that is only equal, while nobody said whether a filter was on there, waits for that answer."""
-    return state(number) in MOVED and not not_confirmed(number)
+    """It gives what the dashboard shows. One that is only equal, while nobody said whether a filter was on there, or that
+    comes from another day, waits."""
+    return state(number) in MOVED and not not_confirmed(number) and not from_other_days(number)
 
 
 class Dashboard:
@@ -256,7 +262,7 @@ class Dashboard:
 
     def update_verdict(self, number):
         compared = number.get("compared", {})
-        for field in ("agrees", "open_charts", "open_total", "in_part"):
+        for field in ("agrees", "open_charts", "open_total", "in_part", "in_part_at"):
             number.pop(field, None)
         found = [same for place, same in compared.items() if same is not None and not (number.get("by") and place == "total")]
         if found:
@@ -265,12 +271,13 @@ class Dashboard:
             number["open_charts"] = [place for place in still_open if place != "total"]
             if "total" in still_open:
                 number["open_total"] = True
-            if any(same and place in self.tiles and place not in (*number.get("every_part", []), *number.get("settled", [])) for place, same in compared.items()):
-                number["in_part"] = True   # only the total, the lowest and the highest of a chart: two others can have changed places
+            part = [place for place, same in compared.items() if same and place in self.tiles and place not in (*number.get("every_part", []), *number.get("settled", []))]
+            if part:
+                number.update(in_part=True, in_part_at=part)   # only the total, the lowest and the highest of a chart: two others can have changed places
         if number.get("agrees") is not False:
             number.pop("accepted_difference", None)
         for place, same in compared.items():   # the day on which the rule gave the dashboard's number, which newer data doesn't undo
-            if same and place not in number.get("unsure", []):
+            if same and place not in (*number.get("unsure", []), *number.get("other_day", [])):
                 number.setdefault("proved", {}).setdefault(place, date.today().isoformat())
             elif same is False:
                 number.get("proved", {}).pop(place, None)
@@ -286,7 +293,9 @@ class Dashboard:
     def counts(self):
         found = {}
         for number in self.numbers.values():
-            kind = NOT_CONFIRMED if not_confirmed(number) and state(number) in MOVED else state(number)
+            kind = state(number)
+            if kind in MOVED and not moved(number):
+                kind = NOT_CONFIRMED if not_confirmed(number) else OTHER_DAYS
             found[kind] = found.get(kind, 0) + 1
         return found
 
@@ -441,7 +450,7 @@ def carry_over(known, before):
         number.update({field: was[field] for field in ("sql", "by", "written", "instead_of", *RESULTS) if field in was and (was.get("written") or field in RESULTS)})
         if was.get("written") and was.get("tile"):
             number["tile"] = still[was["tile"]]
-        for field in ("compared", "apart", "seen_in_charts", "proved", "refreshed"):
+        for field in ("compared", "apart", "seen_in_charts", "proved", "refreshed", "compared_rows"):
             if field in was:
                 number[field] = {still.get(place, place): found for place, found in was[field].items() if place == "total" or place in still}
         for field in ("every_part", "settled"):
@@ -449,10 +458,11 @@ def carry_over(known, before):
             number.pop(field, None)
             if places:
                 number[field] = places
-        unsure = [still.get(place, place) for place in was.get("unsure", []) if place == "total" or place in still]
-        number.pop("unsure", None)
-        if unsure:
-            number["unsure"] = unsure
+        for field in ("unsure", "other_day"):
+            places = [still.get(place, place) for place in was.get(field, []) if place == "total" or place in still]
+            number.pop(field, None)
+            if places:
+                number[field] = places
         if any(place != "total" and place not in still and verdict is False for place, verdict in was.get("compared", {}).items()):
             number.pop("accepted_difference", None)
     ran = {(each["title"], each.get("sql")): each for each in before.get("lists", [])}

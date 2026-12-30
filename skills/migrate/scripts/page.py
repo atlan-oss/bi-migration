@@ -21,7 +21,8 @@ STATES = {**dict.fromkeys(boards.MOVED, "Matches"), "differs": "Differs", "not t
           "fails": "Didn't move", "not compared": "Not compared", "not run": "Not compared"}
 UNSURE = {"Matches in total only": "Equal in total only, filters not confirmed", "Matches the parts compared": "Equal where compared, filters not confirmed",
           "Matches": "Equal, filters not confirmed"}
-ORDER = {name: index for index, name in enumerate(("Differs", "Didn't move", "Not compared", *UNSURE.values(), "Matches in total only", "Matches the parts compared", "Matches"))}
+OTHER_DAY = "Equal, from different days"
+ORDER = {name: index for index, name in enumerate(("Differs", "Didn't move", "Not compared", *UNSURE.values(), OTHER_DAY, "Matches in total only", "Matches the parts compared", "Matches"))}
 
 
 REFUSALS = (
@@ -123,8 +124,8 @@ def number_row(board, n, rule, parsed):
     verdict = {"right in total": "Matches in total only", "right where compared": "Matches the parts compared"}.get(kind, STATES[kind])
     if kind == "right in total" and any(same for place, same in compared.items() if place != "total"):
         verdict = "Matches the parts compared"
-    if kind in boards.MOVED and boards.not_confirmed(n):
-        verdict = UNSURE[verdict]
+    if kind in boards.MOVED and not boards.moved(n):
+        verdict = UNSURE[verdict] if boards.not_confirmed(n) else OTHER_DAY
     charts = []
     for tile in tiles:
         if not tile["by"]:
@@ -162,7 +163,7 @@ def number_row(board, n, rule, parsed):
     refusal = refusal_sentence(why) if kind == "not translated" else None
     return {"id": n["id"], "key": [n["name"], n["filters"], n.get("nth")], "name": boards.label(n),
             "meaning": n.get("meaning") or rule.get("meaning") or n.get("description") or "",
-            "state": "Not compared" if verdict in UNSURE.values() else STATES[kind], "verdict": verdict, "formula": n.get("formula") or "", "sql": n.get("sql", ""),
+            "state": "Not compared" if verdict in (*UNSURE.values(), OTHER_DAY) else STATES[kind], "verdict": verdict, "formula": n.get("formula") or "", "sql": n.get("sql", ""),
             "sql_display": sql_display(n.get("sql", "")),
             "remaining": ", ".join(c["place"] + " by " + c["by"] for c in charts if c["state"] == "Not compared"),
             "ours": formatted(n["value"], pattern) if has_total else "By " + ", ".join(by) if by else "",
@@ -189,7 +190,7 @@ def finished_steps(board, numbers, rules, counts):
             and all("sql" not in each or "rows" in each or "error" in each for each in board.lists.values())):
         done.append("Run")
     comparable = [n for n in numbers if "value" in n and boards.state(n) != "fails"]
-    if (not counts.get("not run")
+    if (not counts.get("not run") and not any(boards.not_confirmed(n) or boards.from_other_days(n) for n in comparable)
             and all(n.get("compared", {}).get(place) is not None for n in comparable for place in board.shown_at(n))):
         done.append("Compared")
     keepable = [n for n in numbers if boards.state(n) in boards.MOVED
