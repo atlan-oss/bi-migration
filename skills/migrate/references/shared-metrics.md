@@ -1,12 +1,13 @@
 # Saving the numbers to Atlan Trident
 
-Each kept number becomes a metric that the team, and their AI tools, can look up. Do this only after a yes.
+Each kept number becomes a metric that the team, and their AI tools, can look up. The query behind each of its charts becomes a saved query, linked to the
+metric. Do this only after a yes.
 
 Read [the workspace page](workspace.md) first, or [Connect to Atlan Trident](connect.md) when they aren't signed in. `TRIDENT` below is
 `python3 "<this skill's folder>/scripts/trident.py"`. For `objective` and `rationale`, write only "Save a dashboard's metrics".
 
-1. **Ask once, for all of it,** as [the workspace page](workspace.md) says: which workspace, who can open it there, and which numbers, by name. In the same
-   question, name the numbers that aren't compared with the dashboard yet, and propose to leave out those that already hold a period or a place
+1. **Ask once, for all of it,** as [the workspace page](workspace.md) says: which workspace, who can open it there, and which numbers, by name, with
+   the queries behind their charts. In the same question, name the numbers that aren't compared with the dashboard yet, and propose to leave out those that already hold a period or a place
    in a list, such as "previous month" or a rank: they match the dashboard, and mislead a team that asks for them without a month. The number
    underneath, such as revenue, answers those questions better. Their pick is the yes.
 2. **What is there already?** `registry__list_artifacts` with `kind` `metric`, the `workspace_id`, `limit` 500 and `select` `["items[].name", "items[].id"]`.
@@ -27,12 +28,19 @@ Read [the workspace page](workspace.md) first, or [Connect to Atlan Trident](con
    then updates the same metrics. It also deletes the file.
    **No reply?** It may have been saved all the same: list the metrics as in step 2. Take the ids of ours from there. Only when some are missing, do
    steps 4 to 6 again with the same file. It never makes a second metric.
-8. **Can people use them yet?** List the metrics as in step 2, with `items[].is_released` in `select`. Where ours say `false`, that workspace
-   releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
+8. **The queries behind the charts:** `MIGRATE queries <workspace id>` makes their file, with `--without <tile id> ...` for the ones they leave out. Save it with steps 4 to 6,
+   with `kind` `sql_query`. Then `MIGRATE shared <workspace id> --queries`, with the name and id of each: `{"Revenue by month": "sql_query_..."}`. It returns `links`: give them, as
+   they are, to `registry__relate_artifacts` in one call. When it says that there is no chart, go on. When this step fails, the metrics are saved all the same: say which
+   queries aren't.
+9. **Read back what stands there:** `registry__get_artifact` for each id from steps 6 and 8, ten at a time through `mcp__call_read_tools`, each with `select` `["id", "name", "is_released",
+   "metadata.definition"]`. Give the replies as one JSON list to `MIGRATE readback <workspace id>` on stdin. Only what comes back under `as_sent` is saved for sure. Name what is under
+   `differs` or `not_read`, and don't send it again before you have looked at it.
+10. **Can people use them yet?** What `readback` names under `not_released` waits for someone: that workspace releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
    them in Atlan." When only some do, name those.
-9. **Say so,** as [after a save](saved.md) says, with step 8 for whether people can use them yet. In two lines: how many, where, and one sentence to
+11. **Say so,** as [after a save](saved.md) says, with step 10 for whether people can use them yet. In two lines: how many, where, and one sentence to
    pass on. For a metric it asks for the number, in place of the one on that page: "What is our <one of the numbers>? Use the metric my team has in
-   Atlan Trident." Without it, an AI tool may work the number out in its own way. Name each one that wasn't saved, with its reason. The ids are there
+   Atlan Trident." Without it, an AI tool may work the number out in its own way. Each metric carries whether it was compared with the
+   dashboard. So when some weren't, say that an answer with them can say so. Name each one that wasn't saved, with its reason. The ids are there
    when they ask.
 
 Without a shell or `curl`, call `registry__create_artifacts` with `items` instead, ten at a time.

@@ -43,7 +43,7 @@ Say "refresh the dashboard" when you want newer numbers.
    never kept: it is on the list of what didn't move, with the reason. A running total, a rank or a share is kept the way its chart
    shows it, because on its own it means nothing.
 6. **Saves them for your team,** if you want: each number becomes a metric in Atlan Trident, with the breakdowns that the
-   dashboard shows, such as by region or by product.
+   dashboard shows, such as by region or by product. The query behind each chart is saved with it, and the metric says whether it was compared.
 
 A live page opens beside your chat or in your browser. Filter by dashboard page or comparison result. Open a number
 to see its meaning, formula, SQL and what was compared. `migrate.py page` reopens it. With several dashboards, add

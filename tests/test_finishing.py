@@ -1,0 +1,162 @@
+"""The end of a move: a draft that never ran, metrics that say whether they were compared, saved queries with their links, a full reading back,
+and jobs of the plugin that came before."""
+import json
+from pathlib import Path
+import unittest
+
+from test_migrate import Case, number, shop, tile
+
+WORKSPACE = 'workspace_01abc'
+SCHEMAS = Path(__file__).parent / 'fixtures/trident'
+
+
+def wrong_in(value, rule, at='definition'):
+    """What Trident's own schema refuses, as far as these definitions use it."""
+    kinds = rule.get('type', [])
+    kinds = [kinds] if isinstance(kinds, str) else kinds
+    real = {'object': dict, 'array': list, 'string': str, 'boolean': bool, 'null': type(None), 'integer': int, 'number': (int, float)}
+    if kinds and not any(isinstance(value, real[kind]) for kind in kinds):
+        return [f'{at} is no {kinds}']
+    found = [f'{at} is not allowed: {value}'] if 'enum' in rule and value not in rule['enum'] or 'const' in rule and value != rule['const'] else []
+    if isinstance(value, dict):
+        known = rule.get('properties', {})
+        found += [f'{at}.{key} is missing' for key in rule.get('required', []) if key not in value]
+        found += [f'{at}.{key} is unknown' for key in value if key not in known and rule.get('additionalProperties') is False]
+        for key in value.keys() & known.keys():
+            found += wrong_in(value[key], known[key], f'{at}.{key}')
+    if isinstance(value, list) and 'items' in rule:
+        for each in value:
+            found += wrong_in(each, rule['items'], f'{at}[]')
+    return found
+
+
+class FinishingTest(Case):
+    def setUp(self):
+        super().setUp()
+        numbers = [number('n1', 'SELECT SUM(t.amount) AS v\nFROM shop.orders t', meaning='All money.'), number('n2', 'SELECT COUNT(*) AS v\nFROM shop.orders t', meaning='All orders.'), number('n5', meaning='x')]
+        for each, called in zip(numbers, ('Revenue', 'Orders', 'Rank')):
+            each['name'] = called
+        board = {**shop(), 'numbers': numbers}
+        board['tiles'] = [{'id': 't1', 'page': 'Overview', 'title': 'Revenue', 'by': [], 'numbers': ['n1'], 'sql': 'x'},
+                          {**tile('t2', 'n1', 'region', 'SELECT t.region, SUM(t.amount) AS v\nFROM shop.orders t\nGROUP BY t.region'), 'title': 'Revenue by region'}]
+        self.place(board)
+
+    def ready(self, *compared):
+        self.good('check', '--database', self.database())
+        if compared:
+            self.good('compare', *compared, send={'n1': 260})
+        self.good('keep')
+
+    def items(self, *more):
+        return {each['display_name']: each for each in json.loads(Path(self.good('metrics', WORKSPACE, *more)['file']).read_text(encoding='utf-8'))['items']}
+
+    def parity(self, item):
+        return item['definition']['extensions']['atlan_analytics']['dashboard_validation']
+
+    def fits(self, kind, definition):
+        self.assertEqual([], wrong_in(definition, json.loads((SCHEMAS / f'{kind}-definition.schema.json').read_text(encoding='utf-8'))))
+
+    # a draft
+
+    def test_a_draft_names_everything_and_says_that_nothing_ran(self):
+        self.assertIn('draft', self.bad('keep')['error'])
+        reply = self.good('draft')
+        text = Path(reply['file']).read_text(encoding='utf-8')
+        self.assertEqual((2, 1), (reply['translated'], reply['not_translated']))
+        for words in ('never ran', 'Revenue', 'All money.', 'SUM(t.amount)', 'Rank'):
+            self.assertIn(words, text)
+        self.assertFalse((self.state / 'definitions.json').exists(), 'a draft is no rule')
+
+    def test_no_draft_once_something_ran(self):
+        self.good('check', '--database', self.database())
+        self.assertIn('keep', self.bad('draft')['error'])
+
+    # the metrics
+
+    def test_a_metric_says_that_it_was_never_compared(self):
+        self.ready()
+        item = self.items()['Revenue']
+        self.assertEqual(('unmeasured', ['independent_reference_not_compared']), (self.parity(item)['parity'], self.parity(item)['reasons']))
+        self.fits('metric', item['definition'])
+
+    def test_a_metric_that_was_compared_says_where_and_when(self):
+        self.ready('--filters', 'none')
+        made = self.items()
+        self.assertEqual(('matched', 'Power BI'), (self.parity(made['Revenue'])['parity'], self.parity(made['Revenue'])['compared_with']))
+        self.assertEqual('unmeasured', self.parity(made['Orders'])['parity'])
+
+    def test_equal_without_a_word_about_filters_is_not_matched(self):
+        self.ready('--filters', 'none')
+        self.good('compare', send={'n1': 260})
+        self.assertEqual(('unmeasured', ['filters_not_confirmed']), (self.parity(self.items()['Revenue'])['parity'], self.parity(self.items()['Revenue'])['reasons']))
+
+    # the saved queries
+
+    def share(self):
+        self.ready('--filters', 'none')
+        self.items()
+        self.good('shared', WORKSPACE, send={'Revenue': 'metric_1', 'Orders': 'metric_2'})
+
+    def test_each_chart_of_a_saved_metric_becomes_a_saved_query(self):
+        self.assertIn('metrics first', self.bad('queries', WORKSPACE)['error'])
+        self.share()
+        reply = self.good('queries', WORKSPACE)
+        item, = json.loads(Path(reply['file']).read_text(encoding='utf-8'))['items']
+        self.assertEqual(('Revenue by region', WORKSPACE, 'bi-migration/shop/query/revenue-by-region'), (item['display_name'], item['workspace_id'], item['source_id']))
+        self.assertEqual('What is our Revenue by region?', item['definition']['question'])
+        self.assertIn('GROUP BY t.region', item['definition']['sql'])
+        self.assertEqual(('sqlite', 'unreviewed'), (item['definition']['dialect'], item['definition']['review_status']))
+        self.fits('sql-query', item['definition'])
+
+    def test_the_links_use_the_ids_that_trident_gave(self):
+        self.share()
+        self.good('queries', WORKSPACE)
+        self.assertIn('id', self.bad('shared', WORKSPACE, '--queries', send={'Revenue by region': 'metric_9'})['error'])
+        reply = self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_7'})
+        self.assertEqual([('sql_query_7', 'metric_1', 'uses_metric')], [(each['artifact_id'], each['subject_id'], each['rel_type']) for each in reply['links']])
+        self.assertIn('already', self.bad('queries', WORKSPACE)['error'])
+
+    def test_a_query_with_an_email_address_stays_here(self):
+        board = json.loads((self.state / 'dashboards/shop/dashboard.json').read_text(encoding='utf-8'))
+        board['tiles'][1]['sql'] = board['tiles'][1]['sql'].replace('GROUP BY', "WHERE t.region <> 'rob@example.com'\nGROUP BY")
+        self.place(board)
+        self.share()
+        self.assertIn('email', json.dumps(self.bad('queries', WORKSPACE)))
+
+    # reading back
+
+    def replies(self, **change):
+        sent = json.loads((self.state / 'dashboards/shop' / f'sent-{WORKSPACE}.json').read_text(encoding='utf-8'))
+        return [{'artifact': {'id': there, 'name': item['name'], 'is_released': True, 'metadata': {'definition': {**item['definition'], 'depends_on': [], 'grain': None, **change}}}} for there, item in sent.items()]
+
+    def test_what_trident_holds_is_compared_field_by_field(self):
+        self.share()
+        reply = self.good('readback', WORKSPACE, send=self.replies())
+        self.assertEqual((['Orders', 'Revenue'], [], [], []), (sorted(reply['as_sent']), reply['differs'], reply['not_read'], reply['not_released']))
+
+    def test_a_changed_formula_is_named(self):
+        self.share()
+        reply = self.good('readback', WORKSPACE, send=self.replies(formula='SUM(t.amount) * 2')[:1])
+        self.assertEqual([['formula']], [each['fields'] for each in reply['differs']])
+        self.assertEqual(1, len(reply['not_read']))
+
+    def test_one_that_is_not_released_is_named(self):
+        self.share()
+        there = self.replies()
+        there[0]['artifact']['is_released'] = False
+        self.assertEqual(1, len(self.good('readback', WORKSPACE, send=there)['not_released']))
+
+    # jobs of the plugin that came before
+
+    def test_an_earlier_job_is_found_with_its_original_file(self):
+        original = self.folder / 'Sales.pbit'
+        original.write_text('x', encoding='utf-8')
+        for name, source in (('sales', original), ('gone', self.folder / 'no.pbix')):
+            engine = self.state / name / 'engine'
+            engine.mkdir(parents=True)
+            (engine / 'bi_facts.json').write_text(json.dumps({'source_file': str(source), 'model_name': name.title()}), encoding='utf-8')
+        self.assertEqual([{'folder': 'gone', 'dashboard': 'Gone'}, {'folder': 'sales', 'dashboard': 'Sales', 'original': str(original)}], self.good('list')['earlier_jobs'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -23,10 +23,13 @@
                                                         nobody had a filter on there, or what the filter was
                                                         With --tile and --with COMMAND or --database FILE: compare each part
     migrate.py keep [--also ID ...] [--drop NAME ...]    keep what is right as rules, or drop rules gone from the dashboard
+    migrate.py draft                                    everything that was translated, in a file that says that nothing ran
     migrate.py offered                                  remember that sharing was offered in this project
     migrate.py mention-trident                          remember that the link to request access was shown in this project
     migrate.py metrics WORKSPACE_ID [--without ID ...]  the kept rules as metrics for Atlan Trident, in a file
-    migrate.py shared WORKSPACE_ID                      which metric each one became there: {"Revenue": "metric_..."}
+    migrate.py shared WORKSPACE_ID [--queries]          which metric each one became there: {"Revenue": "metric_..."}. With --queries: which saved query
+    migrate.py queries WORKSPACE_ID [--without ID ...]  the charts of the saved metrics as saved queries, in a file
+    migrate.py readback WORKSPACE_ID [FILE]             whether Trident holds what was sent, field by field
     migrate.py steps [--rebuild]                        how far this move is, for the app's own task list. With --rebuild: they want a new page too
     migrate.py list                                     every dashboard in this project, and how far it is
 
@@ -53,6 +56,7 @@ import breakdowns  # noqa: E402
 import by_hand  # noqa: E402
 import checks  # noqa: E402
 import comparisons  # noqa: E402
+import finishing  # noqa: E402
 import metric  # noqa: E402
 import migration_report  # noqa: E402
 import power_bi_queries  # noqa: E402
@@ -532,7 +536,7 @@ def command_keep(project, options):
     active = {str(each.get("kept")).casefold() for each in [*board.numbers.values(), *board.known.get("set_aside", {}).get("numbers", [])]}
     gone = {key: rule["name"] for key, rule in by_name.items() if rule.get("dashboard") == board.path.name and key not in active}
     if not ran and not gone:
-        raise Problem("Nothing has run on the data yet. Run check first, so that only numbers that work are kept.")
+        raise Problem("Nothing has run on the data yet. Run check first, so that only numbers that work are kept. When they don't want to run anything now: draft")
     reply = {"moved": [], "moved_but_filters_not_confirmed": [], "moved_in_total_only": [], "moved_where_compared": [], "kept_but_not_compared": [], "kept_although_it_differs": [],
              "not_kept": [], "has_another_rule": [], "no_longer_kept": []}
     for name in options.drop:
@@ -588,6 +592,16 @@ def command_keep(project, options):
         reply["offer_to_share"] = True
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed),
             "next": "Step 8 of the migrate skill: check for the offer, then answer."}
+
+
+def command_draft(project, options):
+    board = boards.current(project, options.dashboard)
+    if any("value" in each for each in board.numbers.values()):
+        raise Problem("Some numbers have run already, so this is more than a draft. Use keep.")
+    boards.put_text(board.path / "draft.md", finishing.draft(board))
+    numbers = [each for each in board.numbers.values() if not each.get("text")]
+    return {"ok": True, "file": str(board.path / "draft.md"), "translated": sum("sql" in each for each in numbers), "not_translated": sum("sql" not in each for each in numbers),
+            "next": "Link the file. It says that nothing ran. Nothing is kept as a rule. They can go on at any time: check, then compare."}
 
 
 # ---------------------------------------------------------------- Atlan Trident
@@ -674,6 +688,7 @@ def command_metrics(project, options):
                 "workspace_id": workspace, "dialect": board.dialect, "dates": metric.fixed_dates(sql),
                 **({"unit": unit} if unit else {}), **({"other_names": number["other_names"]} if number.get("other_names") else {}),
                 "dimensions": {each["name"]: {field: each[field] for field in ("kind", "sql", "datatype")} for each in ways}}, maker=f"bi-migration/{board.path.name}")
+            made["definition"]["extensions"] = finishing.compared_with_the_dashboard(board, number)
             if made["name"] in elsewhere:
                 raise metric.NotAMetric(f"Its name is too much like {elsewhere[made['name']]}. Give one of them another with describe, and keep it again.")
         except metric.NotAMetric as error:
@@ -706,7 +721,65 @@ def clear_upload(board, workspace):
                 number.pop("trident_next")
 
 
+def sent_file(project, board, workspace):
+    upload_file(project, workspace)   # it refuses what is no workspace id
+    path = board.path / f"sent-{workspace}.json"
+    boards.inside_state(project, path)
+    return path
+
+
+def queries_file(project, workspace):
+    file = upload_file(project, workspace)
+    return file.with_name(file.stem + "-queries.json")
+
+
+def command_queries(project, options):
+    board = boards.current(project, options.dashboard)
+    file = queries_file(project, options.workspace)
+    boards.inside_state(project, file)
+    if not any(each.get("in_trident", {}).get(options.workspace) for each in board.numbers.values()):
+        raise Problem("Save the metrics first: a saved query belongs to one.")
+    items, left = finishing.queries(board, options.workspace, set(options.without))
+    there = load(sent_file(project, board, options.workspace), {})
+    known = {item["source_id"]: item["definition"] for item in there.values()}
+    new = [each for each in items if each["source_id"] not in known]
+    if not new:
+        raise Problem("They are there already." if items else "There is no chart to save a query for.", left_out=left)
+    save(file, {"items": [{field: value for field, value in each.items() if field != "metrics"} for each in new[:100]], "metrics": {each["name"]: each["metrics"] for each in new[:100]}})
+    return {"ok": True, "file": str(file), "items": [each["display_name"] for each in new[:100]], "left_out": left,
+            **({"note": "The first 100. Run this again for the others once these are saved."} if len(new) > 100 else {})}
+
+
+def shared_queries(project, options):
+    board, given = boards.current(project, options.dashboard), given_as_json('{"Revenue by month": "sql_query_01abc"}')
+    file = queries_file(project, options.workspace)
+    boards.inside_state(project, file)
+    made = load(file, {"items": [], "metrics": {}})
+    items = {each["display_name"]: {**each, "metrics": made["metrics"].get(each["name"], [])} for each in made["items"]}
+    if not all(re.fullmatch(r"sql_query_[a-z0-9]{1,60}", str(there)) and name in items for name, there in given.items()):
+        raise Problem("Give each saved query's name with the id that Trident returned for it, such as sql_query_01abc.")
+    path = sent_file(project, board, options.workspace)
+    new = {there: items[name] for name, there in given.items()}
+    save(path, {**load(path, {}), **new})
+    file.unlink(missing_ok=True)
+    return {"ok": True, "shared": list(given), "links": finishing.links(new)}
+
+
+def command_readback(project, options):
+    board, text = boards.current(project, options.dashboard), text_from(options)
+    sent = load(sent_file(project, board, options.workspace), {})
+    if not sent:
+        raise Problem("Nothing from here is saved in that workspace.")
+    try:
+        given = json.loads(text)
+    except ValueError:
+        raise Problem("Give what registry__get_artifact returned for each of them, as one JSON list.") from None
+    return {"ok": True, **finishing.read_back(sent, given)}
+
+
 def command_shared(project, options):
+    if options.queries:
+        return shared_queries(project, options)
     workspace = options.workspace
     file = upload_file(project, workspace)
     boards.inside_state(project, file)
@@ -729,6 +802,8 @@ def command_shared(project, options):
             if rule["name"] == number.get("kept"):
                 rule["trident"] = there
     save(path, kept)
+    there_already = sent_file(project, board, workspace)
+    save(there_already, {**load(there_already, {}), **{there: items[board.one(name)["kept"]] for name, there in given.items()}})
     clear_upload(board, workspace)
     board.save()
     file.unlink(missing_ok=True)
@@ -838,7 +913,8 @@ def command_list(project, options):
         rows.append({"dashboard": path.name, "tool": board.tool, "numbers": len(board.numbers), "kept": sum(bool(each.get("kept")) for each in board.numbers.values()),
                      "in_trident": sum(bool(each.get("trident")) for each in board.numbers.values()), "counts": board.counts(), "read_on": board.known["read_on"],
                      "source": board.known["source"], "page": board.known.get("claude", {}).get("address") or board.known.get("rebuilt")})
-    return {"ok": True, "dashboards": rows}
+    earlier = finishing.earlier_jobs(project)
+    return {"ok": True, "dashboards": rows, **({"earlier_jobs": earlier} if earlier else {})}
 
 
 # ---------------------------------------------------------------- the command line
@@ -881,7 +957,10 @@ def parse(arguments):
     add("offered", command_sharing)
     add("mention-trident", command_sharing)
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
-    add("shared", command_shared, (("workspace",), {}))
+    add("shared", command_shared, (("workspace",), {}), (("--queries",), {"action": "store_true"}))
+    add("queries", command_queries, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
+    add("readback", command_readback, (("workspace",), {}), file)
+    add("draft", command_draft)
     add("rebuild", command_rebuild, file, (("--database",), {}), (("--with",), {"dest": "command_line"}),
         (("--claude",), {"action": "store_true"}), (("--address",), {}), (("--uploaded",), {}))
     add("steps", command_steps, (("--rebuild",), {"action": "store_true"}))
