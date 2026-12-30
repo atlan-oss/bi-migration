@@ -798,7 +798,29 @@ def command_readback(project, options):
     reply = finishing.read_back(sent, given)
     if options.file and Path(options.file).resolve() == (project / STATE / "readback.json").resolve():
         Path(options.file).unlink()
-    return {"ok": True, **reply}
+    return {"ok": True, **reply, **links_to(project, options.company, [{"id": there, "name": item["display_name"], "workspace_id": options.workspace}
+                                                                      for there, item in sent.items() if item["display_name"] in reply["as_sent"]])}
+
+
+def links_to(project, company, items):
+    """Where the person opens what was saved. The shared script knows Atlan's addresses, and reads its list from a file."""
+    import trident
+    file, known = project / STATE / "links.json", project / ".atlan/share.json"
+    boards.inside_state(project, file)
+    if not company and known.is_file():
+        found = load(known, {})
+        company = found.get("org") if isinstance(found, dict) and isinstance(found.get("org"), str) else None
+    made = {"links": []}
+    try:
+        for at in range(0, len(items), 100):
+            save(file, items[at:at + 100])
+            part = trident.links(str(file), company)
+            made = {"links": made["links"] + part["links"], **({"no_links": part["why"]} if "why" in part else {})}
+    except trident.Refused as error:
+        raise Problem(str(error)) from None
+    finally:
+        file.unlink(missing_ok=True)
+    return made
 
 
 def command_shared(project, options):
@@ -986,7 +1008,7 @@ def parse(arguments):
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
     add("shared", command_shared, (("workspace",), {}), (("--queries",), {"action": "store_true"}))
     add("queries", command_queries, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}), (("--taken",), {"nargs": "+", "default": []}))
-    add("readback", command_readback, (("workspace",), {}), file)
+    add("readback", command_readback, (("workspace",), {}), file, (("--company",), {}))
     add("draft", command_draft)
     add("rebuild", command_rebuild, file, (("--database",), {}), (("--with",), {"dest": "command_line"}),
         (("--claude",), {"action": "store_true"}), (("--address",), {}), (("--uploaded",), {}))

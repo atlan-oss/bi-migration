@@ -173,6 +173,19 @@ class FinishingTest(Case):
         self.assertEqual([['formula']], [each['fields'] for each in reply['differs']])
         self.assertEqual(1, len(reply['not_read']))
 
+    def test_what_was_read_back_comes_with_its_link(self):
+        """The person opens it with one click. Without the company's name in the address nobody guesses one."""
+        self.share()
+        self.assertEqual([], self.good('readback', WORKSPACE, send=self.replies())['links'])
+        reply = self.good('readback', WORKSPACE, '--company', 'acme', send=self.replies()[:1])
+        link, = reply['links']
+        self.assertEqual(reply['as_sent'], [link['name']])
+        self.assertTrue(link['link'].startswith('https://app.atlan.com/acme/apps/metric?'), link)
+        (self.project / '.atlan').mkdir()
+        (self.project / '.atlan/share.json').write_text(json.dumps({'org': 'acme'}), encoding='utf-8')
+        self.assertEqual(2, len(self.good('readback', WORKSPACE, send=self.replies())['links']))
+        self.assertEqual([], [path.name for path in self.state.iterdir() if 'link' in path.name], 'nothing stays behind')
+
     def test_the_few_fields_that_decide_a_number_are_enough(self):
         self.share()
         small = [{'result': {'id': each['artifact']['id'], 'is_released': True, 'metadata': {'definition': {'formula': each['artifact']['metadata']['definition']['formula']}}}} for each in self.replies()]

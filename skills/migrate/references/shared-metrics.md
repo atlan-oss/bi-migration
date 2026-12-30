@@ -38,12 +38,13 @@ Read [the workspace page](workspace.md) first, or [Connect to Atlan Trident](con
 9. **Read back what stands there:** `registry__get_artifact` with `artifact_id` for each id from steps 6 and 8, up to 8 at a time through `mcp__call_read_tools`, each with `select` `["id",
    "is_released", "metadata.definition.formula", "metadata.definition.mandatory_filters", "metadata.definition.question"]`, and nothing more: the rest is long, and the upload's
    checksum covers it. Write the replies as they came, as one JSON list, to `.atlan-analytics/readback.json` with your file tool,
-   and run `MIGRATE readback <workspace id> .atlan-analytics/readback.json`: in a shell command, the quotes in a formula get refused. It deletes the file. Only what comes back under `as_sent` is saved for sure. Name what
+   and run `MIGRATE readback <workspace id> .atlan-analytics/readback.json`: in a shell command, the quotes in a formula get refused. It deletes the file. Only what comes back under `as_sent` is saved for sure. Its `links` open each one
+   in Atlan. When you know the address of their Atlan page, such as `https://app.atlan.com/acme`, add `--company` with it. Without it there may be no links, and `no_links` says why. Name what
    is under `differs` or `not_read`, and don't send it again before you have looked at it.
 10. **Can people use them yet?** What `readback` names under `not_released` waits for someone: that workspace releases by hand: "They're saved, but not released yet, so people's AI tools don't use them. Someone who looks after <workspace> can release
    them in Atlan." When only some do, name those.
 11. **Say so,** as [after a save](saved.md) says, with step 10 for whether people can use them yet. In two lines: how many, where, and one sentence to
-   pass on. For a metric it asks for the number, in place of the one on that page: "What is our <one of the numbers>? Use the metric my team has in
+   pass on. Make each name a link, when `readback` gave one, and never put one together yourself. For a metric it asks for the number, in place of the one on that page: "What is our <one of the numbers>? Use the metric my team has in
    Atlan Trident." Without it, an AI tool may work the number out in its own way. Each metric carries whether it was compared with the
    dashboard. So when some weren't, say that an answer with them can say so. Name each one that wasn't saved, with its reason. The ids are there
    when they ask.
