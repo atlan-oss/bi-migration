@@ -376,7 +376,7 @@ def carry_over(known, before):
     def key(number):
         return number["name"], json.dumps(number["filters"], sort_keys=True)
 
-    known.update({field: before[field] for field in ("ran_on", "ran_day", "one_row_each", "rebuilt", "on_the_page") if field in before})
+    known.update({field: before[field] for field in ("ran_on", "ran_day", "one_row_each", "rebuilt", "on_the_page", "claude") if field in before})
     old, pairs = {key(each): each for each in before["numbers"]}, {}
     since = {"new": [], "changed": [], "translated_anew": [], "charts": [], "gone": []}
     for number in known["numbers"]:

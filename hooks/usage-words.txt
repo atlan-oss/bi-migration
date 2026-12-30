@@ -1,4 +1,5 @@
 bi-migration
+claude-dashboard
 compared
 compared-some-differ
 connect

@@ -20,6 +20,9 @@ RUNTIME = ('locked_runtime.py', 'runtime_check.py')
 NEWER = {'154406d9f479e047a21e9838b44e0f9a1244865e93ea2bafc1794bf553533465': 'c7f92713575a5ea9d1a01155aed0b2ac07e20b9dc639347ca7cfd8f97f4e0a31',
          '9985dbf1718ee4a22e27b46ddf9df955128e284bb73dd10f093901571a0d393f': '51fb80373510b4810aec806219d5ee9aba6ccf6fefb9b6e5af0fafb065ab6241'}
 
+# Both plugins ship this one too, and the engine doesn't have it yet.
+ADDED = {'claude_dashboard.py': '671c64c524f0205423085256ab3fe2561399ed9dfd2545d9df50c0a31bb4e3b9'}
+
 
 def copies(root, scripts=None):
     if scripts is not None:
@@ -91,6 +94,11 @@ def compare(root, *, update=False, scripts=None):
                     problems.append(f'{path.as_posix()}: differs from the engine. Run python3 tools/shared.py update.')
         except OSError as error:
             problems.append(str(error))
+    drawn = copies(root, scripts).get('drawn.py')
+    for name, expected in ADDED.items() if drawn else ():
+        target = root / drawn.with_name(name)
+        if target.is_symlink() or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+            problems.append(f'{drawn.with_name(name).as_posix()}: not the file that both plugins share. Copy it from Analytics Agent or BI Migration.')
     return int(bool(problems)), problems
 
 

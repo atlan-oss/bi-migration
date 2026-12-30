@@ -11,7 +11,7 @@ import board as boards
 import rebuild
 
 
-class RebuildTest(Case):
+class PageCase(Case):
     def chart(self, visual=None, by='region', kind='string', rows=(('North', 150), ('South', -20), ('East', 60)), sql=None):
         dashboard = {**shop(), 'numbers': [number('n1', 'SELECT SUM(t.amount) AS v FROM shop.orders t', format='£#,##0')]}
         dashboard['tables'][0]['columns'] = {by: kind}
@@ -27,9 +27,12 @@ class RebuildTest(Case):
         made, *_ = rebuild.spec(board, rebuild.parts_of(board, database=Path(database)))
         return made['pages'][0]
 
+
+class RebuildTest(PageCase):
     def test_each_tile_and_every_part_of_each_chart_in_the_dashboards_own_format(self):
         page = self.spec(self.chart('clusteredBarChart', rows=(('North', 7646.5), ('South', -20), ('East', 60))))
-        self.assertEqual({'title': 'Revenue', 'text': '£7,687', 'exact': '£7,686.50', 'note': 'All money we took', 'status': ''}, page['tiles'][0])
+        self.assertEqual({'id': 't1.n1', 'title': 'Revenue', 'value': 7686.5, 'text': '£7,687', 'exact': '£7,686.50', 'note': 'All money we took', 'status': '',
+                          'counts': '', 'sql': 'SELECT SUM(t.amount) AS v FROM shop.orders t'}, page['tiles'][0])
         chart, = page['charts']
         self.assertEqual(('n1 by region', 'bar'), (chart['title'], chart['kind']))
         self.assertEqual([('North', 7646.5, '£7,647'), ('East', 60.0, '£60'), ('South', -20.0, '-£20')], [(p['name'], p['value'], p['text']) for p in chart['parts']])

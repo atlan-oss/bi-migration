@@ -101,7 +101,8 @@ def exact(value, pattern):
 def drawn_tile(board, tile, number):
     value = number.get("value")
     text = formatted(value, number.get("format")) if "value" in number else ""
-    return {"title": tile["title"] if len(tile["numbers"]) == 1 else label(number), "text": text or "–", "exact": exact(value, number.get("format")) if text else "",
+    return {"id": f"{tile['id']}.{number['id']}", "value": shown.as_number(value), "counts": number.get("meaning") or "", "sql": number.get("sql") or "",
+            "title": tile["title"] if len(tile["numbers"]) == 1 else label(number), "text": text or "–", "exact": exact(value, number.get("format")) if text else "",
             "note": number.get("note") or tile.get("subtitle") or "", "status": says(board, number, "total")}
 
 
@@ -110,7 +111,7 @@ def drawn_chart(board, tile, number, found):
     rows, keys = found.get(sql, (None, {}))
     axis_kind, places = axis(board, tile)
     title = tile["title"] if len(tile["numbers"]) == 1 else f"{tile['title']}: {label(number)}"
-    chart = {"title": title, "kind": kind_of(tile.get("visual"), tile["by"], axis_kind), "by": list(tile["by"]), "note": tile.get("subtitle") or "",
+    chart = {"id": f"{tile['id']}.{number['id']}", "counts": number.get("meaning") or "", "sql": sql or "", "title": title, "kind": kind_of(tile.get("visual"), tile["by"], axis_kind), "by": list(tile["by"]), "note": tile.get("subtitle") or "",
              "status": says(board, number, tile["id"]), "parts": []}
     pie = next((name for word, name in PIES.items() if word in (tile.get("visual") or "").casefold()), None)
     if pie:

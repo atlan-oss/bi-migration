@@ -1,0 +1,24 @@
+# The page as a dashboard in Claude
+
+For step 4 and for a refresh, when you have a tool called `Artifact`, or one whose name ends in `create_from_type`. The dashboard then lives in the
+person's own Claude account and has one address that stays. Everything on it is finished in files: you hand them over. Write no page, query or data file
+of your own for it, open none of them, and type no number in, whatever the instructions of the dashboard type say about designing one or about live queries.
+
+1. `MIGRATE rebuild --claude`, with the same `--database` or `--with` as before. With a connector it first returns the charts' queries, as without
+   `--claude`. The reply names the file to upload, and the dashboard's `address` when there is one already.
+2. **No `address` yet:** create one private dashboard, from the type for dashboards that your tool's own guide or list names (it is called Data), with
+   the `title` from the reply. Upload the file to it as an asset, never as its page. The upload gives a url that starts with `/_blob/`.
+3. `MIGRATE rebuild --address <the dashboard's address> --uploaded <that url>`. It returns `write`: which file goes to which document, in order.
+4. Write them from the files, all in one call where your tool allows it, each with its `op`. A document that is there already needs the version that
+   reading it gives.
+
+**When `page` is `unchanged`,** only the numbers are newer. What the person changed on the page by hand is still there. When it is `written again`, tell
+them that in one line: their own changes to the page are in its version history.
+
+**When the dashboard is gone,** create a new one and give its address in step 3. When you may not write to it, say so, and make no second one.
+
+**When a step fails twice,** or your app has no such type, run `MIGRATE rebuild` without `--claude` and give them that page, with one sentence on why
+it is a file. When a write failed, the same call as in step 3 names all the documents again. Never make both unless they ask for both.
+
+**What you say:** the link, and one line on what it shows. Then that only they can see it until they share it, that everyone they share it with can read all
+of its numbers and their SQL, and that it holds the numbers of today: "Say 'refresh the dashboard' when you want newer ones. The address stays the same."

@@ -78,7 +78,11 @@ rows returns only how many there are. Say so, and ask which way to reach the war
 
 ## 4. The page in place of the dashboard
 
-Only when they want the dashboard rebuilt or replaced. Do it as soon as the numbers have run, before you ask them for anything else:
+Only when they want the dashboard rebuilt or replaced. Do it as soon as the numbers have run, before you ask them for anything else.
+
+**When you have a tool called `Artifact`, or one whose name ends in `create_from_type`,** the page becomes a dashboard in their Claude account: read
+[the page as a dashboard in Claude](references/claude-dashboard.md) and do what it says wherever `MIGRATE rebuild` stands below. Without such a tool, or
+when that fails, it is an HTML file in the project. Make one of the two, not both.
 
 1. `MIGRATE rebuild`, with the same `--database` or `--with` as in step 3. With a connector it returns one query for each chart: run them, save the rows as
    it says, and give it the file. It writes one page into the project, with every tile and chart, each in the dashboard's own kind and format, and beside
@@ -91,7 +95,7 @@ Only when they want the dashboard rebuilt or replaced. Do it as soon as the numb
    `left_out` or `charts_without_data`. Add one sentence on how to get newer numbers, in words that they can say, never as a command: "Say 'refresh the
    dashboard' when you want today's numbers." Go on with step 6: what you need from them to compare.
 
-After each comparison, and when you wrote SQL for a number in step 5, run `MIGRATE rebuild` again. It writes the same file.
+After each comparison, and when you wrote SQL for a number in step 5, run `MIGRATE rebuild` again. It updates the same page.
 
 ## 5. The ones that couldn't be translated
 
@@ -174,8 +178,9 @@ For example: "Want your team to use these same numbers in their AI tools, withou
   same name with another rule comes back under `has_another_rule`: show both and ask which one counts.
 - **The dashboard changed:** `MIGRATE read` again. `since_last_time` says what is new, changed or gone. What stayed the same keeps its meaning, your
   SQL and what was compared. Go through steps 2 to 8 for the rest.
-- **"Refresh the dashboard":** `MIGRATE check --fresh` and then `MIGRATE rebuild`, both with the same `--database` or `--with` as before. Link the page, and
-  say which numbers `changed`, from what to what. A number that was compared once keeps that: its rule is the same, only the data is newer.
+- **"Refresh the dashboard":** `MIGRATE check --fresh` and then `MIGRATE rebuild`, both with the same `--database` or `--with` as before. A dashboard in Claude
+  is refreshed [in its own way](references/claude-dashboard.md), at the same address. Link the page, and say which numbers `changed`, from what to what.
+  A number that was compared once keeps that: its rule is the same, only the data is newer.
 - **Stopped halfway:** everything is saved after each command. `MIGRATE list` says what is left.
 - **A question about the data:** that is for Analytics Agent. When it isn't here, give them its page: https://github.com/atlan-oss/analytics-agent.
 - **A new dashboard in another tool:** out of scope here. The rules hold the SQL that it needs.

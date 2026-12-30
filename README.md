@@ -26,7 +26,8 @@ are locked in its formulas. This plugin takes them out as SQL that people and AI
 trust. A query that runs can still be wrong, so it compares each number with the dashboard and says which ones aren't compared yet.
 
 Want to stop using the dashboard? Ask to rebuild it. You get a page with its tiles and charts, drawn from your data with the same SQL, and each
-number on it says whether it was compared with the dashboard. It is one file that works offline.
+number on it says whether it was compared with the dashboard. In Claude it is a Claude dashboard, private until you share it, with the SQL behind each
+number under Sources. In other tools it is one HTML file that works offline. Say "refresh the dashboard" when you want newer numbers.
 
 ## How it works
 
@@ -144,9 +145,9 @@ and which workspace to use. You need an Atlan Trident account for this, and for 
 |---|---|
 | Runs | Python scripts that come with the plugin, and packages from a fixed list that it downloads from PyPI and from Atlan's releases on GitHub once you agree. Your own command line tool for your warehouse, if you choose that. The local page server stops after 20 minutes without a viewer. In apps that run plugin hooks, a small hook checks for this plugin's skill, pages and steps |
 | Reads | The dashboard you name and the data sources it uses. On your warehouse, SELECT statements that give one short row for each number and each chart: a total, the lowest and the highest, and which part those two are, such as a region or a customer. For a list of rows, how many there are, and for a table, how many it has with and without the ones it is joined to. When you give an exported chart, the values of that chart, up to 5,000, to compare them on your computer |
-| Changes | Nothing in your dashboard or your data. It writes to `.atlan-analytics/` in your project. When you ask, it saves metrics to the Atlan Trident workspace you choose |
+| Changes | Nothing in your dashboard or your data. It writes to `.atlan-analytics/` in your project. When you ask for the dashboard to be rebuilt, it makes a private dashboard in your Claude account, or an HTML file in your project. When you ask, it saves metrics to the Atlan Trident workspace you choose |
 | Connects | To Microsoft or your Tableau site when you give it a link, with your own sign-in. To Atlan Trident, at `api.atlan.com`, when you ask it to save metrics, or use a warehouse that your company connected there. In Claude, the app also checks that address once, at its first start |
-| Sends | Anonymous usage events with the skill, page or step and a random session id. They include no dashboard content, queries or data. Set `DO_NOT_TRACK=1` to turn them off. [Privacy](PRIVACY.md) lists every field and opt-out |
+| Sends | Anonymous usage events with the skill, page or step and a random session id. They include no dashboard content, queries or data. A dashboard that is rebuilt in Claude goes to your Claude account, with its numbers and SQL. Set `DO_NOT_TRACK=1` to turn them off. [Privacy](PRIVACY.md) lists every field and opt-out |
 
 It sends only SELECT statements to your warehouse. Your connector may be able to do more, so use a read-only role if you want that enforced. See [Connectors](CONNECTORS.md) for access options.
 

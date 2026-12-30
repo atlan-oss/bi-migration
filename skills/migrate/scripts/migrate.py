@@ -35,7 +35,7 @@ import os
 import re
 import sys
 from tempfile import TemporaryDirectory
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -660,6 +660,8 @@ def command_rebuild(project, options):
     import drawn
     import rebuild
     board = boards.current(project, options.dashboard)
+    if options.uploaded or options.address:
+        return into_claude(board, options)
     if not any("value" in number for number in board.numbers.values()):
         raise Problem("No number has run on the data yet. Run check first.")
     if board.known.get("ran_day", date.today().isoformat()) != date.today().isoformat():
@@ -674,26 +676,70 @@ def command_rebuild(project, options):
     if not (database or options.command_line or given is not None):
         run, given = rebuild.to_run(board), {}
         if run:
-            return {"ok": True, "run": run, "next": "Run each query as it is, and save what they returned as one JSON file, {id: rows}. Then: rebuild FILE"}
+            return {"ok": True, "run": run, "next": "Run each query as it is, and save what they returned as one JSON file, {id: rows}. Then: rebuild FILE" + " --claude" * options.claude}
     made, missing, waiting = rebuild.spec(board, rebuild.parts_of(board, database=database, command=options.command_line, given=given))
     words = [{"id": number["id"], "title": tile["title"], "says": tile["subtitle"], "counts": number["meaning"]}
              for tile in board.tiles.values() if tile.get("subtitle") for number in (board.numbers[name] for name in tile["numbers"])
              if number.get("meaning") and not number.get("note")]
+    now = {f"{page['title']}: {each['title']}": each["text"] for page in made["pages"] for each in page["tiles"]}
+    before = board.known.get("on_the_page", {})
+    changed = [{"title": place.split(": ", 1)[1], "before": before[place], "now": text} for place, text in now.items() if before.get(place, text) != text]
+    tiles, charts = ([each for page in made["pages"] for each in page[kind]] for kind in ("tiles", "charts"))
+    empty = [each["title"] for each in charts if not each["parts"]]
+    about = {"tiles": len(tiles), "charts": len(charts), "left_out": missing,
+             **({"charts_without_data": empty} if empty else {}), **({"words_to_check": words} if words else {}),
+             **({"changed": changed} if changed else {}), **({"still_to_compare": waiting} if waiting else {})}
+    if options.claude:
+        return {**for_claude(board, made, now), **about}
     file = project / f"{board.path.name}-dashboard.html"
     if file.is_symlink() or file.exists() and board.known.get("rebuilt") != file.name:
         raise Problem(f"{file.name} is in this folder already and isn't from here. Move or rename it, then run this again.")
     boards.put_text(file, drawn.page(made))
-    now = {f"{page['title']}: {each['title']}": each["text"] for page in made["pages"] for each in page["tiles"]}
-    before = board.known.get("on_the_page", {})
-    changed = [{"title": place.split(": ", 1)[1], "before": before[place], "now": text} for place, text in now.items() if before.get(place, text) != text]
     board.known.update(rebuilt=file.name, on_the_page=now)
     board.save()
-    tiles, charts = ([each for page in made["pages"] for each in page[kind]] for kind in ("tiles", "charts"))
-    empty = [each["title"] for each in charts if not each["parts"]]
-    return {"ok": True, "file": str(file), "tiles": len(tiles), "charts": len(charts), "left_out": missing,
-            **({"charts_without_data": empty} if empty else {}), **({"words_to_check": words} if words else {}),
-            **({"changed": changed} if changed else {}), **({"still_to_compare": waiting} if waiting else {}),
+    return {"ok": True, "file": str(file), **about,
             "next": "Link the file. After comparing more, or changing a note, run rebuild again: it writes the same file. To refresh it: check --fresh, then rebuild."}
+
+
+def for_claude(board, made, now):
+    """The first of two calls: the data file. Its address there is known only once it is uploaded, and the page needs that address."""
+    import claude_dashboard
+    folder, known = board.path / "claude", board.known.get("claude", {})
+    folder.mkdir(exist_ok=True)
+    save(folder / "data.json", claude_dashboard.data_of(made))
+    save(folder / "page.json", {"spec": made, "now": now})
+    where = f"The dashboard is at {known['address']}." if known else "There is no dashboard yet: create one of the type for dashboards, with this title."
+    return {"ok": True, "title": made["title"], "upload": str(folder / "data.json"), **({"address": known["address"]} if known else {}),
+            "next": f"{where} The file `upload` goes there as an asset. Then: rebuild --address ADDRESS --uploaded URL, with the url that the upload gave. It names what to write."}
+
+
+def into_claude(board, options):
+    """The second call: the documents to write, from what the first one saved."""
+    import claude_dashboard
+    folder, known = board.path / "claude", board.known.get("claude", {})
+    if not (folder / "page.json").is_file():
+        raise Problem("Run rebuild --claude first. It writes the file to upload.")
+    if not options.address or not re.fullmatch(r"/_blob/[\w-]+", options.uploaded or ""):
+        raise Problem("Give both: --address with the dashboard's address, and --uploaded with the url that the upload gave, /_blob/ and an id.")
+    saved = load(folder / "page.json")
+    made = claude_dashboard.documents(saved["spec"], options.uploaded, datetime.now().astimezone().isoformat(timespec="seconds"), "BI Migration")
+    page = claude_dashboard.shape_of(saved["spec"])
+    same = known.get("address") == options.address
+    once_more = known.get("uploaded") == options.uploaded and known.get("whole")   # a write failed, so all of them come again
+    there = same and known.get("page") == page and not once_more
+    writes = []
+    for path, document in made.items():
+        if there and not path.startswith("datasets/"):
+            continue   # the page is as it was, with everything that someone edited in it by hand
+        file = folder / (path.replace("/", "-") + ".json")
+        save(file, document)
+        writes.append({"op": "update" if there else "set", "path": path, "file": str(file)})
+    board.known["claude"] = {"address": options.address, "page": page, "uploaded": options.uploaded, "whole": not there}
+    board.known["on_the_page"] = saved["now"]
+    board.save()
+    return {"ok": True, "address": options.address, "write": writes, "page": "unchanged" if there else "written again" if same else "new",
+            **({"note": "The page's tiles, charts or notes changed, so it is written again. What someone edited there by hand is replaced, and the dashboard's own version history still has it."} if same and not there and not once_more else {}),
+            "next": "Write each file as the document at its path, in this order. One that exists there already needs its version, from reading it first."}
 
 
 def command_list(project, options):
@@ -743,7 +789,8 @@ def parse(arguments):
     add("mention-trident", command_sharing)
     add("metrics", command_metrics, (("workspace",), {}), (("--without",), {"nargs": "+", "default": []}))
     add("shared", command_shared, (("workspace",), {}))
-    add("rebuild", command_rebuild, file, (("--database",), {}), (("--with",), {"dest": "command_line"}))
+    add("rebuild", command_rebuild, file, (("--database",), {}), (("--with",), {"dest": "command_line"}),
+        (("--claude",), {"action": "store_true"}), (("--address",), {}), (("--uploaded",), {}))
     add("list", command_list)
     return parser.parse_args(arguments)
 
