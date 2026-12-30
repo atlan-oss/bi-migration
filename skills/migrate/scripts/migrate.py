@@ -2,13 +2,15 @@
 """Move the numbers on a Power BI or Tableau dashboard into metrics, and check each one against the dashboard.
 
     migrate.py read FILE_FOLDER_OR_LINK [--dialect D]   read a dashboard and turn every number on it into SQL. With --moved OLD=NEW: its tables
-                                                        have another place now, such as --moved OLD_DB.SALES=NEW_DB.MART
+                                                        have another place now, such as --moved OLD_DB.SALES=NEW_DB.MART. With --model FOLDER: a report without
+                                                        formulas, and the model that has them
     migrate.py begin                                    a dashboard of any other tool, tile by tile, as JSON on standard input: its own queries, or
                                                         what a screenshot shows and SQL written for it
     migrate.py pages [PAGE ...] [--only] [--all]        the dashboard's pages, or only these from now on, with the ones that they open. With --only: without them
     migrate.py look [--with COMMAND]                    what can't be moved and why, before anything runs. With --with, --database FILE or --connector:
                                                         also whether its tables can be read and its fixed values are still in the data
-    migrate.py connection                               which of the Snowflake CLI's connections reaches this dashboard's tables
+    migrate.py connection [--role R] [--warehouse W]    which of the Snowflake CLI's connections reaches this dashboard's tables
+    migrate.py data FOLDER [--table FILE=TABLE ...]     a dashboard's data as CSV files: one new SQLite file with its tables. It replaces nothing
     migrate.py page [--file]                            open the migration page or write a copy for offline viewing
     migrate.py numbers [ID ...] [--after ID]            every number in short, or some of them with their SQL
     migrate.py describe                                 names and meanings, as JSON on standard input: {"n1": {"meaning": "..."}}
@@ -62,8 +64,10 @@ import migration_report  # noqa: E402
 import power_bi_queries  # noqa: E402
 import progress  # noqa: E402
 import runtime  # noqa: E402
+import csv_data  # noqa: E402
 import shown  # noqa: E402
 import snowflake_connection  # noqa: E402
+import thin_report  # noqa: E402
 import usage  # noqa: E402
 from board import STATE, Dashboard, Problem, label, load, save, state  # noqa: E402
 
@@ -115,6 +119,9 @@ def from_disk(name):
 def command_read(project, options):
     request = from_link(options.where) if re.match(r"https?://", options.where) else from_disk(options.where)
     options.read_tool = request["tool"]
+    model = Path(os.path.abspath(os.path.expanduser(options.model))) if options.model else None
+    if model and (request["tool"] != "powerbi" or "path" not in request or not model.exists()):
+        raise Problem("--model is the file or folder with the formulas, beside the file of a Power BI report.")
     if "workspace" in request:
         return reports_to_choose(project, request["workspace"])
     if options.dialect:
@@ -127,7 +134,8 @@ def command_read(project, options):
     with TemporaryDirectory(dir=home, prefix=".reading-") as name:
         work = Path(name) / "engine"
         work.mkdir()
-        known = runtime.translate(request, work)
+        asked = {**request, "path": str(thin_report.together(request["path"], model, Path(name) / "project"))} if model else request
+        known = runtime.translate(asked, work)
         boards.name_date_parts(known)
         boards.with_their_breakdown(known)
         facts = load(work / "bi_facts.json", {})
@@ -192,6 +200,17 @@ def command_pages(project, options):
     return {"ok": True, "pages": before_moving.list_pages(board.known), **({"chosen": board.known["pages_chosen"]} if "pages_chosen" in board.known else {})}
 
 
+def command_data(project, options):
+    board = boards.current(project, options.dashboard)
+    if board.dialect != "sqlite":
+        raise Problem(f"This dashboard was read for {board.dialect}. Read it again with --dialect sqlite first: then its queries fit a SQLite file.")
+    made = csv_data.make(board, os.path.expanduser(options.where), options.table, board.path / "data.sqlite")
+    ignore = project / STATE / ".gitignore"
+    if not ignore.exists():   # rows are never committed, the rules are
+        boards.put_text(ignore, "*\n!definitions.json\n")
+    return {"ok": True, **made, "next": f"Say what became of each file and how many rows it has. Then: check --database {made['file']}"}
+
+
 def command_look(project, options):
     board = boards.current(project, options.dashboard)
     ask = before_moving.queries(board)
@@ -213,7 +232,7 @@ def command_connection(project, options):
     board = boards.current(project, options.dashboard)
     if "snowflake" not in board.known:
         raise Problem("This dashboard doesn't name a Snowflake account. Ask them which connection to use.")
-    return {"ok": True, **snowflake_connection.find(board.known["snowflake"])}
+    return {"ok": True, **snowflake_connection.find({**board.known["snowflake"], **{field: value for field, value in (("role", options.role), ("warehouse", options.warehouse)) if value}})}
 
 
 def command_begin(project, options):
@@ -429,11 +448,13 @@ def command_dashboard(project, options):
         for name, answer in answers.items():
             unclear += comparisons.compare_rows(board, checks.rows_in(json.dumps(answer.get("rows", []))))
             refused += [label(board.numbers[name])] if "error" in answer else []
-        return {**compared(board, unclear), "not_asked": left, **({"power_bi_refused": refused} if refused else {})}
+        rest = [each for each in [*refused, *(name.split(" ", 1)[1] for name in left)]]
+        return {**compared(board, unclear), "not_asked": left, **({"power_bi_refused": refused} if refused else {}), **({
+            "read_on_the_dashboard": list(dict.fromkeys(rest)), "next": "Power BI didn't say what these are. In the same answer, ask for them as they stand on the dashboard, or for a screenshot, and give them to: compare"} if rest else {})}
     boards.put_text(board.path / "ask-power-bi.txt", query + "\n")
     return {"ok": True, "file": str(board.path / "ask-power-bi.txt"), "query": query if len(query) < MAX_REPLY - 5000 else "It is long. Give the person the file.",
             **({"not_in_it": left} if left else {}), "next": "The person runs it in Power BI and copies the result. Give that to: compare. "
-            "When Power BI refuses it, its message names a formula or a column: make the query again with --without and the numbers that use it."}
+            "When Power BI refuses it, its message names a formula or a column: make the query again with --without and the numbers that use it. For those, for not_in_it, and when they may not run a query there: ask for the numbers as they stand on the dashboard, or for a screenshot."}
 
 
 def compared(board, unclear=()):
@@ -1034,11 +1055,12 @@ def parse(arguments):
         command.set_defaults(action=run, run=page.run)
     file = (("file",), {"nargs": "?"})
     add("page", page.command, (("--file",), {"action": "store_true"}))
-    add("read", command_read, (("where",), {}), (("--dialect",), {}), (("--moved",), {"nargs": "+", "default": []}))
+    add("read", command_read, (("where",), {}), (("--dialect",), {}), (("--model",), {}), (("--moved",), {"nargs": "+", "default": []}))
     add("pages", command_pages, (("pages",), {"nargs": "*"}), (("--all",), {"action": "store_true"}), (("--only",), {"action": "store_true"}))
     add("look", command_look, file, (("--database",), {}), (("--with",), {"dest": "command_line"}), (("--connector",), {"action": "store_true"}),
         (("--results",), {"action": "store_true"}))
-    add("connection", command_connection)
+    add("connection", command_connection, (("--role",), {}), (("--warehouse",), {}))
+    add("data", command_data, (("where",), {}), (("--table",), {"nargs": "+", "default": []}))
     add("begin", command_begin)
     add("numbers", command_numbers, (("ids",), {"nargs": "*"}), (("--after",), {}))
     add("describe", command_describe)

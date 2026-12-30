@@ -9,9 +9,13 @@ Read only the part you need. Never ask for a password, key or token, and never o
 | **Power BI** | `.pbip` project or its folder, `.pbit` template, `.pbix` file, `.bim` model, a folder of `.tmdl` files, `.rdl` paginated report |
 | **Tableau** | `.twbx` and `.twb` workbook, with the `.tdsx` of a published data source next to it |
 
-- **A `.pbix` with a live connection** holds no formulas: they are in the model it connects to. Use the report's link, or ask for the model.
+- **A `.pbix` with a live connection** holds the pages and no formulas: those are in the model it connects to. Use the report's link. Or ask for the model, a `.bim` file or a folder of `.tmdl` files, and read
+  both together: `MIGRATE read <report.pbix> --model <the model>`. [In their browser](power-bi-browser.md) you can copy the formulas yourself.
 - **A dashboard whose data is inside the file**, from Excel or an extract, has no table behind it, so there is nothing to run its numbers on.
-  Ask which warehouse table holds the same data.
+  Ask which warehouse table holds the same data, or whether the data is there as CSV files.
+- **The data is there as CSV files,** such as extracts beside the dashboard: read it with `--dialect sqlite`, then `MIGRATE data <their folder>` makes one new SQLite file from them, in the
+  project's private folder. It takes a file for the table of the same name. For `tables_without_a_file`, ask which one it is, and add `--table <file>=<table>`. Say how many rows each table has and
+  what each column became, and that the numbers then stand for these files. Go on with `MIGRATE check --database <file>`.
 - **Any other tool,** or a dashboard that they only have as a picture: [Any other dashboard](#any-other-dashboard).
 
 ## A Power BI link
@@ -31,7 +35,7 @@ A report in **My workspace** can only be downloaded.
 ## A Tableau link
 
 A download from the browser needs no token, so offer it first: on the workbook, **Download**, **Tableau Workbook**, and **Download** on each published
-data source that it uses. Keep the files in one folder and give that folder to `MIGRATE read`.
+data source that it uses. When you can use their signed-in browser, offer to do it for them, and wait for a yes: "The files can hold rows of its data." Keep the files in one folder and give that folder to `MIGRATE read`.
 
 Without download rights, a personal access token works. The person makes it in Tableau under **My Account Settings**, and sets it in the
 environment that this app starts with, never in the chat: `TABLEAU_SERVER_URL`, `TABLEAU_SITE`, `TABLEAU_PAT_NAME` and `TABLEAU_PAT_SECRET`. Then

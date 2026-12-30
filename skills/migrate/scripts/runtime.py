@@ -27,11 +27,12 @@ def groups_for(request):
 
 def can_sign_in(request):
     """A person signs in to Power BI in their browser, or an app with a secret or a token. The two ways that need more packages are left out.
-    A Tableau link needs a token."""
+    A Tableau link needs a sign-in of its own."""
     if request.get("tool") == "tableau" and "link" in request:
         if not os.environ.get("TABLEAU_SERVER_URL", "").strip() or not any(os.environ.get(f"TABLEAU_{name}", "").strip() for name in (
                 "PAT_SECRET", "UAT", "JWT", "CONNECTED_APP_SECRET_VALUE", "PASSWORD")):
-            raise Problem("Reading a Tableau link needs a personal access token, and there is none here. Without one: open the workbook in Tableau, "
+            raise Problem("Reading a Tableau link needs a sign-in that is set where this app starts, and there is none here: the server's address and a personal access token, "
+                          "a name and password, a connected app, or a token from another system. Easiest without any: open the workbook in Tableau, "
                           "choose Download, Tableau Workbook, and give me the file. A published data source that it uses has a Download of its own.")
     if request.get("tool", "powerbi") != "powerbi" or not {"link", "workspace"} & request.keys():
         return

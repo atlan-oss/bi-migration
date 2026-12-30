@@ -218,4 +218,26 @@ def earlier_jobs(project):
             except OSError:
                 there = False
             found.append({"folder": folder.name, "dashboard": str(about.get("model_name") or folder.name)[:120], **({"original": source} if there else {})})
+    return found + helper_jobs(home, {each["folder"] for each in found})
+
+
+def helper_jobs(home, known):
+    """Jobs that began with the link of a Power BI report: run.json with its jobs beside it, or a job whose index was never written."""
+    found = []
+    for path in [*sorted(home.glob("*/run.json")), *sorted(home.glob("*/*/run.json")), *sorted(home.glob("**/jobs/job_*/state.json"))] if home.is_dir() and not home.is_symlink() else ():
+        folder = path.parent.relative_to(home).as_posix()
+        if folder in known or any(folder.startswith(f"{each}/") for each in known) or path.is_symlink() or path.stat().st_size > 4_000_000:
+            continue
+        try:
+            about = json.loads(path.read_text(encoding="utf-8"))
+            job = path.parent / "jobs" / str(about.get("job_id")) / "state.json" if path.name == "run.json" else path
+            title = json.loads(job.read_text(encoding="utf-8")).get("title") if job.is_file() and not job.is_symlink() and re.fullmatch(r"[\w-]+", job.parent.name) else None
+        except (OSError, ValueError, AttributeError):
+            continue
+        source = about.get("source")
+        if not isinstance(source, dict) or not ("job_id" in about):
+            continue
+        link = re.fullmatch(r"(https://app\.powerbi\.com/groups/[0-9a-fA-F-]{36}/reports/[0-9a-fA-F-]{36})(?:[/?].*)?", str(source.get("url")))
+        known.add(folder)
+        found.append({"folder": folder, "dashboard": str(title or "A Power BI report")[:120], **({"original": link[1]} if link else {})})
     return found

@@ -20,7 +20,11 @@ stops without blaming any number: they sign in again, and you run the same comma
 
 **Snowflake, and they didn't name a connection:** `MIGRATE connection` looks for the one that reaches the account the dashboard's tables are in, and returns the
 command under `with`. Say what it does and wait for a yes, because it reads the list of their Snowflake connections: "May I look which of your Snowflake connections
-reaches this dashboard's tables? I only see their names, accounts, roles and warehouses." With `choose_from`, ask which one. Never guess a connection or a user name.
+reaches this dashboard's tables? I only see their names, accounts, roles and warehouses." With `choose_from`, ask which one, and say its `note`: another role can see other rows. When they name a role or a
+warehouse, add `--role` or `--warehouse`. Never guess a connection or a user name.
+
+**No connection fits, or they have none:** the reply has `sign_in`, one command of the Snowflake CLI. Ask: "May I open Snowflake's sign-in? The Snowflake CLI adds a connection to its own list." On a yes, run it in
+the background as it is and tell them to sign in, or let them run it when it asks for something. Then run `MIGRATE connection` again. Otherwise offer the `other_ways`. Never ask for a password.
 
 BigQuery bills what a query reads. Say so before you start, and when the cap stops one, say how much it would read and ask.
 

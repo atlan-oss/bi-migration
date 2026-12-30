@@ -17,7 +17,7 @@ from pathlib import Path
 from metrics_agent_powerbi import pbi_definition_extract as power_bi
 from metrics_agent_powerbi import plug
 
-WHY = {401: "Power BI refused the sign-in.", 403: "You may not query this report's model: it needs Build permission.", 404: "Power BI doesn't find this report."}
+WHY = {401: "Power BI refused the sign-in.", 403: "You may not query this report's model: it needs Build permission. The numbers can be compared without it: read them on the dashboard, or give a screenshot.", 404: "Power BI doesn't find this report."}
 
 
 def connect():

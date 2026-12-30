@@ -38,7 +38,7 @@ Say "refresh the dashboard" when you want newer numbers.
 3. **Runs each number once on your data,** read-only. Each gives back one short row: a total, and for a chart also the lowest and
    the highest part, with their names. A list of rows gives back only how many there are. Nothing else of your data.
 4. **Compares it with the dashboard's own number,** in total and in each chart. Power BI can be asked for its numbers. For
-   Tableau, read them out, or give an exported sheet: then every value of that chart is compared, on your computer.
+   Tableau, read them out, or give an exported sheet: then every value of that chart is compared. Until every value was, it says which part was.
 5. **Keeps the ones that are right** as rules in your project, and marks the ones that aren't compared yet. A number that differs is
    never kept: it is on the list of what didn't move, with the reason. A running total, a rank or a share is kept the way its chart
    shows it, because on its own it means nothing.
@@ -57,17 +57,25 @@ beside `what-moved.md`. The HTML works offline and includes names, formulas, SQL
 | **Power BI** | A project (`.pbip`), a template (`.pbit`), a report file (`.pbix`), a model (`.bim` or `.tmdl` files), a paginated report (`.rdl`), the link to a report, or the link to a workspace, to choose a report from |
 | **Tableau** | A workbook (`.twbx`, `.twb`) with its published data sources next to it (`.tdsx`), or the link to one |
 | **Any other dashboard** | From its own SQL, as a Metabase export holds it, or from a screenshot, such as of a Looker dashboard. Your AI tool then writes the SQL. Each number only counts once it gives what the dashboard shows |
-| **Where the data is** | A SQLite or DuckDB file, Snowflake, Databricks, BigQuery, PostgreSQL, Redshift and others that your AI tool or a command line tool can query |
+| **Where the data is** | A SQLite or DuckDB file, CSV files, Snowflake, Databricks, BigQuery, PostgreSQL, Redshift and others that your AI tool or a command line tool can query |
 
 ## What isn't supported
 
 - **Other tools' own files,** such as a LookML project or a Qlik app. Give the SQL behind the charts, or a screenshot.
 - **A dashboard whose data is inside its file,** from Excel or an extract. There is no table to run its numbers on, unless you name
-  one that holds the same data.
-- **A `.pbix` that only connects to a model somewhere else.** It holds no formulas. Use the report's link.
+  one that holds the same data, or give the data as CSV files.
+- **A `.pbix` that only connects to a model somewhere else,** on its own. It holds the pages and no formulas. Use the report's link, or give the model with it.
 - **A report in My workspace by its link.** Download it and use the file.
 - **A copy of the old layout,** or the dashboard built in another BI tool. You get one new page with its tiles and charts.
 - **Some formulas.** They are on the list. Your AI tool can write the SQL for one, and it only counts when it gives the dashboard's number.
+
+## Where it works
+
+| Your app | What works |
+|---|---|
+| **Claude Code, the Code tab of the Claude desktop app, Codex,** and other tools that run commands on your computer | Everything here |
+| **Cowork, and a chat on claude.ai** | Not the whole move, and we haven't tried it there yet. Claude runs its commands on a computer at Anthropic and not on yours. So it can't open a sign-in for Power BI on your screen, or use your warehouse's command line tool. Where your organization allows its packages, a dashboard file with its data as files can work, or a screenshot with a connector. Use Claude Code or the Code tab for the rest |
+| **A tool that runs no commands** | Nothing. The numbers come from scripts, never from the AI's own reckoning |
 
 ## Install
 

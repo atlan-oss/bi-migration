@@ -223,7 +223,7 @@ class TheSnowflakeConnection(Case):
         (folder / 'snow').chmod(0o700)
         with unittest.mock.patch.dict(os.environ, {'PATH': f'{folder}{os.pathsep}/usr/bin{os.pathsep}/bin'}):
             reply = self.run_it('connection')
-        self.assertEqual({'connection list --all --format JSON'}, set((folder / 'asked').read_text(encoding='utf-8').splitlines()))
+        self.assertLessEqual(set((folder / 'asked').read_text(encoding='utf-8').splitlines()), {'connection list --all --format JSON', 'auth login --help'}, 'it never signs in')
         return reply
 
     def test_the_one_that_fits_is_used_and_nothing_private_comes_out(self):
