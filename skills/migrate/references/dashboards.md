@@ -66,7 +66,7 @@ For Metabase, Superset, Redash, Mode, Looker, Qlik, QuickSight and the like, and
 2. **Give it to `MIGRATE begin`,** as JSON on standard input, every tile in one go:
 
 ```json
-{"dashboard": "Sales", "tool": "Metabase", "from": "a screenshot of 28 December", "dialect": "snowflake", "tiles": [
+{"dashboard": "Sales", "tool": "Metabase", "from": "a screenshot of 28 December", "dialect": "snowflake", "filters": "none", "tiles": [
   {"page": "Overview", "title": "Revenue", "visual": "card", "format": "$#,##0", "shows": "$1,204,310", "meaning": "Money from paid orders, before refunds.",
    "sql": "SELECT SUM(o.amount) AS v FROM sales.orders o WHERE o.status = 'paid'"},
   {"page": "Overview", "title": "Revenue by month", "number": "Revenue", "visual": "line", "by": {"Month": "date"},
@@ -80,7 +80,8 @@ For Metabase, Superset, Redash, Mode, Looker, Qlik, QuickSight and the like, and
      comma before the letter divides by a thousand. `formats_left_out` names a format that would show another number.
    - `sql` is one SELECT with the number `AS v`. Leave it out when you don't know yet: `MIGRATE write <id>` adds it later.
    - `by` names what a chart is broken down by, each a `date`, a `number` or a `text`. A chart of the same number has the same `number`.
-   - A filter that is set on the dashboard, such as "last 30 days" or one region, belongs in the SQL and in the `meaning`.
+   - A filter that is set on the dashboard, such as "last 30 days" or one region, belongs in the SQL and in the `meaning`, and its name in `filters`. When the picture shows
+     every filter and none is set, `filters` is `none`. When you can't see it, leave `filters` out and ask: without it, an equal number isn't called the same.
 3. **Go on with step 2 of the skill.** `MIGRATE check` compares each `shows` by itself. SQL from here only counts once it gives the dashboard's number, so:
    - A rounded number such as `$1.2M` can't prove it. Ask for the exact one: it is often in the tooltip or in an export.
    - End your answer with a question for each number that is missing or rounded: what does the dashboard show for it? Don't add what the data gives or what

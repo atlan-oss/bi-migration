@@ -229,9 +229,9 @@ with patch.object(migrate.runtime, 'translate', side_effect=translate):
             return reply.get("offer_to_share")
 
         self.assertIsNone(keep(), "nothing was compared yet")
-        self.assertTrue(self.migrate("compare", send={"n1": 4000}, **self.sandbox)["ok"])
+        self.assertTrue(self.migrate("compare", "--filters", "none", send={"n1": 4000}, **self.sandbox)["ok"])
         self.assertIsNone(keep(), "it differs")
-        self.assertTrue(self.migrate("compare", send={"n1": 4242}, **self.sandbox)["ok"])
+        self.assertTrue(self.migrate("compare", "--filters", "none", send={"n1": 4242}, **self.sandbox)["ok"])
         self.assertIs(keep(), True)
         (self.state / "offers.json").write_text(json.dumps({"share_declined": date.today().isoformat()}), encoding="utf-8")
         self.assertIsNone(keep(), "they said no")

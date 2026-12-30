@@ -65,6 +65,7 @@ def tool_of(board):
 def says(board, number, place):
     tool = tool_of(board)
     kind, same = state(number), number.get("compared", {}).get(place)
+    equal = f"Equal to {tool}, but filters and date are not confirmed"
     proved = number.get("proved", {}).get(place) if same is None and kind not in ("not translated", "fails") else None
     if proved:   # newer data came in since, and the dashboard may be gone by now
         return f"The same rule as in {tool}, compared on {day(proved)}"
@@ -73,9 +74,11 @@ def says(board, number, place):
             return "This number couldn't be worked out on the data"
         if same is False:
             return f"{tool} shows {number['seen'] if isinstance(number['seen'], str) else formatted(number['seen'], number.get('format'))}"
-        return f"The same as in {tool}" if same else f"Not compared with {tool} yet"
+        return (equal if place in number.get("unsure", []) else f"The same as in {tool}") if same else f"Not compared with {tool} yet"
     if same is False:
         return number.get("apart", {}).get(place) or f"Not the same as in {tool}"
+    if same and place in number.get("unsure", []):
+        return equal
     if same:
         return f"The same as in {tool}" + ("" if place in number.get("every_part", []) else " in total, lowest and highest")
     return f"Not compared with {tool} yet"

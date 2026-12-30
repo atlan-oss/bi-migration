@@ -62,9 +62,9 @@ class RebuildTest(PageCase):
             return spec.get('subtitle'), [each['status'] for kind in ('tiles', 'charts') for each in spec['pages'][0][kind]]
         self.assertEqual(('None of these numbers is compared with Power BI yet.', ['', '']), made())
         self.assertEqual({'tiles': ['Revenue'], 'charts': ['n1 by region']}, self.good('rebuild', '--database', database)['still_to_compare'])
-        self.good('compare', send={'n1': '£190'})
+        self.good('compare', '--filters', 'none', send={'n1': '£190'})
         self.assertEqual((None, ['The same as in Power BI', 'Not compared with Power BI yet']), made())
-        self.good('compare', '--tile', 't2', '--database', database, send='region,N1\nNorth,150\nEast,60\nSouth,-20')
+        self.good('compare', '--filters', 'none', '--tile', 't2', '--database', database, send='region,N1\nNorth,150\nEast,60\nSouth,-20')
         self.assertEqual(('Every number here is the same as in Power BI.', ['', '']), made())
 
     def days_ago(self, days):
@@ -98,7 +98,7 @@ class RebuildTest(PageCase):
         """The dashboard may be switched off by then, so nobody can compare the new number."""
         database = self.chart('clusteredBarChart')
         self.good('check', '--database', database)
-        self.good('compare', send={'n1': '£190'})
+        self.good('compare', '--filters', 'none', send={'n1': '£190'})
         before = self.days_ago(3)
         with closing(sqlite3.connect(database)) as con:
             con.execute("INSERT INTO orders VALUES ('North', 10)")
@@ -113,7 +113,7 @@ class RebuildTest(PageCase):
         html = Path(page['file']).read_text(encoding='utf-8')
         self.assertIn('£200', html)
         self.assertIn(f'The same rule as in Power BI, compared on {before}', html)
-        self.good('compare', send={'n1': '£250'})
+        self.good('compare', '--filters', 'none', send={'n1': '£250'})
         self.assertIn('Power BI shows £250', Path(self.good('rebuild', '--database', database)['file']).read_text(encoding='utf-8'))
 
     def test_the_page_stays_ours_when_the_dashboard_is_read_again(self):
@@ -173,10 +173,10 @@ class RebuildTest(PageCase):
     def test_it_says_what_was_compared_and_what_the_dashboard_shows(self):
         database = self.chart('clusteredBarChart')
         self.good('check', '--database', database)
-        self.good('compare', send=[{'id': 'n1', 'parts': 1, 'total': 190}, {'id': 't2.n1', 'parts': 3, 'total': 190, 'low': -20, 'high': 150, 'low_at': 'South', 'high_at': 'North'}])
+        self.good('compare', '--filters', 'none', send=[{'id': 'n1', 'parts': 1, 'total': 190}, {'id': 't2.n1', 'parts': 3, 'total': 190, 'low': -20, 'high': 150, 'low_at': 'South', 'high_at': 'North'}])
         page = self.spec(database)
         self.assertEqual(('The same as in Power BI', 'The same as in Power BI in total, lowest and highest'), (page['tiles'][0]['status'], page['charts'][0]['status']))
-        self.good('compare', send={'n1': '£250'})
+        self.good('compare', '--filters', 'none', send={'n1': '£250'})
         self.assertEqual('Power BI shows £250', self.spec(database)['tiles'][0]['status'])
 
     def test_a_tile_whose_answer_is_a_name_is_on_the_page(self):
@@ -187,10 +187,10 @@ class RebuildTest(PageCase):
         self.good('describe', send={'n2': {'text': True}})
         page = self.spec(self.database())
         self.assertEqual([('Region 1', 'North', None, '')], [(each['title'], each['text'], each['value'], each['exact']) for each in page['tiles']])
-        self.good('compare', send={'n1': ' north '})
+        self.good('compare', '--filters', 'none', send={'n1': ' north '})
         board = boards.Dashboard(self.state / 'dashboards/shop')
         self.assertEqual('The same as in Power BI', rebuild.says(board, board.numbers['n1'], 'total'))
-        self.good('compare', send={'n1': 'East'})
+        self.good('compare', '--filters', 'none', send={'n1': 'East'})
         board = boards.Dashboard(self.state / 'dashboards/shop')
         self.assertEqual('Power BI shows East', rebuild.says(board, board.numbers['n1'], 'total'))
         self.assertNotIn('kept', board.numbers['n1'])

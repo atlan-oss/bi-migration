@@ -24,7 +24,7 @@ class ChartOrderTest(Case):
         self.labels, self.path = labels, path
 
     def export(self, values, labels=None):
-        return self.good('compare', '--tile', 't1', send='Axis,N1\n' + '\n'.join(f'{name},{value}' for name, value in zip(labels or self.labels, values)))
+        return self.good('compare', '--filters', 'none', '--tile', 't1', send='Axis,N1\n' + '\n'.join(f'{name},{value}' for name, value in zip(labels or self.labels, values)))
 
     def test_export_compares_each_month_even_when_the_facts_match(self):
         self.chart(['July 2025', 'August 2025', 'September 2025', 'October 2025', 'November 2025'],
@@ -33,10 +33,10 @@ class ChartOrderTest(Case):
         self.assertEqual(1, self.export([1, 100, 60, 40, 80])['counts']['right'])
         export = self.folder / 'chart.csv'
         export.write_text('Month,N1\nJuly 2025,1\nAugust 2025,100\nSeptember 2025,60\nOctober 2025,40\nNovember 2025,80\n', encoding='utf-8')
-        reply = self.good('compare', '--tile', 't1', export, '--database', self.path)
+        reply = self.good('compare', '--filters', 'none', '--tile', 't1', export, '--database', self.path)
         self.assertIn('3 of 5 months differ, such as September 2025: 50 on the data, 60 on the dashboard.', reply['differs'][0]['how'])
         export.write_text('Month,N1\nNovember 2025,70\nOctober 2025,60\nSeptember 2025,50\nAugust 2025,100\nJuly 2025,1\n', encoding='utf-8')
-        self.assertEqual(1, self.good('compare', '--tile', 't1', export, '--database', self.path)['counts']['right'])
+        self.assertEqual(1, self.good('compare', '--filters', 'none', '--tile', 't1', export, '--database', self.path)['counts']['right'])
         self.assertEqual(['t1'], self.good('numbers', 'n1')['numbers'][0]['every_part'])
         self.assertIn('every value matches', Path(self.good('keep')['list']).read_text(encoding='utf-8'))
         self.good('check', '--fresh', '--database', self.path)
@@ -129,8 +129,8 @@ class ChartOrderTest(Case):
         self.assertIn('NOT ISBLANK', query)
         self.assertIn('"yyyy-mm-dd"', query)
         seen = {**ours, 'total': 5000 * 875.7143, 'low': 875.7143, 'high': 875.7143, 'in_order': round(rank_sum * 875.7143, 4)}
-        self.assertEqual([], self.good('compare', send=[seen])['differs'])
-        self.assertEqual([], self.good('compare', send=[seen])['could_not_compare'])
+        self.assertEqual([], self.good('compare', '--filters', 'none', send=[seen])['differs'])
+        self.assertEqual([], self.good('compare', '--filters', 'none', send=[seen])['could_not_compare'])
 
     def test_money_rounding_on_a_chart_with_five_thousand_days(self):
         days = [str(date(2010, 1, 1) + timedelta(days=i)) for i in range(5000)]
@@ -140,7 +140,7 @@ class ChartOrderTest(Case):
         self.assertEqual([], self.export([displayed] * len(days))['differs'])
         seen = {'id': 't1.n1', 'parts': len(days), 'total': round(displayed * len(days), 4),
                 'low': displayed, 'high': displayed, 'in_order': round(displayed * len(days) * (len(days) + 1) / 2, 4)}
-        self.assertEqual([], self.good('compare', send=[seen])['differs'])
+        self.assertEqual([], self.good('compare', '--filters', 'none', send=[seen])['differs'])
 
     def test_connector_and_command_line_tool_return_the_order_fact(self):
         self.chart(['2024-06', '2024-07'], [('2024-06-01', 6), ('2024-07-01', 3)])
@@ -163,7 +163,7 @@ class ChartOrderTest(Case):
         command = f'"{sys.executable}" "{tool}" "{self.path}"'
         self.assertTrue(self.good('check', '--fresh', '--with', command)['done'])
         self.assertIn('same months', self.export([3, 6])['differs'][0]['how'])
-        reply = self.good('compare', '--tile', 't1', '--with', command, send='Month,N1\n2024-07,3\nJune 2024,6')
+        reply = self.good('compare', '--filters', 'none', '--tile', 't1', '--with', command, send='Month,N1\n2024-07,3\nJune 2024,6')
         self.assertEqual(1, reply['counts']['right'])
         self.assertEqual(['t1'], self.good('numbers', 'n1')['numbers'][0]['every_part'])
         reply = self.good('check', '--with', command + ' another')

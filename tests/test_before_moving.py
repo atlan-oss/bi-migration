@@ -102,6 +102,13 @@ class ThePagesThatMatter(Case):
         self.assertEqual({'n1', 'n2', 'n3'}, set(self.states()))
         self.assertEqual([], self.known()['lists'])
 
+    def test_someone_can_want_exactly_these(self):
+        reply = self.good('pages', 'Overview', '--only')
+        self.assertEqual(([], ['Detail', 'Tip', 'Costs']), (reply['come_along'], reply['left_out']))
+        fresh = three_pages()
+        before_moving.choose_as_before(fresh, self.known())
+        self.assertEqual(['t1'], [each['id'] for each in fresh['tiles']])
+
     def test_another_choice_brings_everything_back_with_what_was_known(self):
         self.good('check', '--database', self.database())
         self.good('pages', 'Costs')

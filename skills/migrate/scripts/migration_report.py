@@ -1,7 +1,7 @@
 """Summaries of what a dashboard contains and how its numbers were checked."""
 import metric
 import shown
-from board import MOVED, label, state
+from board import MOVED, label, not_confirmed, state
 
 CHART_COMPARISON = ("For each chart we compare how many parts it has, their total, the lowest and highest and where they are. "
                     "For dates and numbers a check of their order finds most values that stand in the wrong place. "
@@ -64,6 +64,8 @@ def how_it_was_checked(board, number):
         checked.append("total wasn't compared")
     if number.get("open_charts"):
         checked.append(f"not compared by {', '.join(board.tiles[number['open_charts'][0]]['by'])}")
+    if not_confirmed(number):
+        checked.append("filters on the dashboard were not confirmed")
     return ", ".join(checked)
 
 

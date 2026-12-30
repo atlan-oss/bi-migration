@@ -20,7 +20,7 @@ else:
 STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved")
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure")
 DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
@@ -193,12 +193,18 @@ def state(number):
     return "right"
 
 
+def not_confirmed(number):
+    """It is equal to the dashboard, and nobody said whether a filter was on there."""
+    return bool(number.get("agrees")) and any(number.get("compared", {}).get(place) for place in number.get("unsure", []))
+
+
 MOVED = ("right", "right in total", "right where compared")
 
 
 class Dashboard:
     def __init__(self, path):
         self.path, self.known = path, load(path / "dashboard.json")
+        self.filters_known = True   # False while numbers are compared of which nobody said whether a filter was on
         self.numbers = {each["id"]: each for each in self.known["numbers"]}
         self.tiles = {each["id"]: each for each in self.known["tiles"]}
         self.lists = {each["id"]: each for each in self.known.get("lists", [])}
@@ -248,7 +254,7 @@ class Dashboard:
         if number.get("agrees") is not False:
             number.pop("accepted_difference", None)
         for place, same in compared.items():   # the day on which the rule gave the dashboard's number, which newer data doesn't undo
-            if same:
+            if same and place not in number.get("unsure", []):
                 number.setdefault("proved", {}).setdefault(place, date.today().isoformat())
             elif same is False:
                 number.get("proved", {}).pop(place, None)
@@ -427,6 +433,10 @@ def carry_over(known, before):
                 number["every_part"] = places
             else:
                 number.pop("every_part", None)
+        unsure = [still.get(place, place) for place in was.get("unsure", []) if place == "total" or place in still]
+        number.pop("unsure", None)
+        if unsure:
+            number["unsure"] = unsure
         if any(place != "total" and place not in still and verdict is False for place, verdict in was.get("compared", {}).items()):
             number.pop("accepted_difference", None)
     ran = {(each["title"], each.get("sql")): each for each in before.get("lists", [])}

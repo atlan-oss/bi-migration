@@ -253,6 +253,8 @@ def forget_comparison(number, place):
         number["every_part"].remove(place)
         if not number["every_part"]:
             number.pop("every_part")
+    if place in number.get("unsure", []):
+        number["unsure"].remove(place)
     if place == "total":
         number.pop("seen", None)
 

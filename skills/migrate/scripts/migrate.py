@@ -5,7 +5,7 @@
                                                         have another place now, such as --moved OLD_DB.SALES=NEW_DB.MART
     migrate.py begin                                    a dashboard of any other tool, tile by tile, as JSON on standard input: its own queries, or
                                                         what a screenshot shows and SQL written for it
-    migrate.py pages [PAGE ...] [--all]                 the dashboard's pages, or only these from now on, with the ones that they open
+    migrate.py pages [PAGE ...] [--only] [--all]        the dashboard's pages, or only these from now on, with the ones that they open. With --only: without them
     migrate.py look [--with COMMAND]                    what can't be moved and why, before anything runs. With --with, --database FILE or --connector:
                                                         also whether its tables can be read and its fixed values are still in the data
     migrate.py connection                               which of the Snowflake CLI's connections reaches this dashboard's tables
@@ -19,13 +19,15 @@
                                                         failed once more. With --fresh: everything, after the data or report changed
     migrate.py results [FILE]                           what they returned
     migrate.py dashboard [--fetch] [--without ID ...]   Power BI's own numbers: a query to paste there, or fetched with the person's sign-in
-    migrate.py compare [FILE] [--tile ID]               the dashboard's own numbers, as the person reads or exports them
+    migrate.py compare [FILE] [--tile ID]               the dashboard's own numbers, as the person reads or exports them. With --filters none when
+                                                        nobody had a filter on there, or what the filter was
                                                         With --tile and --with COMMAND or --database FILE: compare each part
     migrate.py keep [--also ID ...] [--drop NAME ...]    keep what is right as rules, or drop rules gone from the dashboard
     migrate.py offered                                  remember that sharing was offered in this project
     migrate.py mention-trident                          remember that the link to request access was shown in this project
     migrate.py metrics WORKSPACE_ID [--without ID ...]  the kept rules as metrics for Atlan Trident, in a file
     migrate.py shared WORKSPACE_ID                      which metric each one became there: {"Revenue": "metric_..."}
+    migrate.py steps [--rebuild]                        how far this move is, for the app's own task list. With --rebuild: they want a new page too
     migrate.py list                                     every dashboard in this project, and how far it is
 
 Add --dashboard NAME when there are several. Every command prints one JSON object. It writes to .atlan-analytics/ in the project folder,
@@ -54,6 +56,7 @@ import comparisons  # noqa: E402
 import metric  # noqa: E402
 import migration_report  # noqa: E402
 import power_bi_queries  # noqa: E402
+import progress  # noqa: E402
 import runtime  # noqa: E402
 import shown  # noqa: E402
 import snowflake_connection  # noqa: E402
@@ -179,7 +182,7 @@ def command_pages(project, options):
         before_moving.whole(board.known)
         save(board.path / "dashboard.json", board.known)
     elif options.pages:
-        chosen, along, left = before_moving.choose(board.known, options.pages)
+        chosen, along, left = before_moving.choose(board.known, options.pages, options.only)
         save(board.path / "dashboard.json", board.known)
         return {"ok": True, "chosen": chosen, "come_along": along, "left_out": left, "numbers": len(board.known["numbers"])}
     return {"ok": True, "pages": before_moving.list_pages(board.known), **({"chosen": board.known["pages_chosen"]} if "pages_chosen" in board.known else {})}
@@ -390,12 +393,13 @@ def with_what_they_saw(board, reply):
     given = {each["id"]: each.pop("shows") for each in board.numbers.values() if "shows" in each and "value" in each} if reply.get("done") else {}
     if not given:
         return reply
+    board.filters_known = bool(board.known.get("filters"))   # one that was on is part of the SQL
     try:
         unclear = comparisons.compare_shown(board, given)
     except Problem as error:
         unclear = [str(error)]
     found = compared(board, unclear)
-    return {**reply, **{field: found[field] for field in ("counts", "differs", "could_not_compare") if found[field]}}
+    return {**reply, **{field: found[field] for field in ("counts", "differs", "could_not_compare", "filters_not_confirmed") if found.get(field)}}
 
 
 def command_dashboard(project, options):
@@ -430,17 +434,23 @@ def command_dashboard(project, options):
 
 def compared(board, unclear=()):
     board.save()
+    unsure = [label(each) for each in board.numbers.values() if boards.not_confirmed(each)]
     differs = [{"id": each["id"], "name": label(each), "how": migration_report.how_it_differs(board, each), "formula": (each.get("formula") or "")[:400]}
                for each in board.numbers.values() if state(each) == "differs"]
     return {"ok": True, "counts": board.counts(), "differs": differs, "could_not_compare": list(unclear),
             "not_compared": [label(each) for each in board.numbers.values() if state(each) == "not compared"],
             "charts_not_compared": [f"{tile['id']} {tile['page']}: {tile['title']}" for tile in board.tiles.values() if tile["by"] and any(
                 "error" not in found and board.numbers[name].get("compared", {}).get(tile["id"]) is None for name, found in tile.get("checked", {}).items())],
-            "right_in_total_only": [f"{each['id']} {label(each)}: {migration_report.how_it_was_checked(board, each)}" for each in board.numbers.values() if state(each) == "right in total"]}
+            "right_in_total_only": [f"{each['id']} {label(each)}: {migration_report.how_it_was_checked(board, each)}" for each in board.numbers.values() if state(each) == "right in total"],
+            **({"filters_not_confirmed": unsure} if unsure else {})}
 
 
 def command_compare(project, options):
     board, text = boards.current(project, options.dashboard), text_from(options)
+    said = " ".join((options.filters or "").split())
+    if said and said.casefold() not in ("none", "no"):
+        raise Problem(f"These were read with a filter on ({said[:200]}), and the numbers here count without it. So nothing was compared. Ask for them once more without that filter.")
+    board.filters_known = bool(said)
     if options.tile:
         database = Path(options.database).expanduser().resolve() if options.database else None
         if database and options.command_line:
@@ -454,6 +464,7 @@ def command_compare(project, options):
     if board.known["tool"] == "other":   # rows with an id are what our own check returns
         raise Problem('Give the numbers as they stand on the dashboard: {"Revenue": "$1,204,310"}. For a chart, its exported data with --tile.')
     if isinstance(given, list) and given and all("id" in row for row in given):
+        board.filters_known = True   # our query to Power BI holds the report's own filters, and nothing that someone clicked
         return compared(board, comparisons.compare_rows(board, given))
     raise Problem('Give the numbers as JSON, {"Revenue": "1.2M", "Margin": "34.1%"}, or what Power BI returned for its query.')
 
@@ -522,7 +533,7 @@ def command_keep(project, options):
     gone = {key: rule["name"] for key, rule in by_name.items() if rule.get("dashboard") == board.path.name and key not in active}
     if not ran and not gone:
         raise Problem("Nothing has run on the data yet. Run check first, so that only numbers that work are kept.")
-    reply = {"moved": [], "moved_in_total_only": [], "moved_where_compared": [], "kept_but_not_compared": [], "kept_although_it_differs": [],
+    reply = {"moved": [], "moved_but_filters_not_confirmed": [], "moved_in_total_only": [], "moved_where_compared": [], "kept_but_not_compared": [], "kept_although_it_differs": [],
              "not_kept": [], "has_another_rule": [], "no_longer_kept": []}
     for name in options.drop:
         key = name.casefold()
@@ -550,6 +561,8 @@ def command_keep(project, options):
             continue
         number["kept"] = rule["name"]
         reply["moved" if kind in boards.MOVED else "kept_although_it_differs" if kind == "differs" else "kept_but_not_compared"].append(rule["name"])
+        if kind in boards.MOVED and boards.not_confirmed(number):
+            reply["moved_but_filters_not_confirmed"].append(rule["name"])
         if kind == "right in total":
             reply["moved_in_total_only"].append(rule["name"])
         if kind == "right where compared":
@@ -810,6 +823,14 @@ def into_claude(board, options):
             "next": "Write each file as the document at its path, in this order. One that exists there already needs its version, from reading it first."}
 
 
+def command_steps(project, options):
+    known = boards.dashboards(project)
+    board = boards.current(project, options.dashboard) if known and (options.dashboard or len(known) == 1) else None
+    if board is None and len(known) > 1:
+        raise Problem("Say which dashboard, with --dashboard NAME.", dashboards=list(known))
+    return {"ok": True, "steps": progress.steps(board, options.rebuild)}
+
+
 def command_list(project, options):
     rows = []
     for path in boards.dashboards(project).values():
@@ -843,7 +864,7 @@ def parse(arguments):
     file = (("file",), {"nargs": "?"})
     add("page", page.command, (("--file",), {"action": "store_true"}))
     add("read", command_read, (("where",), {}), (("--dialect",), {}), (("--moved",), {"nargs": "+", "default": []}))
-    add("pages", command_pages, (("pages",), {"nargs": "*"}), (("--all",), {"action": "store_true"}))
+    add("pages", command_pages, (("pages",), {"nargs": "*"}), (("--all",), {"action": "store_true"}), (("--only",), {"action": "store_true"}))
     add("look", command_look, file, (("--database",), {}), (("--with",), {"dest": "command_line"}), (("--connector",), {"action": "store_true"}),
         (("--results",), {"action": "store_true"}))
     add("connection", command_connection)
@@ -855,7 +876,7 @@ def parse(arguments):
         (("--with",), {"dest": "command_line"}))
     add("results", command_results, file)
     add("dashboard", command_dashboard, (("--fetch",), {"action": "store_true"}), (("--without",), {"nargs": "+", "default": []}))
-    add("compare", command_compare, file, (("--tile",), {}), (("--database",), {}), (("--with",), {"dest": "command_line"}))
+    add("compare", command_compare, file, (("--filters",), {}), (("--tile",), {}), (("--database",), {}), (("--with",), {"dest": "command_line"}))
     add("keep", command_keep, (("--also",), {"nargs": "+", "default": []}), (("--drop",), {"nargs": "+", "default": []}))
     add("offered", command_sharing)
     add("mention-trident", command_sharing)
@@ -863,6 +884,7 @@ def parse(arguments):
     add("shared", command_shared, (("workspace",), {}))
     add("rebuild", command_rebuild, file, (("--database",), {}), (("--with",), {"dest": "command_line"}),
         (("--claude",), {"action": "store_true"}), (("--address",), {}), (("--uploaded",), {}))
+    add("steps", command_steps, (("--rebuild",), {"action": "store_true"}))
     add("list", command_list)
     return parser.parse_args(arguments)
 

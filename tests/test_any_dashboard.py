@@ -10,7 +10,7 @@ import by_hand
 
 
 def tiles(*more, revenue="260", **about):
-    return {"dashboard": "Shop floor", "tool": "Metabase", "from": "a screenshot of 28 December", "dialect": "sqlite", "tiles": [
+    return {"dashboard": "Shop floor", "tool": "Metabase", "from": "a screenshot of 28 December", "dialect": "sqlite", "filters": "none", "tiles": [
         {"page": "Today", "title": "Revenue", "visual": "card", "format": "$#,##0", "shows": revenue, "meaning": "All money.", "sql": "SELECT SUM(o.amount) AS v FROM shop.orders o"},
         {"page": "Today", "title": "Revenue by region", "number": "Revenue", "visual": "bar", "by": {"Region": "text"},
          "sql": "SELECT o.region AS region, SUM(o.amount) AS v FROM shop.orders o GROUP BY o.region"}, *more], **about}
@@ -33,7 +33,7 @@ class AnyDashboard(Case):
         html = (self.project / "shop-floor-dashboard.html").read_text(encoding="utf-8")
         for words in ("The same as in Metabase", "Not compared with Metabase yet", "$260", "South"):
             self.assertIn(words, html)
-        self.good("compare", "--tile", "t2", "--database", self.folder / "data.sqlite", send="Region,Revenue\nNorth,150\nSouth,110\n")
+        self.good("compare", "--filters", "none", "--tile", "t2", "--database", self.folder / "data.sqlite", send="Region,Revenue\nNorth,150\nSouth,110\n")
         kept = self.good("keep")
         self.assertEqual(["Revenue"], kept["moved"])
         rule, = json.loads((self.state / "definitions.json").read_text(encoding="utf-8"))["definitions"]
@@ -68,9 +68,9 @@ class AnyDashboard(Case):
                 done = self.good("check", "--database", database, "--fresh")
                 self.assertEqual({"not compared": 1}, done["counts"])
                 self.assertIn("rounded", done["could_not_compare"][0])
-        self.assertIn("rounded", self.good("compare", send={"Revenue": "0.3K"})["could_not_compare"][0])
-        self.assertEqual({"right in total": 1}, self.good("compare", send={"Revenue": "260"})["counts"])
-        self.assertEqual({"differs": 1}, self.good("compare", send={"Revenue": "0.9K"})["counts"], "a rounded number can still show that it is wrong")
+        self.assertIn("rounded", self.good("compare", "--filters", "none", send={"Revenue": "0.3K"})["could_not_compare"][0])
+        self.assertEqual({"right in total": 1}, self.good("compare", "--filters", "none", send={"Revenue": "260"})["counts"])
+        self.assertEqual({"differs": 1}, self.good("compare", "--filters", "none", send={"Revenue": "0.9K"})["counts"], "a rounded number can still show that it is wrong")
 
     def test_how_many_digits_are_enough(self):
         database = self.database("CREATE TABLE orders (region TEXT, amount REAL); INSERT INTO orders VALUES ('N', 174201.4);")
@@ -106,7 +106,7 @@ class AnyDashboard(Case):
             {**by, "number": "Revenue", "sql": "SELECT o.region AS region, SUM(o.amount) AS v FROM shop.orders o GROUP BY o.region"},
             {**by, "number": "Orders", "sql": "SELECT o.region AS region, COUNT(*) AS v FROM shop.orders o GROUP BY o.region"}]})
         self.good("check", "--database", self.database())
-        done = self.good("compare", "--tile", "t1", "--database", self.folder / "data.sqlite", send="Region,Revenue,Orders\nNorth,150,2\nSouth,110,2\n")
+        done = self.good("compare", "--filters", "none", "--tile", "t1", "--database", self.folder / "data.sqlite", send="Region,Revenue,Orders\nNorth,150,2\nSouth,110,2\n")
         self.assertEqual({"right": 2}, done["counts"])
 
     def test_the_same_dashboard_again_keeps_what_is_the_same(self):
@@ -160,7 +160,7 @@ class AnyDashboard(Case):
         self.begin()
         database = self.database()
         self.good("check", "--database", database)
-        done = self.good("compare", "--tile", "t2", "--database", database, send="Region,Revenue\nNorth,0.2K\nSouth,0.1K\n")
+        done = self.good("compare", "--filters", "none", "--tile", "t2", "--database", database, send="Region,Revenue\nNorth,0.2K\nSouth,0.1K\n")
         self.assertIn("rounded", done["could_not_compare"][0])
         self.assertEqual({"right in total": 1}, done["counts"])
 
@@ -191,8 +191,8 @@ class AnyDashboard(Case):
         self.assertEqual(["Revenue: £#,##0K would show 174,201 as £174,201K. It shows the plain number now."], done["formats_left_out"])
         self.assertEqual({"not compared": 1}, done["counts"])
         self.good("rebuild", "--database", database)
-        self.good("compare", send={"Revenue": "£174,201"})
-        self.good("compare", "--tile", "t2", "--database", database, send="Region,Revenue\nNorth,150000\nSouth,24201\n")
+        self.good("compare", "--filters", "none", send={"Revenue": "£174,201"})
+        self.good("compare", "--filters", "none", "--tile", "t2", "--database", database, send="Region,Revenue\nNorth,150000\nSouth,24201\n")
         self.good("keep")
         self.good("rebuild", "--database", database)
         items = Path(self.good("metrics", "workspace_01team")["file"])

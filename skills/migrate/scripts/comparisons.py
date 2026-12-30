@@ -23,11 +23,20 @@ SYMBOLS = {"$": DOLLARS, "€": {"EUR"}, "£": {"GBP"}, "₹": {"INR"}, "¥": {"
 CURRENCY_AT = re.compile(r"^[ (+\-−]*([a-z]{3})\s*\d|\d\s*([a-z]{3})[ )]*$", re.I)
 
 
+def note_filters(board, number, place):
+    """Whether someone said that no filter was on where this was read. Without that, equal can be chance."""
+    unsure = [each for each in number.get("unsure", []) if each != place] + [place] * (not board.filters_known)
+    number.pop("unsure", None)
+    if unsure:
+        number["unsure"] = unsure
+
+
 def compare_total(board, number, seen, same):
     compared = number.setdefault("compared", {})
     if (same is False or compared.get("total") is False) and (compared.get("total"), number.get("seen")) != (same, seen):
         number.pop("accepted_difference", None)
     number["seen"], compared["total"] = seen, same
+    note_filters(board, number, "total")
     board.update_verdict(number)
 
 
@@ -137,6 +146,7 @@ def compare_facts(board, tile, number, seen, found, order=None, places_read=True
         else:
             seen_in_charts[place] = evidence
     compared[place] = same
+    note_filters(board, number, place)
     board.update_verdict(number)
 
 
@@ -443,6 +453,7 @@ def compare_parts(board, tile, number, cells, rows, value_key):
     if how:
         number.setdefault("apart", {})[place] = how
     number.setdefault("compared", {})[place] = not different
+    note_filters(board, number, place)
     board.update_verdict(number)
     return True
 

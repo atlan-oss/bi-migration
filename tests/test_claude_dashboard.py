@@ -103,7 +103,7 @@ class ClaudeDashboardTest(PageCase):
     def test_a_comparison_changes_the_file_and_not_the_page(self):
         database = self.ready()
         self.rebuilt(database)
-        self.good('compare', send={'n1': '£250'})
+        self.good('compare', '--filters', 'none', send={'n1': '£250'})
         first, second = self.rebuilt(database, '/_blob/fedcba9876543210fedcba9876543210')
         self.assertIn('Power BI shows £250', [row['state'] for row in self.rows(first)])
         self.assertEqual('unchanged', second['page'])

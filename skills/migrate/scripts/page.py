@@ -19,7 +19,9 @@ NOTICE = "This file holds names, formulas, SQL and totals. Review it before send
 TEMPLATE = Path(__file__).with_name("page.html")
 STATES = {**dict.fromkeys(boards.MOVED, "Matches"), "differs": "Differs", "not translated": "Didn't move",
           "fails": "Didn't move", "not compared": "Not compared", "not run": "Not compared"}
-ORDER = {name: index for index, name in enumerate(("Differs", "Didn't move", "Not compared", "Matches in total only", "Matches the parts compared", "Matches"))}
+UNSURE = {"Matches in total only": "Equal in total only, filters not confirmed", "Matches the parts compared": "Equal where compared, filters not confirmed",
+          "Matches": "Equal, filters not confirmed"}
+ORDER = {name: index for index, name in enumerate(("Differs", "Didn't move", "Not compared", *UNSURE.values(), "Matches in total only", "Matches the parts compared", "Matches"))}
 
 
 REFUSALS = (
@@ -121,6 +123,8 @@ def number_row(board, n, rule, parsed):
     verdict = {"right in total": "Matches in total only", "right where compared": "Matches the parts compared"}.get(kind, STATES[kind])
     if kind == "right in total" and any(same for place, same in compared.items() if place != "total"):
         verdict = "Matches the parts compared"
+    if kind in boards.MOVED and boards.not_confirmed(n):
+        verdict = UNSURE[verdict]
     charts = []
     for tile in tiles:
         if not tile["by"]:

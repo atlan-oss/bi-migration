@@ -37,6 +37,7 @@ def whole(known):
     """The dashboard with every page again. What was found out about a page that was left out is still there."""
     aside = known.pop("set_aside", {})
     known.pop("pages_chosen", None)
+    known.pop("only_these", None)
     for field, rows in aside.items():
         known[field] = in_order([*known.get(field, []), *rows])
     return known
@@ -46,8 +47,8 @@ def pages_of(known):
     return list(dict.fromkeys(each["page"] for each in [*known["tiles"], *known.get("lists", [])]))
 
 
-def choose(known, wanted):
-    """Keep the pages that were asked for and those that they open, and set the others aside. Returns what came along and what is left out."""
+def choose(known, wanted, only=False):
+    """Keep the pages that were asked for and, without `only`, those that they open. Set the others aside. Returns what came along and what is left out."""
     whole(known)
     pages = pages_of(known)
     called = {plain(page): page for page in pages}
@@ -56,7 +57,7 @@ def choose(known, wanted):
         raise Problem("There is no page with that name.", no_such_page=missing, pages=pages)
     chosen = list(dict.fromkeys(called[plain(name)] for name in wanted))
     kept, along = list(chosen), []
-    for page in kept:   # it grows while it is read
+    for page in () if only else kept:   # it grows while it is read
         for target in known.get("page_links", {}).get(page, []):
             opened = called.get(plain(target))
             if opened and opened not in kept:
@@ -70,7 +71,7 @@ def choose(known, wanted):
         shown = {name for each in known["tiles"] for name in each["numbers"]}
         aside["numbers"] = [each for each in known["numbers"] if each["id"] not in shown]
         known["numbers"] = [each for each in known["numbers"] if each["id"] in shown]
-        known.update(set_aside=aside, pages_chosen=chosen)
+        known.update(set_aside=aside, pages_chosen=chosen, **({"only_these": True} if only else {}))
     return chosen, along, left
 
 
@@ -79,7 +80,7 @@ def choose_as_before(known, before):
     there = {plain(page) for page in pages_of(known)}
     still = [page for page in before.get("pages_chosen", []) if plain(page) in there]
     if still:
-        choose(known, still)
+        choose(known, still, before.get("only_these", False))
 
 
 def list_pages(known):

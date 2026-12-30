@@ -10,12 +10,12 @@ from board import Problem, label, on_its_own
 from comparisons import CURRENCIES
 from page import formatted
 
-ABOUT = {"dashboard": str, "tool": str, "from": str, "dialect": str, "tiles": list}
+ABOUT = {"dashboard": str, "tool": str, "from": str, "dialect": str, "filters": str, "tiles": list}
 TILE = {"page": str, "title": str, "number": str, "visual": str, "by": dict, "sql": str, "shows": str, "format": str, "meaning": str, "formula": str, "subtitle": str}
 UNKNOWN = "the dashboard"   # as in: the same as in the dashboard
 NO_NAME = re.compile(r"(?:unknown|not known|none|n/a|screenshot|picture|image)\b", re.I)
 KINDS = {"date": "date", "number": "number", "text": "string"}
-EXAMPLE = ('{"dashboard": "Sales", "tool": "Metabase", "from": "a screenshot of 28 December", "dialect": "snowflake", "tiles": [{"page": "Overview", "title": "Revenue", '
+EXAMPLE = ('{"dashboard": "Sales", "tool": "Metabase", "from": "a screenshot of 28 December", "dialect": "snowflake", "filters": "none", "tiles": [{"page": "Overview", "title": "Revenue", '
            '"visual": "card", "format": "$#,##0", "shows": "$1,204,310", "sql": "SELECT SUM(o.amount) AS v FROM sales.orders o"}, {"page": "Overview", '
            '"title": "Revenue by month", "number": "Revenue", "visual": "line", "by": {"Month": "date"}, "sql": "SELECT ... AS month, SUM(o.amount) AS v ... GROUP BY 1"}]}')
 
@@ -93,7 +93,7 @@ def column_of(sql):
 
 
 def board_from(given):
-    about = {"tool": UNKNOWN, **checked(given, ABOUT, set(ABOUT) - {"tool"}, "The dashboard")}
+    about = {"tool": UNKNOWN, **checked(given, ABOUT, set(ABOUT) - {"tool", "filters"}, "The dashboard")}
     if NO_NAME.match(about["tool"]):
         about["tool"] = UNKNOWN
     if len(about["tool"]) > 40 or "\n" in about["tool"]:
@@ -148,4 +148,5 @@ def board_from(given):
         else:
             number["why"] = "There is no SQL for it yet."
     return {"dashboard": about["dashboard"], "tool": "other", "tool_name": about["tool"], "dialect": about["dialect"].lower(), "source": about["from"], "read_on": date.today().isoformat(),
+            **({"filters": about["filters"]} if "filters" in about else {}),
             "parameters": [], "lists": [], "tables": [{"name": "", "called": "", "columns": columns}], "numbers": list(numbers.values()), "tiles": list(tiles.values())}
