@@ -29,6 +29,9 @@ def note_filters(board, number, place):
     number.pop("unsure", None)
     if unsure:
         number["unsure"] = unsure
+    days = {**number.pop("refreshed", {}), place: board.refreshed}
+    if days := {each: day for each, day in days.items() if day}:
+        number["refreshed"] = days
 
 
 def compare_total(board, number, seen, same):

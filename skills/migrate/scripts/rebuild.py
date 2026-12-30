@@ -7,6 +7,7 @@ import re
 
 from board import Problem, label, state
 from checks import axis, chart_rows
+from migration_report import without_a_day
 from comparisons import ordered_places, place_text, say_place, tile_queries
 from page import formatted, name_of
 import shown
@@ -65,7 +66,7 @@ def tool_of(board):
 def says(board, number, place):
     tool = tool_of(board)
     kind, same = state(number), number.get("compared", {}).get(place)
-    equal = f"Equal to {tool}, but filters and date are not confirmed"
+    equal = f"Equal to {tool}, but filters are not confirmed"
     proved = number.get("proved", {}).get(place) if same is None and kind not in ("not translated", "fails") else None
     if proved:   # newer data came in since, and the dashboard may be gone by now
         return f"The same rule as in {tool}, compared on {day(proved)}"
@@ -144,6 +145,8 @@ def drawn_chart(board, tile, number, found):
     else:
         ordered.sort(key=lambda each: -each[1]["value"])
     chart["parts"] = [part for _, part in ordered]
+    if number.get("compared", {}).get(tile["id"]) is not None and changed_since(tile.get("checked", {}).get(number["id"], {}), chart["parts"]):
+        chart["status"] = "The data has changed since this was compared"
     if (shown.as_number(rows[0].get("part_count")) or 0) > len(rows):
         chart["note"] = " ".join(filter(None, (chart["note"], f"Only the first {len(rows):,} parts.")))
     return chart
@@ -179,7 +182,16 @@ def spec(board, parts):
     return {"title": name_of(board), **shared, "pages": list(pages.values()), "missing": missing, **from_day(board)}, missing, waiting
 
 
+def changed_since(facts, parts):
+    """Whether the rows that are drawn now add up to something else than the ones that were compared."""
+    values = [part["value"] for part in parts]
+    now = dict(zip(("total", "low", "high"), (sum(values), min(values), max(values)))) if values else {}
+    before = {fact: shown.as_number(facts.get(fact)) for fact in now}
+    return any(before[fact] is not None and abs(before[fact] - value) > 1e-6 * max(1, abs(value)) for fact, value in now.items())
+
+
 def from_day(board):
     if "ran_day" not in board.known:
         return {}
-    return {"footer": f"The numbers are from {day(board.known['ran_day'])}. This page doesn't update by itself. For newer ones, ask your AI tool in this project to refresh the dashboard."}
+    asked = f" Nobody said when {tool_of(board)} was refreshed last, so the numbers it was compared with can be from another day." if any(map(without_a_day, board.numbers.values())) else ""
+    return {"footer": f"The numbers are from {day(board.known['ran_day'])}. This page doesn't update by itself. For newer ones, ask your AI tool in this project to refresh the dashboard." + asked}

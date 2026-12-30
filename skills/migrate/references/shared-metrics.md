@@ -3,16 +3,16 @@
 Each kept number becomes a metric that the team, and their AI tools, can look up. The query behind each of its charts becomes a saved query, linked to the
 metric. Do this only after a yes.
 
-Read [the workspace page](workspace.md) first, or [Connect to Atlan Trident](connect.md) when they aren't signed in. `TRIDENT` below is
+Not signed in yet: [Connect to Atlan Trident](connect.md) first. Ask nothing before step 2, not even for the workspace. `TRIDENT` below is
 `python3 "<this skill's folder>/scripts/trident.py"`. For `objective` and `rationale`, write only "Save a dashboard's metrics".
 
-1. **Look first, and send nothing.** Take the workspace they named, or the one that [the workspace page](workspace.md) recommends.
+1. **Look first, and send nothing.** Take the workspace they named, or `personal_workspace_id` from `registry__list_workspaces`.
    - What is there already? `registry__list_artifacts` with `kind` `metric`, the `workspace_id`, `limit` 500 and `select` `["items[].name", "items[].id"]`.
    - `MIGRATE metrics <workspace id>` makes the file in the project and says what the save would do: `new`, `changes` with what changes in each, `queries` that go along,
      `not_compared`, and `left_out` with the reason. It makes each metric from the kept rule's own SQL, with the breakdowns that the dashboard's charts and lists show. Never write or change one by hand.
    - A metric of someone else's has the same name: read it with `registry__get_artifact`, and show both rules. Trident refuses a second one with that name: leave ours out, or give it a clearer
      name with `MIGRATE describe`, then `MIGRATE keep` and `MIGRATE metrics` again.
-2. **Then ask once, for all of it:** which workspace and who can open it there, as [the workspace page](workspace.md) says, and what the look gave, in a few lines: "New: Revenue, Orders, and the queries
+2. **Then ask once, for all of it.** Now read [the workspace page](workspace.md). In one message: what the look gave, in a few lines, and then which workspace and who can open it there. For example: "New: Revenue, Orders, and the queries
    behind 3 charts. Changes: Margin, its formula. Not compared with Power BI yet: Waste. Stays here: Rank, because it only means something inside its chart." Propose to leave out those that hold a
    period or a place in a list, such as "previous month" or a rank: they match the dashboard, and mislead a team that asks for them without a month. Their answer to this is the yes.
 3. **They chose another workspace, or left some out:** run step 1 again for that one, with `--without <id> ...`. Go on without a second question when it gives the same. When something changes there, or a name
@@ -34,7 +34,7 @@ Read [the workspace page](workspace.md) first, or [Connect to Atlan Trident](con
    steps 4 to 6 again with the same file. It never makes a second metric.
 8. **The queries behind the charts:** `MIGRATE queries <workspace id>` makes their file, with `--without <tile id> ...` for the ones they leave out. Save it with steps 4 to 6,
    with `kind` `sql_query`. Then `MIGRATE shared <workspace id> --queries`, with the name and id of each: `{"Revenue by month": "sql_query_..."}`. It returns `links`: give them, as
-   they are, to `registry__relate_artifacts` in one call, and when each of them is `ok`, run `MIGRATE shared <workspace id> --linked`. After a `conflict`, `queries` takes `--taken "Revenue by month" ...` as well. When it says that there is no chart, go on. When this step fails, the metrics are saved all the same: say which
+   they are, to `registry__relate_artifacts` in one call, and give its whole reply to `MIGRATE shared <workspace id> --linked` on stdin. `still_to_link` names what Trident refused. After a `conflict`, `queries` takes `--taken "Revenue by month" ...` as well. When it says that there is no chart, go on. When this step fails, the metrics are saved all the same: say which
    queries aren't.
 9. **Read back what stands there:** `registry__get_artifact` with `artifact_id` for each id from steps 6 and 8, up to 8 at a time through `mcp__call_read_tools`, each with `select` `["id",
    "is_released", "metadata.definition_sha256"]`. That code is Trident's fingerprint of the whole definition: the SQL, the filters and whether it was compared. Give the replies as they came, as one JSON list, to

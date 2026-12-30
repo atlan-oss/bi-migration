@@ -27,7 +27,7 @@ class LikeWithLikeTest(PageCase):
     def test_when_nobody_said_it_is_equal_and_not_the_same(self):
         reply = self.good('compare', send={'n1': '£190'})
         self.assertEqual(['N1'], reply['filters_not_confirmed'])
-        self.assertEqual('Equal to Power BI, but filters and date are not confirmed', self.said())
+        self.assertEqual('Equal to Power BI, but filters are not confirmed', self.said())
         self.good('compare', '--filters', 'none', send={'n1': '£190'})   # they said it afterwards
         self.assertEqual('The same as in Power BI', self.said())
 
@@ -75,7 +75,7 @@ class LikeWithLikeTest(PageCase):
         self.good('keep')
         moved = (self.state / 'dashboards/shop/what-moved.md').read_text(encoding='utf-8')
         self.assertIn('0 of 1 numbers moved', moved)
-        self.assertIn('## Equal, but filters and date are not confirmed', moved)
+        self.assertIn('## Equal, but filters are not confirmed', moved)
         self.assertEqual({'right in total': 1}, self.good('compare', '--filters', 'none', send={'n1': '£190'})['counts'])
 
 
@@ -131,7 +131,7 @@ class GivenByHandTest(Case):
         self.assertEqual('The same as in Looker', self.begin(filters='none'))
 
     def test_a_screenshot_that_does_not_say(self):
-        self.assertEqual('Equal to Looker, but filters and date are not confirmed', self.begin())
+        self.assertEqual('Equal to Looker, but filters are not confirmed', self.begin())
         self.assertNotIn('unsure', json.dumps(self.good('numbers')))
 
 

@@ -91,7 +91,7 @@ filters still fit your data."
 
 - **`tables_not_read`:** those tiles would be missing. Name the tables and ask: go on without them, choose other pages, or stop until they have access.
 - **`values_that_differ`:** say what it means, in one line each: "The filter on Fixing and clearing up names snagging, and your data has no such task type any more." Don't change the
-  filter: the dashboard counts it like that.
+  filter: the dashboard counts it like that. Under `written_otherwise`, the data has the same word in other letters, such as ACTIVE for Active, and the query finds none of it: say so, and that the number can be too low.
 - **`stay_out`:** no question. You write their SQL in step 5.
 
 Then the numbers:
@@ -141,12 +141,12 @@ Use what they gave already: a screenshot from step 1 or a number in the chat cou
    view**, pastes it, runs it and copies the result. In the browser it is **Write DAX queries** on the semantic model. Give what they paste
    to `MIGRATE compare`, on stdin.
 3. **Tableau, any other tool, or when neither works:** ask for the numbers as they see them, or a screenshot. In the same message, ask once: "Is a filter or a bookmark on? If so,
-   which?" Send the numbers to `MIGRATE compare --filters none` as they are written: `{"Revenue": "1.2M", "Margin": "34.1%"}`. For a chart, its exported data:
+   which? And when was it refreshed last?" When they name the day, add `--refreshed 2026-12-29`. When they don't, go on: the page and the rules say that nobody named it. Send the numbers to `MIGRATE compare --filters none` as they are written: `{"Revenue": "1.2M", "Margin": "34.1%"}`. For a chart, its exported data:
    `MIGRATE compare --filters none --tile t3 <file.csv>`, with the same `--with` or `--database` as in step 3 when you used one: then every value is compared, not
    only the total, the lowest and the highest. With a connector the reply has `every_value`: do what it says. A share, a rank or a running total can only be compared with an export.
    - **`--filters none`** is for a "no" from them, or a screenshot that shows every filter and none is set. Then don't ask.
    - **A filter was on:** give its name, such as `--filters "Region is North"`. Nothing is compared then: ask for the numbers without it.
-   - **They didn't say:** leave it out, and don't ask a second time. An equal number then comes back under `filters_not_confirmed`, and hasn't moved until they answer. Say "equal, but filters and date
+   - **They didn't say:** leave it out, and don't ask a second time. An equal number then comes back under `filters_not_confirmed`, and hasn't moved until they answer. Say "equal, but the filters
      aren't confirmed", and never "the same as in Power BI": with another filter it can be chance. Say what settles it: "Tell me if no filter was on, and I'll note it."
 4. **They can't look now:** go on, and say that these numbers aren't compared yet. They can be later.
 

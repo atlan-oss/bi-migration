@@ -1,0 +1,226 @@
+"""Nothing is called done, the same or saved before that is proven. Each of these was said too early once."""
+import json
+import os
+from pathlib import Path
+import sqlite3
+import unittest
+from unittest.mock import Mock
+
+from test_claude_dashboard import ADDRESS, FILE
+from test_migrate import Case, number, shop, tile
+from test_rebuild import PageCase
+import board as boards
+import before_moving
+import migrate
+
+OTHER = '/_blob/fedcba9876543210fedcba9876543210'
+WORKSPACE = 'workspace_01abc'
+
+
+class AnotherDatabaseTest(PageCase):
+    def setUp(self):
+        super().setUp()
+        self.data = self.chart('clusteredBarChart')
+        self.good('check', '--database', self.data)
+        self.good('compare', '--filters', 'none', '--tile', 't2', '--database', self.data, send='region,Revenue\nNorth,150\nEast,60\nSouth,-20\n')
+
+    def other(self):
+        path = self.folder / 'other.sqlite'
+        with sqlite3.connect(path) as con:
+            con.executescript("DROP TABLE IF EXISTS orders; CREATE TABLE orders (region TEXT, amount REAL); INSERT INTO orders VALUES ('North', 999);")
+        return path
+
+    def test_a_page_never_mixes_two_databases(self):
+        for command in (('rebuild',), ('rebuild', '--claude'), ('compare', '--filters', 'none', '--tile', 't2')):
+            error = self.bad(*command, '--database', self.other(), send='region,Revenue\nNorth,999\n')['error']
+            self.assertIn('another database', error)
+        self.assertFalse(list(self.project.glob('*.html')))
+
+    def test_a_chart_whose_data_changed_since_is_not_the_same(self):
+        self.assertIn('The same as in Power BI', self.page())
+        self.database("UPDATE orders SET amount = 999 WHERE region = 'North'")
+        page = self.page()
+        self.assertIn('The data has changed since this was compared', page)
+        self.assertNotIn('The same as in Power BI', page)
+
+    def page(self):
+        return Path(self.good('rebuild', '--database', self.data)['file']).read_text(encoding='utf-8')
+
+
+class TheDateOfADashboardTest(PageCase):
+    def setUp(self):
+        super().setUp()
+        self.data = self.chart('clusteredBarChart')
+        self.good('check', '--database', self.data)
+
+    def sentence(self):
+        self.good('keep')
+        return json.loads((self.state / 'definitions.json').read_text(encoding='utf-8'))['definitions'][0]['checked']
+
+    def page(self):
+        return Path(self.good('rebuild', '--database', self.data)['file']).read_text(encoding='utf-8')
+
+    def test_no_filter_says_nothing_about_the_date(self):
+        self.good('compare', '--filters', 'none', send={'n1': '£190'})
+        self.assertIn('Nobody said when the dashboard was refreshed last', self.sentence())
+        self.assertIn('Nobody said when Power BI was refreshed last', self.page())
+        self.good('compare', '--filters', 'none', '--refreshed', '2026-12-29', send={'n1': '£190'})
+        self.assertIn('refreshed last on 29 December 2026', self.sentence())
+        self.assertNotIn('Nobody said', self.page())
+        self.assertIn('2026-12-29', self.bad('compare', '--filters', 'none', '--refreshed', 'yesterday', send={'n1': '£190'})['error'])
+
+    def test_what_an_earlier_version_compared_was_never_asked_about_a_filter(self):
+        self.good('compare', '--filters', 'none', send={'n1': '£190'})
+        path = self.state / 'dashboards/shop/dashboard.json'
+        known = json.loads(path.read_text(encoding='utf-8'))
+        known.pop('asks_about_filters')
+        path.write_text(json.dumps(known), encoding='utf-8')
+        self.assertIn('filters are not confirmed', self.page())
+        self.assertNotIn('The same', self.page())
+        self.good('compare', '--filters', 'none', send={'n1': '£190'})
+        self.assertIn('The same as in Power BI', self.page())
+
+
+class UpperAndLowerCaseTest(Case):
+    def look(self, sql, value='Active', data='ACTIVE', dialect='sqlite'):
+        board = {**shop(), 'dialect': dialect, 'numbers': [number('n1', sql, filters=[{'column': 'status', 'op': 'in', 'value': value, 'table': 'Orders'}])], 'tiles': [{**tile('t1', 'n1', 'region', sql), 'by': [], 'tables': ['shop.orders']}]}
+        self.place(board)
+        found = boards.Dashboard(self.state / 'dashboards/shop')
+        return before_moving.look(found, {'table-1.sql': [{'id': 't', 'found': 1}], 'values-1.sql': [{'id': 'v', 'found': data}]}).get('values_that_differ')
+
+    def test_it_compares_as_the_query_does(self):
+        exact, folded = ("SELECT SUM(t.amount) AS v\nFROM shop.orders t\nWHERE " + where for where in ("t.status = 'Active'", "UPPER(RTRIM(t.status)) = 'ACTIVE'"))
+        self.assertEqual({'Active': 'ACTIVE'}, self.look(exact)[0]['written_otherwise'])
+        self.assertIsNone(self.look(folded))
+        self.assertIsNone(self.look(exact, data='Active'))
+        self.assertIsNone(self.look(exact, dialect='tsql'), 'SQL Server takes both as the same')
+
+
+class ANumberThatOnlyItsChartsShowTest(Case):
+    def test_it_goes_on_with_the_chart_that_stays(self):
+        running = 'SELECT t.region, SUM(SUM(t.amount)) OVER (ORDER BY t.region) AS v FROM shop.orders t GROUP BY t.region'
+        charts = [{**tile(name, 'n1', 'region', running), 'page': page, 'notes': []} for name, page in (('t1', 'A'), ('t2', 'B'))]
+        self.place({**shop(), 'numbers': [{**number('n1', running), 'by': ['region'], 'tile': 't1'}], 'tiles': charts})
+        self.good('pages', 'B')
+        self.good('check', '--database', self.database())
+        self.assertNotIn('not run', self.good('compare', '--filters', 'none', '--tile', 't2', send='region,N1\nNorth,150\nSouth,260\n')['counts'])
+        self.good('pages', 'A')
+        self.good('check', '--database', self.folder / 'data.sqlite')
+        self.assertNotIn('not run', self.good('compare', '--filters', 'none', '--tile', 't1', send='region,N1\nNorth,150\nSouth,260\n')['counts'])
+
+
+class ADashboardInClaudeTest(PageCase):
+    def setUp(self):
+        super().setUp()
+        self.data = self.chart('clusteredBarChart')
+        self.good('check', '--database', self.data)
+
+    def first(self):
+        return self.good('rebuild', '--claude', '--database', self.data)
+
+    def second(self, first, url=FILE):
+        return self.good('rebuild', '--run', first['run'], '--address', ADDRESS, '--uploaded', url)
+
+    def test_until_the_writes_are_confirmed_the_page_is_not_there(self):
+        self.second(self.first())   # and then the app was closed
+        self.assertNotIn('completed', [each['status'] for each in self.good('steps', '--rebuild')['steps'] if each['content'].startswith('Build')])
+        again = self.first()
+        self.assertEqual(ADDRESS, again['address'], 'it makes no second one')
+        self.assertIn('never confirmed', again['not_confirmed'])
+        whole = self.second(again, OTHER)
+        self.assertEqual(3, len(whole['write']))
+        self.good('rebuild', '--run', again['run'], '--written')
+        self.assertIn('Build your new page: it is there', [each['content'] for each in self.good('steps')['steps']])
+        self.assertEqual(['datasets/numbers'], [each['path'] for each in self.second(self.first(), FILE)['write']])
+
+    def test_two_at_a_time_never_share_a_file(self):
+        one = self.first()
+        self.good('describe', send={'n1': {'note': 'Another page'}})
+        two = self.first()
+        self.assertNotEqual((one['run'], one['upload']), (two['run'], two['upload']))
+        page = Path(self.second(one)['write'][-1]['file']).read_text(encoding='utf-8')
+        self.assertNotIn('Another page', page)
+        self.assertIn('Another page', Path(self.second(two, OTHER)['write'][-1]['file']).read_text(encoding='utf-8'))
+        self.assertIn('later', self.bad('rebuild', '--run', one['run'], '--written')['error'], 'the newer one is on its way')
+
+    @unittest.skipIf(os.name == 'nt', 'links need rights there')
+    def test_a_folder_that_leads_outside_is_refused(self):
+        outside = self.folder / 'outside'
+        outside.mkdir()
+        (self.state / 'dashboards/shop/claude').symlink_to(outside)
+        self.assertIn('outside', self.bad('rebuild', '--claude', '--database', self.data)['error'])
+        self.assertEqual([], list(outside.iterdir()))
+
+
+class TwoChartsWithOneTitleTest(Case):
+    def test_both_are_saved_and_linked(self):
+        board = {**shop(), 'numbers': [number('n1', 'SELECT SUM(t.amount) AS v\nFROM shop.orders t', meaning='All money.')]}
+        sql = 'SELECT t.{0}, SUM(t.amount) AS v\nFROM shop.orders t\nGROUP BY t.{0}'
+        board['tiles'] = [{**tile(name, 'n1', by, sql.format(by)), 'page': page, 'title': 'Revenue by place'} for name, by, page in (('t1', 'region', 'Sales'), ('t2', 'shipped_to', 'Delivery'))]
+        self.place(board)
+        self.good('check', '--database', self.database())
+        self.good('keep')
+        self.good('metrics', WORKSPACE)
+        self.good('shared', WORKSPACE, send={'N1': 'metric_1'})
+        reply = self.good('queries', WORKSPACE)
+        self.assertEqual(['Revenue by place (Delivery)', 'Revenue by place (Sales)'], sorted(reply['items']))
+        links = self.good('shared', WORKSPACE, '--queries', send={name: f'sql_query_{at}' for at, name in enumerate(reply['items'])})['links']
+        self.assertEqual(2, len(links))
+        sent = json.loads((self.state / f'dashboards/shop/sent-{WORKSPACE}.json').read_text(encoding='utf-8'))
+        self.assertEqual(3, len(sent))
+        # Linking is done for those of which Trident says so.
+        answer = {'failed': 1, 'items': [{'index': 0, 'ok': True}, {'index': 1, 'ok': False, 'code': 'not_found'}], 'related': 1}
+        self.assertEqual(1, len(self.good('shared', WORKSPACE, '--linked', send=answer)['still_to_link']))
+        self.assertEqual(links[1:], self.good('queries', WORKSPACE)['links'])
+        self.assertIn('returned', self.bad('shared', WORKSPACE, '--linked', send={'done': True})['error'])
+
+
+class WhatStaysOutOfTheConversationTest(Case):
+    def test_a_name_that_changed_is_not_said(self):
+        self.place({**shop(), 'numbers': [number('n1', "SELECT MAX(t.region) AS v FROM shop.orders t")],
+                    'tiles': [{'id': 't1', 'page': 'A', 'title': 'Top customer', 'by': [], 'numbers': ['n1'], 'visual': 'card', 'sql': 'x'}, tile('t2', 'n1', 'region', 'SELECT t.region, 1 AS v FROM shop.orders t GROUP BY t.region')]})
+        data = self.database()
+        self.good('check', '--database', data)
+        self.good('rebuild', '--database', data)
+        self.database("INSERT INTO orders VALUES (9, 'Zebra Ltd', 'x', 'paid', 1)")
+        self.good('check', '--fresh', '--database', data)
+        reply = self.good('rebuild', '--database', data)
+        self.assertEqual([{'title': 'Top customer', 'changed': True}], reply['changed'])
+        self.assertNotIn('Zebra', json.dumps(reply))
+        self.assertNotIn('Zebra', json.dumps(self.good('compare', '--filters', 'none', send={'n1': 'Acme'})))
+
+    def test_a_list_of_reports_is_no_dashboard_that_was_read(self):
+        self.assertIsNone(migrate.step_reached(Mock(command='read', read_tool='powerbi'), {'ok': True, 'reports': []}))
+
+
+class TheListsTellTheSameTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.place()
+
+    def steps(self):
+        return [each['content'] for each in self.good('steps')['steps']]
+
+    def test_a_query_that_failed_did_not_run(self):
+        self.good('describe', send={each: {'meaning': 'x'} for each in ('n1', 'n2', 'n3', 'n5', 'n6')})
+        self.good('check', '--database', self.database())
+        self.assertIn('Run every number on your data: 3 of 4 ran, 1 failed', self.steps())
+
+    def test_a_page_that_was_deleted_is_not_there(self):
+        data = self.database()
+        self.good('check', '--database', data)
+        Path(self.good('rebuild', '--database', data)['file']).unlink()
+        self.assertNotIn('Build your new page: it is there', self.steps())
+
+    def test_the_list_to_hand_on_follows_a_later_comparison(self):
+        self.good('check', '--database', self.database())
+        self.good('compare', '--filters', 'none', send={'n1': 260})
+        listed = Path(self.good('keep')['list'])
+        self.assertIn('1 of 5 numbers moved', listed.read_text(encoding='utf-8'))
+        self.good('compare', '--filters', 'none', send={'n1': 999})
+        self.assertIn('0 of 5 numbers moved', listed.read_text(encoding='utf-8'))
+        self.assertIn('Differs', listed.with_suffix('.html').read_text(encoding='utf-8'))
+
+
+if __name__ == '__main__':
+    unittest.main()

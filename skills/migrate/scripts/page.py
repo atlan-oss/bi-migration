@@ -196,7 +196,7 @@ def finished_steps(board, numbers, rules, counts):
                 or boards.state(n) == "not compared" and not n.get("written") or n.get("accepted_difference")]
     if keepable and all(n.get("kept") in rules for n in keepable):
         done.append("Kept")
-        if all(n.get("in_trident") for n in keepable):
+        if all(n.get("in_trident") for n in keepable) and board.known.get("read_back"):
             done.append("Shared")
     return done
 
@@ -278,9 +278,10 @@ def run(project, options):
         lock = boards.project_lock(project) if options.command not in ("page", "numbers", "list") else nullcontext()
         with lock:
             reply = options.action(project, options)
-            if options.command in ("keep", "shared"):
+            path = boards.current_path(project, options.dashboard) if options.command in ("keep", "shared", "compare", "dashboard", "check", "results", "readback") else None
+            if path and (options.command in ("keep", "shared") or (path / "what-moved.html").is_file()):   # what was handed on says the same as what was found out since
                 try:
-                    written = write_file(read_board(boards.current_path(project, options.dashboard)))
+                    written = write_file(read_board(path))
                     if options.command == "keep":
                         reply.update(written, next=reply.pop("next"))   # what is left to do comes last
                 except (OSError, ValueError, KeyError, TypeError, boards.Problem):

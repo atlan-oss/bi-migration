@@ -20,7 +20,7 @@ else:
 STATE = ".atlan-analytics"
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "settled")
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "settled", "refreshed")
 DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
@@ -211,6 +211,14 @@ class Dashboard:
     def __init__(self, path):
         self.path, self.known = path, load(path / "dashboard.json")
         self.filters_known = True   # False while numbers are compared of which nobody said whether a filter was on
+        self.refreshed = None   # the day of the dashboard's own data, when someone said it
+        if "asks_about_filters" not in self.known:   # an earlier version compared these, and never asked
+            for each in self.known["numbers"]:
+                places = [place for place, same in each.get("compared", {}).items() if same]
+                if places or each.pop("proved", None):
+                    each.pop("proved", None)
+                    each["unsure"] = list(dict.fromkeys([*each.get("unsure", []), *places]))
+            self.known["asks_about_filters"] = True
         self.numbers = {each["id"]: each for each in self.known["numbers"]}
         self.tiles = {each["id"]: each for each in self.known["tiles"]}
         self.lists = {each["id"]: each for each in self.known.get("lists", [])}
@@ -391,7 +399,7 @@ def carry_over(known, before):
     def key(number):
         return number["name"], json.dumps(number["filters"], sort_keys=True)
 
-    known.update({field: before[field] for field in ("ran_on", "ran_day", "one_row_each", "rebuilt", "on_the_page", "claude") if field in before})
+    known.update({field: before[field] for field in ("ran_on", "ran_day", "one_row_each", "rebuilt", "on_the_page", "claude", "asks_about_filters", "read_back") if field in before})
     old, pairs = {key(each): each for each in before["numbers"]}, {}
     since = {"new": [], "changed": [], "translated_anew": [], "charts": [], "gone": []}
     for number in known["numbers"]:
@@ -433,15 +441,14 @@ def carry_over(known, before):
         number.update({field: was[field] for field in ("sql", "by", "written", "instead_of", *RESULTS) if field in was and (was.get("written") or field in RESULTS)})
         if was.get("written") and was.get("tile"):
             number["tile"] = still[was["tile"]]
-        for field in ("compared", "apart", "seen_in_charts", "proved"):
+        for field in ("compared", "apart", "seen_in_charts", "proved", "refreshed"):
             if field in was:
                 number[field] = {still.get(place, place): found for place, found in was[field].items() if place == "total" or place in still}
-        if "every_part" in was:
-            places = [still[place] for place in was["every_part"] if place in still]
+        for field in ("every_part", "settled"):
+            places = [still[place] for place in was.get(field, []) if place in still]
+            number.pop(field, None)
             if places:
-                number["every_part"] = places
-            else:
-                number.pop("every_part", None)
+                number[field] = places
         unsure = [still.get(place, place) for place in was.get("unsure", []) if place == "total" or place in still]
         number.pop("unsure", None)
         if unsure:

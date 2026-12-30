@@ -17,19 +17,19 @@ def steps(board, rebuild=False):
     meant = [each for each in numbers if each.get("meaning")]
     by_hand = [each for each in numbers if "sql" not in each or each.get("written")]
     to_run = [each for each in numbers if "sql" in each]
-    ran = [each for each in to_run if "value" in each or "error" in each]
+    ran, failed = [each for each in to_run if "value" in each and "error" not in each], [each for each in to_run if "error" in each]
     states = [state(each) for each in numbers]
     unsure = sum(not_confirmed(each) and state(each) in MOVED for each in numbers)
     right = sum(each in MOVED for each in states) - unsure
     differs, kept = states.count("differs"), any(each.get("kept") for each in numbers)
     looked = right + differs
-    page = board.known.get("claude", {}).get("address") or board.known.get("rebuilt")
+    page = board.known.get("claude", {}).get("page") or "rebuilt" in board.known and (board.path.parents[2] / board.known["rebuilt"]).is_file()
 
     def of(count, all_of_them, word):
         return f"{count} of {all_of_them} {word}"
     found = [("Read the dashboard", f"{len(numbers)} numbers on {len(pages)} page{'s' * (len(pages) != 1)}", "Reading the dashboard", True, False),
              ("Say what each number means", of(len(meant), len(numbers), "have a meaning"), "Writing down what each number means", len(meant) == len(numbers), False),
-             ("Run every number on your data", of(len(ran), len(to_run), "ran"), f"Running {len(ran)} of {len(to_run)}", bool(to_run) and len(ran) == len(to_run), False)]
+             ("Run every number on your data", of(len(ran), len(to_run), "ran") + (f", {len(failed)} failed" if failed else ""), f"Running {len(ran)} of {len(to_run)}", bool(to_run) and len(ran) + len(failed) == len(to_run), False)]
     if rebuild or page:
         found.append(("Build your new page", "it is there", "Building your new page", bool(page), False))
     if by_hand:

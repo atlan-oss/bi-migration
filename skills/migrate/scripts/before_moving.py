@@ -3,7 +3,7 @@ import re
 import unicodedata
 
 import metric
-from board import Problem, label
+from board import RESULTS, Problem, label
 from migration_report import refusal_sentence
 
 MOST_VALUES = 200   # a longer list of values isn't one that someone typed into a filter
@@ -71,8 +71,30 @@ def choose(known, wanted, only=False):
         shown = {name for each in known["tiles"] for name in each["numbers"]}
         aside["numbers"] = [each for each in known["numbers"] if each["id"] not in shown]
         known["numbers"] = [each for each in known["numbers"] if each["id"] in shown]
+        for number in known["numbers"]:
+            with_a_chart_that_stays(number, known["tiles"])
         known.update(set_aside=aside, pages_chosen=chosen, **({"only_these": True} if only else {}))
     return chosen, along, left
+
+
+def with_a_chart_that_stays(number, tiles):
+    """A number that only means something in a chart, such as a running total, takes its query from one. When that chart is left out, from another."""
+    if number.get("tile") in (None, *(each["id"] for each in tiles)):
+        return
+    charts = [each for each in tiles if each["by"] and number["id"] in {**each.get("values", {}), **each.get("written", {})}]
+    chart = min(charts, key=lambda each: (each["by"] != number.get("by"), len(each["numbers"])), default=None)
+    if not chart:
+        return
+    sql = chart.get("written", {}).get(number["id"]) or chart["sql"]
+    if (sql, chart["by"]) != (number.get("sql"), number.get("by")):
+        for field in (*RESULTS, "column"):
+            number.pop(field, None)
+    facts = chart.get("checked", {}).get(number["id"], {})
+    number.update(tile=chart["id"], sql=sql, by=chart["by"], **{field: chart[field] for field in ("notes", "tables") if field in chart})
+    if len(chart.get("values", {})) > 1 and number["id"] in chart["values"]:
+        number["column"] = chart["values"][number["id"]]
+    if "value" not in number and "total" in facts:
+        number["value"] = facts["total"]
 
 
 def choose_as_before(known, before):
@@ -123,8 +145,11 @@ def fixed_values(board):
             values = each["value"] if isinstance(each.get("value"), list) else [each.get("value")]
             if source and each.get("op") in ("in", "eq") and all(isinstance(value, str) for value in values) and kinds.get((each.get("table"), each["column"])) == "string" \
                     and re.fullmatch(metric.NAME, each["column"]) and (read := re.search(rf"\b\w+\.{re.escape(each['column'])}\b", number["sql"].replace(source, " "))):
-                found.setdefault((read[0], source, each["column"], tuple(dict.fromkeys(values))), []).append(number["id"])
-    return [{"read": read, "from": source, "column": column, "values": list(values), "on": on} for (read, source, column, values), on in found.items()]
+                around = re.search(rf"((?:\b\w+\s*\(\s*)*){re.escape(read[0])}\b", number["sql"].replace(source, " "))[1].upper()
+                loose = board.dialect in ("tsql", "mysql")   # these take upper and lower case, and spaces at the end, as the same by themselves
+                folds = (loose or "UPPER" in around or "LOWER" in around, loose or "TRIM" in around)
+                found.setdefault((read[0], source, each["column"], tuple(dict.fromkeys(values)), folds), []).append(number["id"])
+    return [{"read": read, "from": source, "column": column, "values": list(values), "folds": folds, "on": on} for (read, source, column, values, folds), on in found.items()]
 
 
 def queries(board):
@@ -151,12 +176,19 @@ def look(board, rows=None):
         if found is None or len(found) > MOST_VALUES:
             not_read.append(each["column"])
             continue
-        there = {str(row.get("found")).rstrip().casefold(): str(row.get("found")).rstrip() for row in found}
-        named = {value.rstrip().casefold() for value in each["values"]}
-        gone = [value for value in each["values"] if value.rstrip().casefold() not in there]
+        def as_asked(value, folds=each["folds"]):   # as the number's own query compares it: with upper and lower case and spaces at the end, or without
+            value = str(value).rstrip() if folds[1] else str(value)
+            return value.casefold() if folds[0] else value
+        there = {as_asked(row.get("found")): str(row.get("found")) for row in found}
+        named = {as_asked(value) for value in each["values"]}
+        gone = [value for value in each["values"] if as_asked(value) not in there]
+        loose = {value.rstrip().casefold(): value for value in there.values()}
+        otherwise = {value: loose[value.rstrip().casefold()] for value in gone if value.rstrip().casefold() in loose}
+        gone = [value for value in gone if value not in otherwise]
         extra = sorted(there[key] for key in there.keys() - named) if len(named) > 1 and len(named & there.keys()) * 2 > len(there) else []   # three of eleven states are a choice, not a list with gaps
-        if gone or extra:
+        extra = [value for value in extra if value not in otherwise.values()]
+        if gone or extra or otherwise:
             differ.append({"column": each["column"], "on": [label(board.numbers[name]) for name in each["on"]],
-                           **({"not_in_the_data": gone[:SAID]} if gone else {}), **({"only_in_the_data": extra[:SAID]} if extra else {}),
+                           **({"written_otherwise": dict(list(otherwise.items())[:SAID])} if otherwise else {}), **({"not_in_the_data": gone[:SAID]} if gone else {}), **({"only_in_the_data": extra[:SAID]} if extra else {}),
                            **({"more": len(gone[SAID:]) + len(extra[SAID:])} if len(gone) > SAID or len(extra) > SAID else {})})
     return {**reply, **({"values_that_differ": differ} if differ else {}), **({"values_not_read": not_read} if not_read else {})}

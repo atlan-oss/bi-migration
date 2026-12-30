@@ -109,6 +109,10 @@ class FinishingTest(Case):
         self.assertEqual(('sqlite', 'unreviewed'), (item['definition']['dialect'], item['definition']['review_status']))
         self.fits('sql-query', item['definition'])
 
+    def linked(self):
+        """Trident says that each link stands."""
+        self.good('shared', WORKSPACE, '--linked', send={'failed': 0, 'items': [{'index': 0, 'ok': True}], 'related': 1})
+
     def file(self, reply):
         return json.loads(Path(reply['file']).read_text(encoding='utf-8'))['items']
 
@@ -140,7 +144,7 @@ class FinishingTest(Case):
         self.assertEqual(('shop-revenue-by-region-2', 'Revenue by region'), (query['name'], query['display_name']))
         self.assertIn('Revenue by region', str(self.bad('queries', WORKSPACE, '--taken', 'Nonsense')))
         self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_1'})
-        self.good('shared', WORKSPACE, '--linked')
+        self.linked()
         self.assertIn('already', self.bad('queries', WORKSPACE)['error'])
 
     def test_the_links_use_the_ids_that_trident_gave(self):
@@ -149,7 +153,7 @@ class FinishingTest(Case):
         self.assertIn('id', self.bad('shared', WORKSPACE, '--queries', send={'Revenue by region': 'metric_9'})['error'])
         reply = self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_7'})
         self.assertEqual([('sql_query_7', 'metric_1', 'uses_metric')], [(each['artifact_id'], each['subject_id'], each['rel_type']) for each in reply['links']])
-        self.good('shared', WORKSPACE, '--linked')
+        self.linked()
         self.assertIn('already', self.bad('queries', WORKSPACE)['error'])
 
     def test_a_query_with_an_email_address_stays_here(self):
@@ -232,7 +236,7 @@ class FinishingTest(Case):
         self.assertEqual(['Revenue by region'], self.good('readback', WORKSPACE, send=self.small())['not_linked'])
         again = self.good('queries', WORKSPACE)
         self.assertEqual((links, []), (again['links'], again['items']))
-        self.good('shared', WORKSPACE, '--linked')
+        self.linked()
         self.assertEqual([], self.good('readback', WORKSPACE, send=self.small())['not_linked'])
         self.assertIn('already', self.bad('queries', WORKSPACE)['error'])
 
@@ -240,7 +244,7 @@ class FinishingTest(Case):
         self.share()
         self.good('queries', WORKSPACE)
         self.good('shared', WORKSPACE, '--queries', send={'Revenue by region': 'sql_query_1'})
-        self.good('shared', WORKSPACE, '--linked')
+        self.linked()
         path = self.state / 'dashboards/shop/dashboard.json'
         board = json.loads(path.read_text(encoding='utf-8'))
         board['tiles'][1]['sql'] = board['tiles'][1]['sql'].replace('SUM(t.amount)', 'SUM(t.amount * 2)')
@@ -261,6 +265,7 @@ class FinishingTest(Case):
         self.good('keep')
         reply = self.good('metrics', WORKSPACE)
         self.assertEqual(([], [{'name': 'Orders', 'what': ['description']}]), (reply['new'], reply['changes']))
+        self.assertIn('Nothing is sent yet', reply['next'])
 
     # the rules in the project
 
@@ -274,7 +279,7 @@ class FinishingTest(Case):
         self.good('compare', send={'n1': 260})
         self.assertIn('whether a filter was on', self.rule('Revenue')['checked'])
         self.good('compare', '--filters', 'none', send={'n1': 260})
-        self.assertRegex(self.rule('Revenue')['checked'], r'^Compared with Power BI on \d+ \w+ \d{4}: the same in total, not compared by region\.$')
+        self.assertRegex(self.rule('Revenue')['checked'], r'^Compared with Power BI on \d+ \w+ \d{4}: the same in total, not compared by region\. Nobody said when the dashboard was refreshed last\.$')
         self.good('compare', '--filters', 'none', send={'n1': 999})
         self.assertIn('Differs from Power BI', self.rule('Revenue')['checked'])
 

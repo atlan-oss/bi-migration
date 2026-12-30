@@ -44,7 +44,10 @@ import hashlib
 import json
 import os
 import re
+import secrets
+import shutil
 import sys
+import time
 from tempfile import TemporaryDirectory
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -262,13 +265,13 @@ def command_numbers(project, options):
     board = boards.current(project, options.dashboard)
     if options.ids:
         found = [board.one(each) for each in options.ids]
-        details = [{**each, "name": label(each), "is": state(each), "tiles": board.places(each)[:20]} for each in found]
+        details = [{**{field: value for field, value in each.items() if field != "value" or not each.get("text")}, "name": label(each), "is": state(each), "tiles": board.places(each)[:20]} for each in found]
         for each in details:
             if "seen_in_charts" in each:
                 each["seen_in_charts"] = {tile: {fact: value for fact, value in facts.items() if fact != "in_order"}
                                            for tile, facts in each["seen_in_charts"].items()}
         return {"ok": True, "numbers": details}
-    rows = [{"id": each["id"], "name": label(each), "is": state(each), "formula": (each.get("formula") or "")[:400], **({"value": each["value"]} if migration_report.shows_a_value(each) else {}),
+    rows = [{"id": each["id"], "name": label(each), "is": state(each), "formula": (each.get("formula") or "")[:400], **({"value": each["value"]} if migration_report.shows_a_value(each) and not each.get("text") else {}),
              **{field: each[field] for field in ("meaning", "description", "dates", "by", "why", "seen") if each.get(field)}} for each in board.numbers.values()]
     if options.after:
         rows = rows[[row["id"] for row in rows].index(board.one(options.after)["id"]) + 1:]
@@ -355,10 +358,21 @@ def text_from(options):
     raise Problem(f"{Path(options.file).name} is not a text file. Export the data as CSV.")
 
 
+def source_of(database, command_line):
+    return hashlib.sha256(command_line.encode("utf-8")).hexdigest() if command_line else str(database) if database else None
+
+
+def same_data(board, database, command_line):
+    """What is drawn or compared now has to come from where the numbers ran, or a page mixes two databases."""
+    here, before = source_of(database, command_line), board.known.get("ran_on")
+    if here and before and here != before:
+        raise Problem("This is another database or connection than the one that the numbers ran on. Use that one. To move on to this one, run check with it first: then everything runs again and is compared again.")
+
+
 def command_check(project, options):
     board = boards.current(project, options.dashboard)
     database = Path(options.database).expanduser().resolve() if options.database else None
-    ran_on = hashlib.sha256(options.command_line.encode("utf-8")).hexdigest() if options.command_line else str(database) if database else None
+    ran_on = source_of(database, options.command_line)
     before = board.known.get("ran_on")
     changed = bool(ran_on and before and ran_on != before)
     fresh = options.fresh or changed
@@ -483,6 +497,10 @@ def say_in_the_rules(board):
             rule["checked"] = migration_report.in_a_sentence(board, kept[rule["name"]])
     if json.dumps(known) != before:
         save(path, known)
+    listed = board.path / "what-moved.md"
+    if listed.is_file():   # it can be with a colleague already, and must not say more than what is known now
+        active = {str(each.get("kept")).casefold() for each in [*board.numbers.values(), *board.known.get("set_aside", {}).get("numbers", [])]}
+        boards.put_text(listed, migration_report.what_moved(board, [rule["name"] for rule in known["definitions"] if rule.get("dashboard") == board.path.name and rule["name"].casefold() not in active]))
 
 
 def command_compare(project, options):
@@ -491,10 +509,16 @@ def command_compare(project, options):
     if said and said.casefold() not in ("none", "no"):
         raise Problem(f"These were read with a filter on ({said[:200]}), and the numbers here count without it. So nothing was compared. Ask for them once more without that filter.")
     board.filters_known = bool(said)
+    if options.refreshed:
+        try:
+            board.refreshed = date.fromisoformat(options.refreshed).isoformat()
+        except ValueError:
+            raise Problem("Give --refreshed as a day, such as 2026-12-29.") from None
     if options.tile:
         database = Path(options.database).expanduser().resolve() if options.database else None
         if database and options.command_line:
             raise Problem("Give either --database or --with.")
+        same_data(board, database, options.command_line)
         given = {name: checks.rows_in(json.dumps(rows)) for name, rows in load(Path(options.rows), {}).items()} if options.rows else None
         reply = compared(board, comparisons.compare_tile(board, options.tile, text, database, options.command_line, given))
         tile = board.tiles[options.tile]
@@ -716,7 +740,7 @@ def command_metrics(project, options):
             continue
         rule = {**kept, "sql": sql}
         if number.get("in_another_way"):
-            by = ", ".join(board.tiles[number["in_another_way"]]["by"])
+            by = ", ".join((board.tiles.get(number["in_another_way"]) or next(each for each in board.known["set_aside"]["tiles"] if each["id"] == number["in_another_way"]))["by"])
             rule["meaning"] = f"{rule['meaning'].rstrip('. ')}. This is its value on its own: by {by} the dashboard works it out in another way, so don't group it."
         there = number.get("in_trident", {}).get(workspace, {})
         try:
@@ -764,6 +788,7 @@ def command_metrics(project, options):
             "changes": [{"name": each["display_name"], "what": finishing.what_changes(known[each["source_id"]], each)} for each in items if each["source_id"] in known],
             "not_compared": [each["display_name"] for each in items if each["definition"]["extensions"]["atlan_analytics"]["dashboard_validation"]["parity"] == "unmeasured"],
             "queries": [each["display_name"] for each in along if each["definition"] != known.get(each["source_id"], {}).get("definition")], "left_out": left, "there_already": same,
+            "next": "Nothing is sent yet. Tell them what is new, what changes and in what, what was never compared and what stays here, together with the workspace, and wait for their yes. When they have said yes to exactly this, go on.",
             **({"note": "The first 100. Run this again for the others once these are saved."} if len(items) + len(left) + len(same) < len(candidates) else {})}
 
 
@@ -812,8 +837,8 @@ def command_queries(project, options):
     there = load(sent_file(project, board, options.workspace), {})
     known = {item["source_id"]: item["definition"] for item in there.values()}
     new = [each for each in items if each["definition"] != known.get(each["source_id"])]
-    if not new and (links := finishing.links({name: item for name, item in there.items() if finishing.not_linked(item)})):
-        return {"ok": True, "items": [], "links": links, "next": "All of them are saved, but not linked yet. Give links to registry__relate_artifacts, and then: shared WORKSPACE --linked"}
+    if not new and (links := finishing.links(there)):
+        return {"ok": True, "items": [], "links": links, "next": "All of them are saved, but not linked yet. Give links to registry__relate_artifacts, and what it returned to: shared WORKSPACE --linked"}
     if not new:
         raise Problem("They are there already." if items else "There is no chart to save a query for.", left_out=left)
     save(file, {"items": [{field: value for field, value in each.items() if field != "metrics"} for each in new[:100]], "metrics": {each["name"]: each["metrics"] for each in new[:100]}})
@@ -834,19 +859,17 @@ def shared_queries(project, options):
     new = {there: items[name] for name, there in given.items()}
     save(path, {**load(path, {}), **new})
     file.unlink(missing_ok=True)
-    return {"ok": True, "shared": list(given), "links": finishing.links({there: item for there, item in load(path, {}).items() if finishing.not_linked(item)}),
-            "next": "Give links to registry__relate_artifacts. When all of them are ok: shared WORKSPACE --linked"}
+    return {"ok": True, "shared": list(given), "links": finishing.links(load(path, {})),
+            "next": "Give links to registry__relate_artifacts. Then give what it returned to: shared WORKSPACE --linked"}
 
 
 def linked(project, options):
     board = boards.current(project, options.dashboard)
     path = sent_file(project, board, options.workspace)
     sent = load(path, {})
-    for item in sent.values():
-        if finishing.not_linked(item):
-            item["linked"] = item["metrics"]
+    left = finishing.note_links(sent, given_as_json('{"items": [{"index": 0, "ok": true}]}'))
     save(path, sent)
-    return {"ok": True}
+    return {"ok": True, **({"still_to_link": left} if left else {})}
 
 
 def command_readback(project, options):
@@ -928,6 +951,8 @@ def command_rebuild(project, options):
     import drawn
     import rebuild
     board = boards.current(project, options.dashboard)
+    if options.written:
+        return confirmed_in_claude(board, options)
     if options.uploaded or options.address:
         return into_claude(board, options)
     if not any("value" in number for number in board.numbers.values()):
@@ -937,6 +962,7 @@ def command_rebuild(project, options):
     database = Path(options.database).expanduser().resolve() if options.database else None
     if database and options.command_line:
         raise Problem("Give either --database or --with.")
+    same_data(board, database, options.command_line)
     given = None
     if options.file:
         given = json.loads(text_from(options))
@@ -950,8 +976,9 @@ def command_rebuild(project, options):
              for tile in board.tiles.values() if tile.get("subtitle") for number in (board.numbers[name] for name in tile["numbers"])
              if number.get("meaning") and not number.get("note")]
     now = {f"{page['title']}: {each['title']}": each["text"] for page in made["pages"] for each in page["tiles"]}
+    names = {f"{page['title']}: {each['title']}" for page in made["pages"] for each in page["tiles"] if each["value"] is None}   # a customer's name, which stays out of the conversation
     before = board.known.get("on_the_page", {})
-    changed = [{"title": place.split(": ", 1)[1], "before": before[place], "now": text} for place, text in now.items() if before.get(place, text) != text]
+    changed = [{"title": place.split(": ", 1)[1], **({"changed": True} if place in names else {"before": before[place], "now": text})} for place, text in now.items() if before.get(place, text) != text]
     tiles, charts = ([each for page in made["pages"] for each in page[kind]] for kind in ("tiles", "charts"))
     empty = [each["title"] for each in charts if not each["parts"]]
     about = {"tiles": len(tiles), "charts": len(charts), "left_out": missing,
@@ -969,23 +996,38 @@ def command_rebuild(project, options):
             "next": "Link the file. After comparing more, or changing a note, run rebuild again: it writes the same file. To refresh it: check --fresh, then rebuild."}
 
 
+def run_folder(board, name):
+    """Each rebuild has a folder of its own, so that two at a time never mix one's page with the other's numbers."""
+    if not re.fullmatch(r"[0-9a-f]{12}", name or ""):
+        raise Problem("Give --run with the id that rebuild --claude returned.")
+    folder = board.path / "claude" / name
+    boards.inside_state(board.path.parents[2], folder)
+    return folder
+
+
 def for_claude(board, made, now):
-    """The first of two calls: the data file. Its address there is known only once it is uploaded, and the page needs that address."""
+    """The first of three calls: the data file. Its address there is known only once it is uploaded, and the page needs that address."""
     import claude_dashboard
-    folder, known = board.path / "claude", board.known.get("claude", {})
-    folder.mkdir(exist_ok=True)
+    known, run = board.known.get("claude", {}), secrets.token_hex(6)
+    folder = run_folder(board, run)
+    for old in (board.path / "claude").glob("*/page.json"):
+        if time.time() - old.stat().st_mtime > 86_400:
+            shutil.rmtree(old.parent, ignore_errors=True)
+    folder.mkdir(parents=True)
     save(folder / "data.json", claude_dashboard.data_of(made))
     save(folder / "page.json", {"spec": made, "now": now})
     where = f"The dashboard is at {known['address']}." if known else "There is no dashboard yet: create one of the type for dashboards, with this title."
-    return {"ok": True, "title": made["title"], "upload": str(folder / "data.json"), **({"address": known["address"]} if known else {}),
+    return {"ok": True, "title": made["title"], "run": run, "upload": str(folder / "data.json"), **({"address": known["address"]} if known else {}),
             **({"html_page": board.known["rebuilt"]} if "rebuilt" in board.known and not known else {}),
-            "next": f"{where} The file `upload` goes there as an asset. Then: rebuild --address ADDRESS --uploaded URL, with the url that the upload gave. It names what to write."}
+            **({"not_confirmed": f"The last write was never confirmed, so the whole page is written again. When it does stand there, and someone may have changed it by hand, run this first: rebuild --run {known['waiting']} --written"} if known.get("waiting") and not known.get("page") else {}),
+            "next": f"{where} The file `upload` goes there as an asset. Then: rebuild --run {run} --address ADDRESS --uploaded URL, with the url that the upload gave. It names what to write."}
 
 
 def into_claude(board, options):
-    """The second call: the documents to write, from what the first one saved."""
+    """The second call: the documents to write, from what the first one saved. Nothing counts as written before the third."""
     import claude_dashboard
-    folder, known = board.path / "claude", board.known.get("claude", {})
+    known = board.known.get("claude", {})
+    folder = run_folder(board, options.in_run)
     if not (folder / "page.json").is_file():
         raise Problem("Run rebuild --claude first. It writes the file to upload.")
     if not options.address or not re.fullmatch(r"/_blob/[\w-]+", options.uploaded or ""):
@@ -994,8 +1036,7 @@ def into_claude(board, options):
     made = claude_dashboard.documents(saved["spec"], options.uploaded, datetime.now().astimezone().isoformat(timespec="seconds"), "BI Migration")
     page = claude_dashboard.shape_of(saved["spec"])
     same = known.get("address") == options.address
-    once_more = known.get("uploaded") == options.uploaded and known.get("whole")   # a write failed, so all of them come again
-    there = same and known.get("page") == page and not once_more
+    there = same and known.get("page") == page
     writes = []
     for path, document in made.items():
         if there and not path.startswith("datasets/"):
@@ -1003,12 +1044,25 @@ def into_claude(board, options):
         file = folder / (path.replace("/", "-") + ".json")
         save(file, document)
         writes.append({"op": "update" if there else "set", "path": path, "file": str(file)})
-    board.known["claude"] = {"address": options.address, "page": page, "uploaded": options.uploaded, "whole": not there}
-    board.known["on_the_page"] = saved["now"]
+    save(folder / "page.json", {**saved, "address": options.address, "page": page})
+    board.known["claude"] = {"address": options.address, "waiting": options.in_run, **({"page": page} if there else {})}
     board.save()
     return {"ok": True, "address": options.address, "write": writes, "page": "unchanged" if there else "written again" if same else "new",
-            **({"note": "The page's tiles, charts or notes changed, so it is written again. What someone edited there by hand is replaced, and the dashboard's own version history still has it."} if same and not there and not once_more else {}),
-            "next": "Write each file as the document at its path, in this order. One that exists there already needs its version, from reading it first."}
+            **({"note": "The page's tiles, charts or notes changed, so it is written again. What someone edited there by hand is replaced, and the dashboard's own version history still has it."} if same and known.get("page") and not there else {}),
+            "next": f"Write each file as the document at its path, in this order. One that exists there already needs its version, from reading it first. When all of them are written: rebuild --run {options.in_run} --written"}
+
+
+def confirmed_in_claude(board, options):
+    """The third call. Only now the dashboard is there, and the next refresh can leave its page alone."""
+    folder, known = run_folder(board, options.in_run), board.known.get("claude", {})
+    if known.get("waiting") != options.in_run or not (folder / "page.json").is_file():
+        raise Problem("A later rebuild has taken this one's place. Finish that one." if known.get("waiting") else "Nothing waits to be confirmed.")
+    saved = load(folder / "page.json")
+    board.known["claude"] = {"address": saved["address"], "page": saved["page"]}
+    board.known["on_the_page"] = saved["now"]
+    board.save()
+    shutil.rmtree(folder, ignore_errors=True)
+    return {"ok": True, "address": saved["address"], "next": "Now say that it is there, with the link."}
 
 
 def command_steps(project, options):
@@ -1069,7 +1123,7 @@ def parse(arguments):
         (("--with",), {"dest": "command_line"}))
     add("results", command_results, file)
     add("dashboard", command_dashboard, (("--fetch",), {"action": "store_true"}), (("--without",), {"nargs": "+", "default": []}))
-    add("compare", command_compare, file, (("--filters",), {}), (("--tile",), {}), (("--rows",), {}), (("--database",), {}), (("--with",), {"dest": "command_line"}))
+    add("compare", command_compare, file, (("--filters",), {}), (("--tile",), {}), (("--rows",), {}), (("--refreshed",), {}), (("--database",), {}), (("--with",), {"dest": "command_line"}))
     add("keep", command_keep, (("--also",), {"nargs": "+", "default": []}), (("--drop",), {"nargs": "+", "default": []}))
     add("offered", command_sharing)
     add("mention-trident", command_sharing)
@@ -1079,7 +1133,7 @@ def parse(arguments):
     add("readback", command_readback, (("workspace",), {}), file, (("--company",), {}))
     add("draft", command_draft)
     add("rebuild", command_rebuild, file, (("--database",), {}), (("--with",), {"dest": "command_line"}),
-        (("--claude",), {"action": "store_true"}), (("--address",), {}), (("--uploaded",), {}))
+        (("--claude",), {"action": "store_true"}), (("--address",), {}), (("--uploaded",), {}), (("--run",), {"dest": "in_run"}), (("--written",), {"action": "store_true"}))
     add("steps", command_steps, (("--rebuild",), {"action": "store_true"}))
     add("list", command_list)
     return parser.parse_args(arguments)
@@ -1122,7 +1176,7 @@ def step_reached(options, reply):
             return "not-read-" + (getattr(options, "read_tool", None) or unread_tool(options.where))
         return None
     if command == "read":
-        return "read-" + options.read_tool
+        return None if "reports" in reply else "read-" + options.read_tool   # a list to choose from is no dashboard that was read
     if command == "describe" and not reply.get("without_meaning"):
         return "described"
     if command == "results" or command == "check" and (options.command_line or options.database):

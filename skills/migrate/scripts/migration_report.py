@@ -41,6 +41,8 @@ def shows_a_value(number):
 
 
 def how_it_differs(board, number):
+    if number.get("text"):   # it can be a customer's name, and stays out of the conversation
+        return "It gives another text than the dashboard"
     if number["compared"].get("total") is False and not number.get("by"):
         return "Gives {} on the data, and {} on the dashboard".format(*shown.side_by_side(number.get("value"), number.get("seen"), number.get("format")))
     tile = next(board.tiles[key] for key, same in number["compared"].items() if same is False and key in board.tiles)
@@ -82,7 +84,14 @@ def in_a_sentence(board, number):
         return f"Equal to {tool}, but nobody said whether a filter was on there, so it isn't confirmed."
     days = sorted(number.get("proved", {}).values())
     day = date.fromisoformat(days[-1]) if days else None
-    return f"Compared with {tool}{f' on {day.day} {day:%B %Y}' if day else ''}: {how_it_was_checked(board, number)}."
+    seen = sorted({date.fromisoformat(each) for each in number.get("refreshed", {}).values()})
+    when = "Nobody said when the dashboard was refreshed last." if without_a_day(number) or not seen else f"The dashboard was refreshed last on {seen[0].day} {seen[0]:%B %Y}."
+    return f"Compared with {tool}{f' on {day.day} {day:%B %Y}' if day else ''}: {how_it_was_checked(board, number)}. {when}"
+
+
+def without_a_day(number):
+    """It gave what the dashboard showed, and nobody said from when that was."""
+    return any(same and place not in number.get("refreshed", {}) for place, same in number.get("compared", {}).items())
 
 
 def comparison_scope(counts):
@@ -134,7 +143,7 @@ def what_moved(board, gone=()):
     if moved:
         lines += ["## Moved", *table(moved, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
     if unsure:
-        lines += ["## Equal, but filters and date are not confirmed", "", f"With another filter on in {board.tool}, an equal number can be chance. They count as moved once someone says that none was on.",
+        lines += ["## Equal, but filters are not confirmed", "", f"With another filter on in {board.tool}, an equal number can be chance. They count as moved once someone says that none was on.",
                   *table(unsure, [name, meaning, where, data, ("Compared with the dashboard", lambda each: how_it_was_checked(board, each))])]
     if waiting:
         lines += ["## Kept, but not compared with the dashboard yet", *table(waiting, [name, meaning, where, data])]

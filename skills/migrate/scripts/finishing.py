@@ -79,7 +79,7 @@ def under_its_name(item, names):
 
 def queries(board, workspace, without=(), coming=()):
     """One saved query for each chart whose metric is in the workspace, or is `coming` there. Returns the items, and what stays here and why."""
-    items, left, names = [], [], set()
+    items, left, titles = [], [], []
     for tile in board.tiles.values():
         if not tile["by"]:
             continue
@@ -95,28 +95,51 @@ def queries(board, workspace, without=(), coming=()):
             if metric.ADDRESS.search(sql):
                 left.append({"name": title, "why": "Its SQL names a person's email address, and everyone who can open the workspace would see it."})
                 continue
-            name = f"{board.path.name[:60]}-{metric.short_name(title)}"
-            while name in names:
-                name += f"-{tile['id']}"
-            names.add(name)
             by = ", ".join(tile["by"])
             question = f"What is our {' and '.join(map(label, shown))} by {by}?"
-            items.append({"name": name, "display_name": title[:200], "workspace_id": workspace, "source_id": f"bi-migration/{board.path.name}/query/{name}",
+            titles.append((title[:150], tile["page"][:40], tile["id"]))
+            items.append({"name": "", "display_name": "", "workspace_id": workspace, "source_id": "",
                           "description": f"{title}, as {board.tool} shows it on the page {tile['page']}.", "definition": {
                               "spec_version": QUERY_SPEC, "sql": sql, "dialect": board.dialect, "question": question, "review_status": "unreviewed",
                               "analysis": {"tables": tile.get("tables", []), "dimensions": list(tile["by"]), "measures": [label(each) for each in shown]},
                               "usage_note": f"The query behind one chart of {board.known['dashboard']}. For another breakdown, use the metric itself.",
                               "extensions": chart_compared(board, tile, shown)}})
             items[-1]["metrics"] = [each for each in there.values() if each]
+    for item, title in zip(items, told_apart(titles)):
+        name = f"{board.path.name[:60]}-{metric.short_name(title)}"
+        item.update(name=name, display_name=title, source_id=f"bi-migration/{board.path.name}/query/{name}")
     return items, left
 
 
+def told_apart(titles):
+    """Two charts with one title are common, on two pages or even on one. Each needs a name of its own, or one of them gets lost after the save."""
+    def same(names):
+        return [metric.short_name(name) for name in names]
+    by_title = [title for title, _, _ in titles]
+    by_page = [f"{title} ({page})" if same(by_title).count(metric.short_name(title)) > 1 else title for title, page, _ in titles]
+    return [f"{name} {tile}" if same(by_page).count(metric.short_name(name)) > 1 else name for name, (_, _, tile) in zip(by_page, titles)]
+
+
+def to_link(sent):
+    """Every query with a metric that Trident hasn't said is linked: [(query id, metric id)]."""
+    return [(there, one) for there, item in sent.items() for one in item.get("metrics", []) if one not in item.get("linked", [])]
+
+
 def links(sent):
-    return [{"artifact_id": there, "subject_id": metric_id, "rel_type": "uses_metric", "attributes": {"why": "The chart shows this metric, broken down.", "confidence": 1}}
-            for there, item in sent.items() for metric_id in item.get("metrics", [])]
+    return [{"artifact_id": there, "subject_id": one, "rel_type": "uses_metric", "attributes": {"why": "The chart shows this metric, broken down.", "confidence": 1}} for there, one in to_link(sent)]
 
 
-# ---------------------------------------------------------------- reading back
+def note_links(sent, answer):
+    """What registry__relate_artifacts said about each link, in the order in which they were sent."""
+    said = answer.get("items", answer.get("results")) if isinstance(answer, dict) else None
+    pairs = to_link(sent)
+    if not isinstance(said, list) or len(said) != len(pairs) or not all(isinstance(each, dict) for each in said):
+        raise Problem("Give what registry__relate_artifacts returned for these links, whole, as JSON on standard input.", links=links(sent))
+    for (there, one), each in zip(pairs, said):
+        if each.get("ok") is True or each.get("status") == "ok":
+            sent[there].setdefault("linked", []).append(one)
+    return links(sent)
+
 
 def artifacts_in(value):
     """Every artifact with what came back of its definition, however the tool wraps it."""
@@ -168,7 +191,7 @@ def what_changes(before, now):
 
 
 def not_linked(item):
-    return bool(item.get("metrics")) and item.get("linked") != item["metrics"]
+    return bool(set(item.get("metrics", [])) - set(item.get("linked", [])))
 
 
 def read_back(sent, given):

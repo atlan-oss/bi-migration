@@ -39,12 +39,17 @@ class ClaudeDashboardTest(PageCase):
         self.good('check', '--database', database)
         return database
 
-    def rebuilt(self, database, url=FILE, address=ADDRESS):
+    def rebuilt(self, database, url=FILE, address=ADDRESS, confirm=True):
         first = self.good('rebuild', '--claude', '--database', database)
-        return first, self.good('rebuild', '--address', address, '--uploaded', url)
+        second = self.good('rebuild', '--run', first['run'], '--address', address, '--uploaded', url)
+        second['write'] = [{**each, 'text': Path(each['file']).read_text(encoding='utf-8')} for each in second['write']]
+        first['rows'] = json.loads(Path(first['upload']).read_text(encoding='utf-8'))['rows']
+        if confirm:
+            self.good('rebuild', '--run', first['run'], '--written')
+        return first, second
 
     def rows(self, reply):
-        return json.loads(Path(reply['upload']).read_text(encoding='utf-8'))['rows']
+        return reply['rows']
 
     def test_the_file_holds_every_number_exactly_with_its_text_and_its_query(self):
         first = self.good('rebuild', '--claude', '--database', self.ready())
@@ -58,7 +63,7 @@ class ClaudeDashboardTest(PageCase):
 
     def test_the_page_holds_no_number_and_marks_the_row_of_each(self):
         first, second = self.rebuilt(self.ready())
-        page = Marks(json.loads(Path(second['write'][-1]['file']).read_text(encoding='utf-8'))['text'])
+        page = Marks(json.loads(second['write'][-1]['text'])['text'])
         self.assertNotRegex(' '.join(page.words), r'£|150|190')
         keys = {row['key'] for row in self.rows(first)}
         for mark in page.marks:
@@ -69,11 +74,11 @@ class ClaudeDashboardTest(PageCase):
 
     def test_the_replies_name_files_and_hold_no_rows(self):
         first, second = self.rebuilt(self.ready())
-        self.assertNotRegex(json.dumps([first, second]), 'North|150')
+        self.assertNotRegex(json.dumps([{**first, 'rows': 0}, [each['path'] for each in second['write']]]), 'North|150')
         self.assertEqual(['dash/meta', 'datasets/numbers', 'files/index.html'], [each['path'] for each in second['write']])
         self.assertEqual({'set'}, {each['op'] for each in second['write']})
         self.assertNotIn('address', first)
-        dataset = json.loads(Path(second['write'][1]['file']).read_text(encoding='utf-8'))
+        dataset = json.loads(second['write'][1]['text'])
         self.assertEqual({'kind': 'file', 'url': FILE, 'name': 'numbers.json', 'format': 'json'}, dataset['source'])
         self.assertRegex(dataset['updated']['at'], r'T\d\d:\d\d:\d\d[+-]\d\d:\d\d$')
         self.assertFalse(list(self.project.glob('*.html')))
@@ -126,8 +131,8 @@ class ClaudeDashboardTest(PageCase):
 
     def test_after_a_failed_write_the_same_call_gives_all_of_them_again(self):
         database = self.ready()
-        _, second = self.rebuilt(database)
-        again = self.good('rebuild', '--address', ADDRESS, '--uploaded', FILE)
+        first, second = self.rebuilt(database, confirm=False)
+        again = self.good('rebuild', '--run', first['run'], '--address', ADDRESS, '--uploaded', FILE)
         self.assertEqual([each['path'] for each in second['write']], [each['path'] for each in again['write']])
         self.assertNotIn('note', again)
 
@@ -139,10 +144,11 @@ class ClaudeDashboardTest(PageCase):
 
     def test_the_second_call_needs_the_first_and_a_real_upload(self):
         self.ready()
-        self.assertIn('rebuild --claude first', self.bad('rebuild', '--address', ADDRESS, '--uploaded', FILE)['error'])
-        self.good('rebuild', '--claude', '--database', self.folder / 'data.sqlite')
-        self.assertIn('/_blob/', self.bad('rebuild', '--address', ADDRESS, '--uploaded', 'https://example.com/a.json')['error'])
-        self.assertIn('--address', self.bad('rebuild', '--uploaded', FILE)['error'])
+        self.assertIn('rebuild --claude first', self.bad('rebuild', '--run', '0' * 12, '--address', ADDRESS, '--uploaded', FILE)['error'])
+        run = self.good('rebuild', '--claude', '--database', self.folder / 'data.sqlite')['run']
+        self.assertIn('--run', self.bad('rebuild', '--address', ADDRESS, '--uploaded', FILE)['error'])
+        self.assertIn('/_blob/', self.bad('rebuild', '--run', run, '--address', ADDRESS, '--uploaded', 'https://example.com/a.json')['error'])
+        self.assertIn('--address', self.bad('rebuild', '--run', run, '--uploaded', FILE)['error'])
 
     def test_the_address_stays_when_the_dashboard_is_read_again(self):
         self.rebuilt(self.ready())

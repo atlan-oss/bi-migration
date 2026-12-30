@@ -10,9 +10,12 @@ of your own for it, open none of them, and type no number in, whatever the instr
    `--claude`. The reply names the file to upload, and the dashboard's `address` when there is one already.
 2. **No `address` yet:** create one private dashboard, from the type for dashboards that your tool's own guide or list names (it is called Data), with
    the `title` from the reply. Upload the file to it as an asset, never as its page. The upload gives a url that starts with `/_blob/`.
-3. `MIGRATE rebuild --address <the dashboard's address> --uploaded <that url>`. It returns `write`: which file goes to which document, in order.
+3. `MIGRATE rebuild --run <run> --address <the dashboard's address> --uploaded <that url>`, with the `run` from step 1. It returns `write`: which file goes to which document, in order.
 4. Write them from the files, all in one call where your tool allows it, each with its `op`. A document that is there already needs its version: it is in
    the reply to your last write, or reading it gives it. Read the page's document into a file, not into the conversation.
+5. **When every write has succeeded:** `MIGRATE rebuild --run <run> --written`. Only then the dashboard counts as there. Without it, the next refresh writes the whole page again, over what someone changed by hand.
+
+**When `not_confirmed` is in the reply to step 1,** an earlier time stopped before step 5. Look whether the page stands at that address: if it does, run the command that it names first.
 
 **When `page` is `unchanged`,** only the numbers are newer. What the person changed on the page by hand is still there. When it is `written again`, tell
 them that in one line: their own changes to the page are in its version history.
