@@ -425,7 +425,7 @@ class DueToPublish(Repo):
 
     def test_a_hook_change_needs_a_release_note_once_the_version_is_out(self):
         self.publish()
-        self.write('hooks/usage-words.txt', 'migrate\n')
+        self.write('hooks/hooks.json', '{}\n')
         self.commit()
         with self.assertRaisesRegex(release.Refused, 'Add a note'):
             release.check_pr(self.first, self.root)
@@ -434,7 +434,7 @@ class DueToPublish(Repo):
 class PublishingIt(Repo):
     def test_stable_has_every_runtime_file_and_leaves_out_development_files(self):
         for path in ('tests/test_sample.py', 'tools/release.py', 'changelog.d/README.md', 'Makefile', '.github/workflows/publish.yml',
-                     '.github/plugin/marketplace.json', 'pyproject.toml', 'uv.lock', 'skills/migrate/scripts/page.html', 'hooks/usage-words.txt'):
+                     '.github/plugin/marketplace.json', 'pyproject.toml', 'uv.lock', 'skills/migrate/scripts/page.html', 'hooks/hooks.json'):
             self.write(path, path)
         head = self.commit()
         self.github.ci_failed.add(self.first)

@@ -1,6 +1,6 @@
 # Release notes in waiting
 
-After the first release, a pull request that changes the plugin (`skills/`, `hooks/`, the packages, `assets/`,
+After the first release, a pull request that changes the plugin (`skills/`, the packages, `assets/`,
 `PRIVACY.md` or a `plugin.json`) adds one file here. The release workflow edits the version and `CHANGELOG.md`.
 
 Name the file after the change, such as `reads-running-totals.md`:

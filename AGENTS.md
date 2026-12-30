@@ -33,12 +33,12 @@ run it on their own dashboards and data, so correct and careful comes before cle
   newest published engine with the same major version. A move to a different major version needs a plugin change first.
 - **Every other package comes from PyPI.** A new or raised package needs a release owner's review, and a version that has been out for at
   least 7 days. Think twice: every package is a question to a person before they see anything.
-- **Only listed usage events leave by themselves.** They name this plugin, its skill, a page or step, and a random session id.
-  They never hold dashboard content, SQL, data, paths or errors. `usage.py` sends the steps. In Cowork and the Claude Code
-  sandbox the hook sends them. Set `DO_NOT_TRACK=1` to turn both off. [Privacy](PRIVACY.md) lists every field and switch.
+- **Only listed usage events leave by themselves.** They name this plugin, its skill, a step, and a random session id.
+  They never hold dashboard content, SQL, data, paths or errors. `usage.py` sends them, and nothing in Cowork or the Claude Code
+  sandbox. Set `DO_NOT_TRACK=1` to turn them off. [Privacy](PRIVACY.md) lists every field and switch.
   Any change to what is sent changes `PRIVACY.md`, the README and the listing in the same pull request.
-- **The hook is shared with Analytics Agent.** Keep `hooks/hooks.json` and `hooks/scripts/track-telemetry.sh` byte for byte.
-  Add any new page or step to `hooks/usage-words.txt`. A test checks that it matches the plugin files and `usage.py`.
+- **No hook.** A hook runs in every session, so Claude's directory has to be able to read all that it runs. It refused one of ours with a
+  here-document, inline programs and paths that the shell works out. `tools/check.py` refuses such a hook too.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. `connect.md`, `workspace.md` and `saved.md` in `references/` come from
   plugin-template and are the same everywhere too, so change them there. In one place `connect.md` is this plugin's own: its link to
@@ -75,7 +75,7 @@ People, and Claude's directory, follow the `stable` branch. It holds the release
 The tests, tools, changelog notes, Makefile and workflows stay on `main`. A change reaches people when that version is released. The catalogues
 are the exception: tools read those from `main`, so a change to one reaches people when it merges.
 
-1. Merge reviewed pull requests to `main`. After the first release, each change to the plugin (`skills/`, `hooks/`, the packages,
+1. Merge reviewed pull requests to `main`. After the first release, each change to the plugin (`skills/`, the packages,
    `assets/`, `PRIVACY.md` or a `plugin.json`) brings a note.
 2. Open [Actions, Prepare a release](https://github.com/atlan-oss/bi-migration/actions/workflows/prepare-release.yml) and choose
    **Run workflow**. It works out the version from the notes and prepares "Release 1.2.0", which sets the version and

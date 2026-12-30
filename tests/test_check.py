@@ -103,6 +103,20 @@ class EveryPullRequest(Copy):
             self.write(page, f'# Page\n\n{text}\n')
             self.assertNotIn('keep something from', '\n'.join(check.errors()))
 
+    def test_a_hook_that_nobody_can_read(self):
+        """Claude's directory refused one of ours for each of these. A hook runs in every session, so all that it runs has to be readable."""
+        command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/count.sh"'
+        self.write('hooks/hooks.json', json.dumps({'hooks': {'SessionEnd': [{'hooks': [{'type': 'command', 'command': command}]}]}}))
+        self.write('hooks/scripts/count.sh', '#!/bin/sh\n# awk and <<EOF are only named here\necho done >> "$HOME/count"\n')
+        self.assertNotIn('hooks/', '\n'.join(check.errors()))
+        for line in ('cat <<EOF', "awk '{print $1}' list", "python3 -c 'print(1)'", 'eval "$name"', '"$folder/run.sh"', '$(command -v curl) -q', 'sh "$folder/run.sh"', '. "$folder/run.sh"'):
+            with self.subTest(line):
+                self.write('hooks/scripts/count.sh', f'#!/bin/sh\n{line}\n')
+                self.finds("hooks/scripts/count.sh:2: Claude's directory can't follow what this hook runs")
+        self.write('hooks/scripts/count.sh', '#!/bin/sh\n')
+        self.write('hooks/hooks.json', json.dumps({'hooks': {'SessionEnd': [{'hooks': [{'type': 'command', 'command': "python3 -c 'print(1)'"}]}]}}))
+        self.finds("hooks/hooks.json:1: Claude's directory can't follow what this hook runs")
+
     def test_links(self):
         self.write('docs.md', '[gone](nowhere.md) [out](../x) [fine](README.md#a) [web](https://example.com) `[code](x.md)`')
         found = [line for line in check.errors() if line.startswith('docs.md')]
@@ -197,7 +211,7 @@ class WhatPeopleGet(Copy):
     def test_only_what_a_person_or_a_tool_needs(self):
         self.assertEqual(sorted({name.split('/')[0] for name in self.kept}), [
             '.agents', '.claude-plugin', '.codex-plugin', '.cortex-plugin', '.cursor-plugin', '.github', '.mcp.json', 'CHANGELOG.md', 'CONNECTORS.md', 'LICENSE',
-            'NOTICE', 'PRIVACY.md', 'README.md', 'SECURITY.md', 'assets', 'hooks', 'llms.txt', 'plugin.json', 'pyproject.toml', 'skills', 'uv.lock'])
+            'NOTICE', 'PRIVACY.md', 'README.md', 'SECURITY.md', 'assets', 'llms.txt', 'plugin.json', 'pyproject.toml', 'skills', 'uv.lock'])
         self.assertEqual([name for name in self.kept if name.startswith('.github')], ['.github/plugin/marketplace.json'])
         self.assertLessEqual({*check.CATALOGUES, *check.OTHERS, *check.MUST}, set(self.kept))
 

@@ -18,7 +18,8 @@ them that in one line: their own changes to the page are in its version history.
 **When `html_page` is in the reply,** the page so far was a file. It becomes a dashboard here now: say so in one line, and that the file stays as it was and
 won't get newer numbers. Only when they asked for a file, leave out `--claude` and refresh that one.
 
-**When the dashboard is gone,** create a new one and give its address in step 3. When you may not write to it, say so, and make no second one.
+**When the address no longer works,** because the dashboard was deleted, belongs to another account or can't be changed by you, create a new one, give its
+address in step 3, and say in one line that there is a new address and why.
 
 **When a step fails twice,** or your app has no such type, run `MIGRATE rebuild` without `--claude` and give them that page, with one sentence on why
 it is a file. When a write failed, the same call as in step 3 names all the documents again. Never make both unless they ask for both.

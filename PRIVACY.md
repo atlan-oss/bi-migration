@@ -12,8 +12,8 @@ anonymous usage events. This page names every place that something goes to.
 | **Your Tableau site** | When you give it the link to a workbook | A personal access token, or another sign-in that you set in your environment. It downloads the workbook and the data sources it uses, without their data |
 | **Your warehouse or database** | When it checks the numbers | SELECT statements that give one short row for each number and each chart, and the number of rows for a list, or for a table with and without the ones it is joined to. When you give it an exported chart, one more reads the values of that chart, up to 5,000. A script compares them on your computer, and only what differs is said in the conversation, with one example. All of it goes through your own command line tool or connector and under your own sign-in. If you use a connection that your company set up in Atlan Trident, the queries and their answers go through Trident |
 | **Atlan Trident** (`api.atlan.com`) | Only when you save metrics there, or use a warehouse that your company connected there, and after you sign in. In Claude, the app itself also checks once, at its first start, whether the connection needs a sign-in | The metrics you chose to save: their names and other names, their meaning, which can hold the dashboard's own formula, their SQL with the names of tables and columns, the kind of warehouse, their unit and breakdowns, and where each one comes from: the names of the dashboard and of the page or chart. With each goes an example question made from its name, such as "What is our net revenue?". To see which metrics are there already, it asks for the names in the workspace you chose. Trident keeps a record of each visit that others in your organization may see, with a general purpose such as "Save a dashboard's metrics". The record holds neither the queries nor the rows |
-| **Atlan usage events** (`atlan-plugin-telemetry.atlan1858.workers.dev`) | When the skill or a page loads, or when a step is reached | The fields listed under [Usage events](#usage-events) |
-| **Your Claude account** | When you ask it to rebuild a dashboard in Claude, and each time you refresh it or compare more. In other tools the page is a file on your computer | The rebuilt dashboard: its titles and notes, the value of every tile and of every part of a chart, such as each region, month or customer with its amount, what each number counts, how it compared, and the SQL behind it with the names of tables and columns. It is private until you share it. Everyone you share it with can read all of that. Each refresh adds a new file with the numbers, and earlier ones stay in the dashboard until you delete it |
+| **Atlan usage events** (`atlan-plugin-telemetry.atlan1858.workers.dev`) | When a step is reached | The fields listed under [Usage events](#usage-events) |
+| **Your Claude account** | When you ask it to rebuild a dashboard in Claude, and each time you refresh it or compare more. In other tools the page is a file on your computer | The rebuilt dashboard: its titles and notes, the value of every tile and of every part of a chart, such as each region, month or customer with its amount, what each number counts, how it compared, and the SQL behind it with the names of tables and columns. It is private until you share it. Everyone you share it with can read all of that, whatever access they have to the data themselves. Each refresh adds a new file with the numbers, and earlier ones stay in the dashboard until you delete it |
 | **The maker of your AI tool** | While you use it | What is in your conversation: the names on the dashboard, its formulas, the SQL, and one total, lowest and highest for each number. For a chart, also what its lowest and highest part are called, such as a region, a month or a customer. A screenshot that you give of a dashboard, with everything on it. No other rows of your data, unless a dashboard is rebuilt in your Claude account, as the line above says. That is under your agreement with them, such as Anthropic for Claude or OpenAI for Codex |
 
 A Power BI or Tableau file that you give is read on your computer and sent nowhere.
@@ -41,34 +41,24 @@ workspace to `.atlan/share.json` in your project.
 
 ## Usage events
 
-An event is sent when the skill or one of its pages loads, the packages are ready, a dashboard is read or can't be read,
-the migration page opens, numbers are described, run, compared or kept, metrics are made or shared, sharing is offered,
-or the link to request access to Trident is shown. A finished run records `ran` when every query ran and `ran-some-failed`
-when any query failed. A completed comparison records `compared` when the results agree and `compared-some-differ`
-when any result differs. Opening the migration page records `page-opened`. Two scripts send these events:
-
-- **[One of the plugin's own scripts](skills/migrate/scripts/usage.py)** sends an event when a step is done. In Cowork and in Claude
-  Code's sandbox a script often can't reach the internet, so there it only names the step and leaves the sending to the hook.
-- **[A hook](hooks/scripts/track-telemetry.sh),** in Claude Code, Cowork and other apps that run plugin hooks, sends an event when
-  the skill or one of its pages is loaded, and for the steps left to it. It runs in every session, also when you don't use this
-  plugin: after Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends.
-  The app hands it what was just read, run or typed. That stays on your computer: the hook only looks in it for this plugin's
-  own skill, files and steps. When it finds none, it stops and sends nothing. It runs outside Claude Code's sandbox, so events
-  are sent when the sandbox is on, too.
-
-The names that can be sent, of this plugin, its skill, its pages and its steps, are all on [one list](hooks/usage-words.txt). The name
-of a file that someone adds to the plugin isn't, so it is never sent.
+An event is sent when the packages are ready, a dashboard is read or can't be read, the migration page opens, numbers are
+described, run, compared or kept, metrics are made or shared, sharing is offered, or the link to request access to Trident is
+shown. A finished run records `ran` when every query ran and `ran-some-failed` when any query failed. A completed comparison
+records `compared` when the results agree and `compared-some-differ` when any result differs. [One of the plugin's own
+scripts](skills/migrate/scripts/usage.py) sends it when the step is done. That file also holds the full list of steps, and no
+other word can be sent. Nothing runs in a session where you don't use the plugin, and nothing is sent from Cowork or from
+Claude Code's sandbox.
 
 Your computer's `curl` sends an event, for a few seconds at most, and nothing waits for it. It has these fields and no others:
 
 | Field | Example | What it is |
 |---|---|---|
-| `doc` | `read-powerbi` | The step, sometimes with the dashboard type. When the skill or a page is loaded, `skill` or the page's name |
+| `doc` | `read-powerbi` | The step, sometimes with the dashboard type |
 | `plugin`, `plugin_version`, `skill` | `bi-migration`, `1.0.0`, `migrate` | This plugin |
 | `harness`, `os` | `claude-code`, `macos` | A coarse label for the app and the operating system |
-| `session` | a random id | Made on your computer. The hook makes a new one for each conversation, and in Claude Code the script uses it too. Otherwise the script makes its own, and replaces it after 30 minutes without use |
+| `session` | a random id | Made on your computer. A new one for each conversation in Claude Code, and elsewhere after 30 minutes without use |
 | `step`, `secs_since_prev` | `3`, `42` | The order and timing of events in that session |
-| `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The first two are the same in every event. The last says whether a tool, a page or a slash command caused it |
+| `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The same in every event |
 
 **Never in an event:** questions, answers or a number from them, SQL, the names of your files, tables, columns or measures, paths,
 errors, your name or email, or an id that lasts. The random id, the step and the time are kept in a small file in your computer's
