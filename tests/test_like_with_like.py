@@ -38,7 +38,7 @@ class LikeWithLikeTest(PageCase):
     def test_with_a_filter_on_nothing_is_compared(self):
         error = self.bad('compare', '--filters', 'Region is North', send={'n1': '£190'})['error']
         self.assertIn('Region is North', error)
-        self.assertEqual('Not compared with Power BI yet', self.said())
+        self.assertEqual('', self.said())
 
     def test_what_power_bi_answers_itself_has_no_filter_that_someone_clicked(self):
         self.good('compare', send=[{'id': 'n1', 'parts': 1, 'total': 190}])
@@ -55,13 +55,13 @@ class LikeWithLikeTest(PageCase):
         self.good('compare', send={'n1': '£190'})
         self.database("UPDATE orders SET amount = 160 WHERE region = 'North'")
         self.good('check', '--fresh', '--database', self.data)
-        self.assertEqual('Not compared with Power BI yet', self.said())
+        self.assertEqual('', self.said())
 
     def test_the_lists_that_people_get_say_it_too(self):
         self.good('compare', send={'n1': '£190'})
         reply = self.good('keep')
         self.assertEqual((['N1'], None), (reply['equal_but_filters_not_confirmed'], reply.get('moved')), 'it moves when they have answered')
-        self.assertNotIn('offer_to_share', reply)
+        self.assertTrue(reply['offer_to_share'])
         moved = (self.state / 'dashboards/shop/what-moved.md').read_text(encoding='utf-8')
         self.assertIn('filters on the dashboard were not confirmed', moved)
         self.assertIn('Equal in total only, filters not confirmed', Path(self.good('page', '--file')['file']).read_text(encoding='utf-8'))
@@ -122,7 +122,7 @@ class TheMiddleOfAChartTest(Case):
 
 class GivenByHandTest(Case):
     def begin(self, **more):
-        self.good('begin', send={'dashboard': 'Shop', 'tool': 'Looker', 'from': 'a screenshot', 'dialect': 'sqlite', **more, 'tiles': [
+        self.good('begin', send={'dashboard': 'Shop', 'tool': 'Looker', 'from': 'a screenshot', 'dialect': 'sqlite', 'queries': 'written', **more, 'tiles': [
             {'page': 'A', 'title': 'Revenue', 'visual': 'card', 'shows': '260', 'meaning': 'All money.', 'sql': 'SELECT SUM(o.amount) AS v FROM orders o'}]})
         self.good('check', '--database', self.database())
         board = boards.Dashboard(self.state / 'dashboards/shop')

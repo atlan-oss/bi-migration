@@ -39,7 +39,7 @@ class AnotherDatabaseTest(PageCase):
         self.assertFalse(list(self.project.glob('*.html')))
 
     def test_a_chart_whose_data_changed_since_is_not_the_same(self):
-        self.assertIn('The same as in Power BI', self.page())
+        self.assertIn('1 of these 2 numbers and charts were compared with Power BI and are the same.', self.page())
         self.database("UPDATE orders SET amount = 999 WHERE region = 'North'")
         page = self.page()
         self.assertIn('The same rule as in Power BI, compared on', page)
@@ -80,7 +80,7 @@ class TheDateOfADashboardTest(PageCase):
         self.assertIn('filters are not confirmed', self.page())
         self.assertNotIn('The same', self.page())
         self.good('compare', '--filters', 'none', send={'n1': '£190'})
-        self.assertIn('The same as in Power BI', self.page())
+        self.assertIn('1 of these 2 numbers and charts were compared with Power BI and are the same.', self.page())
 
 
 class OnlyWhatWasComparedTest(PageCase):
@@ -105,10 +105,10 @@ class OnlyWhatWasComparedTest(PageCase):
 
     def test_the_same_holds_for_the_rows_that_were_compared(self):
         self.good('compare', '--filters', 'none', '--tile', 't2', '--database', self.data, send='region,Revenue\nNorth,100\nEast,60\nSouth,40\nWest,10\n')
-        self.assertEqual(1, self.page().count('The same as in Power BI'))
+        self.assertEqual(1, self.page().count('1 of these 2 numbers and charts were compared with Power BI and are the same.'))
         self.database("UPDATE orders SET amount = 100 - amount WHERE region IN ('East', 'South')")   # they change places: total, lowest and highest stay
         page = self.page()
-        self.assertNotIn('The same as in Power BI', page)
+        self.assertNotIn('are compared with Power BI and the same', page)
         self.assertIn('The same rule as in Power BI, compared on', page)
 
     def test_a_rounded_number_fits_whatever_the_dashboard_was_made_with(self):
@@ -116,15 +116,17 @@ class OnlyWhatWasComparedTest(PageCase):
         self.good('check', '--fresh', '--database', self.data)
         reply = self.good('compare', '--filters', 'none', send={'n1': '£1.2M'})
         self.assertEqual({'not compared': 1}, reply['counts'])
-        self.assertIn('Fits the £1.2M in Power BI', self.page())
+        self.assertNotIn('Fits the £1.2M in Power BI', self.page())
+        self.assertIn('The formulas are the ones from Power BI.', self.page())
 
     def test_switching_off_is_said_by_the_script(self):
         today = date.today().isoformat()
         self.good('compare', '--filters', 'none', '--refreshed', today, send={'n1': '£210'})
-        self.assertIn('n1 by region', str(self.good('keep')['before_switching_off']))
+        advice = 'Before Power BI is switched off, compare the numbers that matter most: a screenshot is enough.'
+        self.assertEqual(advice, self.good('keep')['before_switching_off'])
         rows = 'region,Revenue\nNorth,100\nEast,60\nSouth,40\nWest,10\n'
         self.good('compare', '--filters', 'none', '--tile', 't2', '--database', self.data, send=rows)
-        self.assertIn('refreshed last', str(self.good('keep')['before_switching_off']), 'nobody said it for the chart')
+        self.assertEqual(advice, self.good('keep')['before_switching_off'], 'nobody said when the chart was refreshed')
         self.good('compare', '--filters', 'none', '--refreshed', today, '--tile', 't2', '--database', self.data, send=rows)
         self.assertNotIn('before_switching_off', self.good('keep'))
 
@@ -132,7 +134,7 @@ class OnlyWhatWasComparedTest(PageCase):
 class AFilterThatWasInViewTest(Case):
     def test_the_same_view_can_give_the_exact_number_later(self):
         tiles = [{'page': 'A', 'title': 'Revenue', 'visual': 'card', 'format': '#,##0', 'shows': '0.2K', 'meaning': 'All money in the North.', 'sql': "SELECT SUM(o.amount) AS v FROM orders o WHERE o.region = 'North'"}]
-        self.good('begin', send={'dashboard': 'Shop', 'tool': 'Looker', 'from': 'a screenshot', 'dialect': 'sqlite', 'filters': 'Region is North', 'tiles': tiles})
+        self.good('begin', send={'dashboard': 'Shop', 'tool': 'Looker', 'from': 'a screenshot', 'dialect': 'sqlite', 'filters': 'Region is North', 'queries': 'written', 'tiles': tiles})
         self.good('check', '--database', self.database())
         self.assertEqual({'right': 1}, self.good('compare', '--filters', 'region is  North', send={'Revenue': '150'})['counts'])
         self.assertIn('Region is South', self.bad('compare', '--filters', 'Region is South', send={'Revenue': '150'})['error'])

@@ -194,7 +194,7 @@ class Launcher(unittest.TestCase):
     def test_a_download_that_a_sandbox_blocks_is_no_missing_network(self, _):
         failed = 'error: Failed to download a wheel: dns error: private-detail'
         self.assertEqual(self.said(failed, {'CODEX_SANDBOX_NETWORK_DISABLED': '1'}, setup=True), locked_runtime.SANDBOX_HELP)
-        self.assertIn('Check network access', self.said(failed, setup=True))
+        self.assertIn('Try again. If it fails again, check', self.said(failed, setup=True))
         self.assertIn('Some local tools are missing', self.said(failed, {'CODEX_SANDBOX_NETWORK_DISABLED': '1'}), 'without a download, only the packages can be missing')
 
     def test_outside_a_sandbox_the_old_advice_stays_where_it_is_true(self, _):

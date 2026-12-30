@@ -235,20 +235,22 @@ class CacheMiss(ValueError):
     """The frozen project needs a wheel missing from the local cache."""
 
 
-def _probe(argv, features, *, verify=False, timeout=300) -> dict[str, str]:
+def _probe(argv, features, *, verify=False) -> dict[str, str]:
     script = HERE / "runtime_check.py"
     if not script.is_file() or script.is_symlink():
         raise ValueError(_PROJECT_HELP)
     online = "--offline" not in argv
     args = sorted(set(features) - words.STDLIB_FEATURES)
+    env = environment()
     if online:
         args = ["--prime"]
+        env.setdefault("UV_HTTP_TIMEOUT", "300")
     elif verify:
         args.insert(0, "--verify")
     try:
         result = subprocess.run(
-            [*argv, str(script), *args], env=environment(),
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+            [*argv, str(script), *args], env=env,
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=None if online else 300,
         )
     except (OSError, subprocess.TimeoutExpired):
         raise ValueError(failure()) from None
@@ -270,8 +272,7 @@ def _probe(argv, features, *, verify=False, timeout=300) -> dict[str, str]:
             if online and "CODEX_SANDBOX_NETWORK_DISABLED" in os.environ:
                 raise ValueError(SANDBOX_HELP)
             if online:
-                raise ValueError(f"Setup could not fetch a package from {package_sources()}. "
-                                 f"Check network access. {words.SETUP_ACTION}")
+                raise ValueError(download_failure(result.stderr))
             raise CacheMiss(message(code, features=features))
         raise ValueError(message(code))
     if online:
@@ -383,12 +384,10 @@ def refresh(features) -> bool:
         if fingerprint() != current or not refresh_approved(read_summary(path), wanted):
             raise
         print(words.REFRESH_NOTICE.format(sources=package_sources()), file=sys.stderr)
+        _probe(_project_args() + _extras(wanted), wanted)
         try:
-            _probe(_project_args() + _extras(wanted), wanted, timeout=90)
             info = _probe(_command(wanted), wanted)
-        except ValueError as error:
-            if str(error) == FAILURES["runtime_integrity"]:
-                raise
+        except CacheMiss:
             return False
     latest = read_summary(path)
     if not latest or fingerprint() != current:
@@ -503,6 +502,22 @@ def failure_code(stderr: str | bytes | None = None) -> str:
     )):
         return "runtime_network"
     return "runtime_start_failed"
+
+
+def download_failure(stderr) -> str:
+    """Describe the download using only a package name and a host from uv."""
+    detail = decode_utf8(stderr or "", errors="replace")
+    package = re.search(r"""\bfailed to (?:download|fetch)\s+[`'"]([a-z0-9][a-z0-9._-]*)(?=[=`'"\s])""", detail, re.I)
+    url = re.search(r"""https?://[^\s`'"<>]+""", detail, re.I)
+    try:
+        host = urlsplit(url[0]).hostname if url else None
+    except ValueError:
+        host = None
+    if not host or not re.fullmatch(r"[a-z0-9.-]+", host):
+        host = None
+    name = package[1] if package else "a package"
+    return (f"Setup could not fetch {name} from {host or package_sources()}. "
+            f"Try again. If it fails again, check that {host or 'the package sources'} can be reached.")
 
 
 def message(code, *, features=()) -> str:

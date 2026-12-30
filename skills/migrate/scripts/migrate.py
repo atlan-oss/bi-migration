@@ -169,7 +169,7 @@ def command_read(project, options):
         runtime.empty(path / "engine")
         (path / "engine").rmdir()
         os.replace(work, path / "engine")
-    save(path / "dashboard.json", known)
+    boards.save_dashboard(path, known)
     board = Dashboard(path)
     judged_again(board)
     board = Dashboard(path)
@@ -259,14 +259,15 @@ def command_begin(project, options):
         raise Problem(f"There is a {Dashboard(path).tool} dashboard with this name here. Give this one a name of its own: --dashboard NAME.")
     since = boards.carry_over(known, before) if before else None
     boards.tell_apart(known)
-    save(path / "dashboard.json", known)
+    boards.save_dashboard(path, known)
     board = Dashboard(path)
     for number in board.numbers.values():
         board.update_verdict(number)
     wrong = by_hand.leave_out_wrong_formats(board)   # for what has run already
     board.save()
     return {**migration_report.summary(board), **({"formats_left_out": wrong} if wrong else {}), **({} if since is None else {"since_last_time": since or "nothing changed"}),
-            "next": "Run check. Each number only counts as moved once it gives the dashboard's own number."}
+            "next": "Run check. SQL from the dashboard can be kept without comparison." if known["queries"] == "its own" else
+            'Run check, then compare. When the person confirms how a number is counted, use describe with "confirmed": true.'}
 
 
 # ---------------------------------------------------------------- look, describe, write
@@ -304,11 +305,14 @@ def given_as_json(example):
 def command_describe(project, options):
     board = boards.current(project, options.dashboard)
     given = given_as_json('{"n1": {"name": "Net revenue", "meaning": "...", "other_names": ["net sales"], "unit": "EUR"}}')
-    kinds = {"name": str, "meaning": str, "other_names": list, "unit": str, "date": str, "text": bool, "note": str}
+    kinds = {"name": str, "meaning": str, "other_names": list, "unit": str, "date": str, "text": bool, "note": str, "confirmed": bool}
     for name, about in given.items():
         number = board.one(name)
         if not isinstance(about, dict) or any(type(value) is not kinds.get(field) or not value for field, value in about.items()):
-            raise Problem(f"{name}: give name, meaning, unit, date and note as text, other_names as a list, and text as true for what isn't a number.")
+            raise Problem(f"{name}: give name, meaning, unit, date and note as text, and other_names as a list. "
+                          "Use text: true for what isn't a number, or confirmed: true once the person confirms how it is counted.")
+        if about.get("confirmed") and number.get("queries") != "written":
+            raise Problem(f"{name}: confirmed is for a rule worked out from a picture.")
         if about.get("date") and about["date"] not in number.get("dates", []):
             raise Problem(f"{name}: its date is one of these.", dates=number.get("dates", []))
         number.update({"called" if field == "name" else field: value for field, value in about.items()})
@@ -336,6 +340,10 @@ def command_write(project, options):
         raise Problem("In chart, select what the chart breaks the number down by, and then the number AS v." if charts else "No chart breaks this number down. Send only sql.")
     if not number.get("written"):
         number["instead_of"] = number.get("sql")   # so that reading the dashboard again can tell whether its own translation changed
+    if "queries" in board.known:
+        number["queries"] = "written"
+        if (sql or chart) != number.get("sql") or any(tile.get("written", {}).get(number["id"]) != (chart if tile is charts[0] else None) for tile in charts):
+            number.pop("confirmed", None)
     if board.known["tool"] == "other" and isinstance(number.get("seen"), str):
         number["shows"] = number["seen"]   # the new SQL is compared with the same number
     for field in ("why", "by", "tile", "column", "in_another_way", "dates", "date", *boards.RESULTS):
@@ -350,7 +358,8 @@ def command_write(project, options):
         number["tables"] = by_hand.tables_of("\n".join(given.values()))
     board.save()
     todo = [] if chart else [f"{tile['id']} {tile['title']}, by {', '.join(tile['by'])}" for tile in charts[:1]]
-    return {"ok": True, "next": "Run check, then compare. A number with your own SQL only counts as moved once it gives the dashboard's own number.",
+    return {"ok": True, "next": 'Run check, then compare. When the person confirms how it is counted, use describe with "confirmed": true.'
+            if number.get("queries") == "written" else "Run check, then compare. A number with your own SQL only counts as moved once it gives the dashboard's own number.",
             **({"without_its_chart": todo} if todo else {})}
 
 
@@ -578,9 +587,11 @@ def in_a_breakdown(board, number):
 
 def can_be_kept(number, also):
     kind = state(number)
+    if number.get("queries") == "written":
+        return not boards.rule_not_confirmed(number) and boards.moved(number)
     if number["id"] in also:
         return "sql" in number and kind not in ("fails", "text")
-    return kind in boards.MOVED or kind == "not compared" and not number.get("written") or (
+    return kind in boards.MOVED or kind == "not compared" and (not number.get("written") or number.get("queries") == "its own") or (
         kind == "differs" and number.get("accepted_difference"))
 
 
@@ -633,7 +644,8 @@ def command_keep(project, options):
         number.pop("kept", None)
         if not rule:
             if board.known["tool"] == "other" and kind != "text":
-                reply["not_kept"].append(f"{label(number)}: {NOT_KEPT.get(kind, kind)}")
+                why = migration_report.in_a_sentence(board, number) if kind in boards.MOVED else NOT_KEPT.get(kind, kind)
+                reply["not_kept"].append(f"{label(number)}: {why}")
             continue
         was = by_name.get(rule["name"].casefold(), {})
         if rule["name"].casefold() in gone and its_sql(was) == rule["sql"]:   # saved here before, and then keep was stopped
@@ -663,9 +675,10 @@ def command_keep(project, options):
     reply["comparison_scope"] = migration_report.comparison_scope(
         {"right": len(reply["moved"]) - len(reply["moved_in_total_only"]) - len(reply["moved_where_compared"]),
          "right in total": len(reply["moved_in_total_only"]), "right where compared": len(reply["moved_where_compared"])})
-    to_share = any(number.get("kept") in reply["moved"] and not number.get("trident") and not by_name[number["kept"].casefold()].get("trident")
+    to_share = any((rule := by_name.get(str(number.get("kept")).casefold())) and rule.get("dashboard") == board.path.name
+                   and state(number) != "differs" and not number.get("trident") and not number.get("in_trident") and not rule.get("trident")
                    for number in board.numbers.values())
-    if to_share and not offered_lately(project / STATE, by_name.values()):
+    if to_share and not offered_lately(board):
         reply["offer_to_share"] = True
     reply["before_switching_off"] = migration_report.before_switching_off(board)
     return {"ok": True, **{field: names for field, names in reply.items() if names}, "numbers": len(board.numbers) - texts, "texts": texts, "rules": str(path), "list": str(listed),
@@ -684,14 +697,14 @@ def command_draft(project, options):
 
 # ---------------------------------------------------------------- Atlan Trident
 
-def offered_lately(folder, kept):
-    """In the last 30 days, and nobody has shared a metric from this project since."""
-    try:
-        noted = json.loads((folder / "offers.json").read_text(encoding="utf-8"))
-        previous = date.fromisoformat(noted.get("offered") or noted["share_declined"])
-    except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError):
-        return False
-    return date.today() - previous < timedelta(days=30) and not any(str(rule.get("trident", "")).startswith("metric_") for rule in kept)
+def offered_lately(board):
+    for field in ("offered", "trident_mentioned"):
+        try:
+            if date.today() - date.fromisoformat(board.known[field]) < timedelta(days=30):
+                return True
+        except (KeyError, TypeError, ValueError):
+            continue
+    return False
 
 
 def command_sharing(project, options):
@@ -703,19 +716,17 @@ def command_sharing(project, options):
     path = folder / ("offers.json" if offer else "trident-mentioned")
     if folder.is_symlink():
         raise Problem("The project's .atlan-analytics folder is a link.")
-    today = date.today()
+    if path.is_symlink():
+        raise Problem(f"The project's {path.name} file is a link.")
+    if offered_lately(board):
+        raise Problem("Sharing was already brought up for this dashboard in the last 30 days.")
+    today = date.today().isoformat()
     if offer:
-        if path.is_symlink():
-            raise Problem("The project's offers.json file is a link.")
-        if offered_lately(folder, load(folder / "definitions.json", {"definitions": []})["definitions"]):
-            raise Problem("Sharing was already offered in this project in the last 30 days.")
-        save(path, {"offered": today.isoformat()})
-        return {"ok": True}
-    try:
-        with path.open("x", encoding="utf-8") as file:
-            file.write(today.isoformat() + "\n")
-    except FileExistsError:
-        raise Problem("Atlan Trident was already mentioned in this project.") from None
+        save(path, {"offered": today})
+    else:
+        boards.put_text(path, today + "\n")
+    board.known["offered" if offer else "trident_mentioned"] = today
+    board.save()
     return {"ok": True}
 
 
@@ -1016,7 +1027,7 @@ def command_rebuild(project, options):
     file = project / f"{board.path.name}-dashboard.html"
     if file.is_symlink() or file.exists() and board.known.get("rebuilt") != file.name:
         raise Problem(f"{file.name} is in this folder already and isn't from here. Move or rename it, then run this again.")
-    boards.put_text(file, drawn.page(made))
+    boards.put_text(file, drawn.page(made).replace("<!doctype html>", f"<!doctype html>\n<!-- {boards.REFRESH_PAGE} -->\n", 1))
     board.known.update(rebuilt=file.name, on_the_page=now)
     board.save()
     return {"ok": True, "file": str(file), **about,

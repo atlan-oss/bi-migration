@@ -3,11 +3,12 @@ import metric
 import shown
 from datetime import date
 
-from board import MOVED, label, from_other_days, moved as has_moved, not_confirmed, state
+from board import MOVED, label, from_other_days, moved as has_moved, not_confirmed, rule_not_confirmed, state
 
 CHART_COMPARISON = ("For each chart we compare how many parts it has, their total, the lowest and highest and where they are. "
                     "For dates and numbers a check of their order finds most values that stand in the wrong place. "
                     "With an exported chart, every value can be compared.")
+UNCONFIRMED_RULE = "The number fits, but it was worked out from a picture and nobody has confirmed the rule. A number can fit by chance."
 
 
 def refusal_sentence(why):
@@ -82,6 +83,8 @@ def in_a_sentence(board, number):
         return f"Differs from {tool}. {how_it_differs(board, number).rstrip('.')}."
     if not number.get("agrees"):
         return f"Never compared with {tool}."
+    if rule_not_confirmed(number):
+        return UNCONFIRMED_RULE
     if not_confirmed(number):
         return f"Equal to {tool}, but nobody said whether a filter was on there, so it isn't confirmed."
     if from_other_days(number):
@@ -100,19 +103,9 @@ def without_a_day(number):
 
 
 def before_switching_off(board):
-    """What is still open before someone can do without the dashboard. Only an empty list means that nothing is."""
-    numbers = [each for each in board.numbers.values() if not each.get("text")]
-    def names(found):
-        found = list(found)
-        return ", ".join(found[:5]) + (f" and {len(found) - 5} more" if len(found) > 5 else "")
-    charts = [f"{tile['title']} by {', '.join(tile['by'])}" for tile in board.tiles.values() if tile["by"] and any(
-        board.numbers[name].get("compared", {}).get(tile["id"]) is None or tile["id"] in board.numbers[name].get("in_part_at", []) for name in tile["numbers"] if name in board.numbers and has_moved(board.numbers[name]))]
-    rest = [label(each) for each in numbers if not has_moved(each)]
-    undated = [label(each) for each in numbers if has_moved(each) and without_a_day(each)]
-    said = [*([f"These numbers haven't moved: {names(rest)}."] if rest else []), *([f"In these charts, not every value was compared: {names(charts)}."] if charts else []),
-            *([f"Nobody said when {board.tool} was refreshed last for: {names(undated)}."] if undated else []),
-            *([f"{len(board.lists)} list{'s' * (len(board.lists) != 1)} of rows {'is' if len(board.lists) == 1 else 'are'} not on the new page."] if board.lists else [])]
-    return said
+    if board.lists or any(not has_moved(each) or without_a_day(each) or each.get("open_charts") or each.get("open_total") or each.get("in_part") or rule_not_confirmed(each)
+                          for each in board.numbers.values() if not each.get("text")):
+        return f"Before {board.tool} is switched off, compare the numbers that matter most: a screenshot is enough."
 
 
 def comparison_scope(counts):
@@ -140,7 +133,7 @@ def what_moved(board, gone=()):
     moved, unsure, other, waiting, anyway, rest = [], [], [], [], [], []
     for each in numbers:
         kind = state(each)
-        if each.get("kept") and kind in MOVED:
+        if each.get("kept") and kind in MOVED and not rule_not_confirmed(each):
             (moved if has_moved(each) else unsure if not_confirmed(each) else other).append(each)
         elif each.get("kept") and kind in ("not compared", "not run"):
             waiting.append(each)
@@ -154,7 +147,8 @@ def what_moved(board, gone=()):
     why = {"differs": lambda each: how_it_differs(board, each), "fails": lambda each: "Its query fails: " + each["error"][:200],
            "not run": lambda each: "Has not run on the data", "not translated": lambda each: refusal_sentence(each["why"]) or each["why"][:200],
            "not compared": lambda each: "Its SQL is written by hand, and not compared with the dashboard yet",
-           **{kind: lambda each: "Another rule here has this name" for kind in MOVED}}
+           **{kind: lambda each: in_a_sentence(board, each) if each.get("queries") == "written" and (rule_not_confirmed(each) or not has_moved(each))
+              else "Another rule here has this name" for kind in MOVED}}
     scope = comparison_scope({kind: sum(state(each) == kind for each in moved) for kind in MOVED})
     lines = [f"# {board.known['dashboard']}: what moved", "",
              f"{len(moved)} of {len(numbers)} numbers moved from {board.tool}" +
