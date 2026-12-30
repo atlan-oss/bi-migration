@@ -80,6 +80,10 @@ write all of them at once with `MIGRATE describe`. A number that is only another
 {"n1": {"meaning": "Money from paid orders, before refunds, without shipping.", "rows": "One row for each order. Only paid ones count."}, "n7": {"name": "Late orders", "meaning": "...", "rows": "..."}}
 ```
 
+**Would the number surprise someone who uses it later?** Then add one short sentence to its `meaning`, behind what it counts: "Work on cancelled jobs counts too, although Gross margin leaves it out." "Uses today's hourly rates, not
+those of the day of the work." "Two jobs with the same name count as one." Only what the SQL shows, and most numbers need none. It goes with the number into the rules and into Atlan Trident.
+The first sentence says only what is counted, without "whatever their status": a filtered number takes that sentence over, and there it would be wrong.
+
 Say what is counted, what is left out and which date it goes by, from the formula and its SQL (`MIGRATE numbers n1 n7`). Don't repeat the
 formula. Give `rows` for each of them too: what one row of the data stands for, and which rows count. It helps an AI tool to use the metric right. A `description` is what the dashboard says about the number without its filter: add the filter. Give a `name` only where the old one can't be understood, `unit` only when the format or the person says it, and `other_names`
 only when you know them. For the ids under `which_date`, add `date`: the one of its `dates` that the number goes by, as the dashboard's charts over

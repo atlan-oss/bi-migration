@@ -19,8 +19,9 @@ one is missing before you called it that way.
    - A metric of someone else's has the same name: read it with `registry__get_artifact`, and show both rules. Trident refuses a second one with that name: leave ours out, or give it a clearer
      name with `MIGRATE describe`, then `MIGRATE keep` and `MIGRATE metrics` again.
 2. **Then ask once, for all of it.** Now read [the workspace page](workspace.md). In one message: what the look gave, in a few lines, and then which workspace and who can open it there. For example: "8 new metrics: Gross sales, Orders, ... They cover all
-   174 numbers, because North sales is Gross sales for one region. The queries behind 24 charts go along. Not compared with Power BI yet, and each metric says so. Stays here: Rank, because it only means something
-   inside its chart." Propose to leave out those that hold a
+   174 numbers, because North sales is Gross sales for one region. Should any of those be a metric of its own, such as Paid sales? The queries behind 24 charts go along. Not compared with Power BI yet, and each metric
+   says so. Stays here: Rank, because it only means something inside its chart." As the example, take one of `folded` that sounds like an official number of theirs, such as one for a status, and not one for a region. It is part of this one
+   question: no answer to it means no. For the ones they name, run step 1 again with `--own`. Propose to leave out those that hold a
    period or a place in a list, such as "previous month" or a rank: they match the dashboard, and mislead a team that asks for them without a month. Their answer to this is the yes. When they named the workspace together with their yes to the offer,
    and nothing there changes or is taken, that was the yes already: say in one line what you save and where, and go on.
 3. **They chose another workspace, or left some out:** run step 1 again for that one, with `--without <id> ...`. Go on without a second question when it gives the same. When something changes there, or a name

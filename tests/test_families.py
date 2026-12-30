@@ -12,6 +12,14 @@ def measure(name, expression, source='orders t', where='', **more):
 
 
 class FamiliesTest(unittest.TestCase):
+    def test_a_filtered_number_never_repeats_what_is_only_true_without_the_filter(self):
+        """Seen in a real save: Paid Net Sales said "refunded and pending orders count too"."""
+        family = families.Family("n1", (families.Condition("t.status", "'PAID'", "t.status = 'PAID'", "Paid"),), False)
+        told = families.meaning_of({"called": "Net Sales", "meaning": "Gross sales minus discounts. Refunded and pending orders count too."}, family)
+        self.assertEqual("Gross sales minus discounts, only where status is Paid. Otherwise as Net Sales.", told)
+        self.assertEqual("Money from orders, only where status is Paid.", families.meaning_of({"meaning": "Money from orders."}, family))
+        self.assertEqual("Orders over 1.5 kg, only where status is Paid.", families.meaning_of({"meaning": "Orders over 1.5 kg"}, family))
+
     def test_every_copy_gives_the_filtered_value_with_empty_sets_and_nulls(self):
         base = {
             'sales': 'SUM(t.amount)',

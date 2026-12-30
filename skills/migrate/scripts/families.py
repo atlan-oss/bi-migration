@@ -279,7 +279,9 @@ def meaning_of(base, family):
     if family.share:
         return f"Share of {label(base)} where {where}."
     if meaning := base.get("meaning"):
-        return f"{meaning.rstrip('. ')}, only where {where}."
+        counted, *more = re.split(r"(?<=\w\w)\.\s+(?=[A-Z])", meaning.strip(), maxsplit=1)
+        # What stands behind the first sentence can be wrong with the filter: "refunded orders count too" isn't true for the paid ones.
+        return f"{counted.rstrip('. ')}, only where {where}." + (f" Otherwise as {label(base)}." if more else "")
 
 
 def default_meaning(board, number):
