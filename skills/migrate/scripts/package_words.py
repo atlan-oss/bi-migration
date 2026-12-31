@@ -23,8 +23,7 @@ NEEDS = {}
 DEFAULT_FEATURE = None
 ALLOW_ALL = False
 TRACK_HOST = False
-REFRESH_NOTICE = "Preparing BI Migration's tools for the updated plugin, from {sources}."
-STALE_APPROVED = "The plugin was updated. Each tool you approved gets its new version the next time you use it."
+REFRESH_NOTICE = STALE_APPROVED = ""   # After an update of the plugin, a new version of a package needs a new yes.
 
 
 def report_ready(result, ready):

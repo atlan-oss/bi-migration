@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2
+
+- When an update of the plugin needs new versions of its packages, it asks again before it downloads them.
+- The README and the privacy page say more exactly what is read, sent and offered: what the Atlan Trident connection can do beyond what the plugin uses, that the offer to save metrics there is Atlan's own, and when values from your data pass through the conversation.
+- When an app's sandbox stops the plugin's tools, it says so and what works without them. It no longer suggests a way around the sandbox.
+
 ## 1.2.1
 
 - Nothing of the plugin runs in your other conversations any more. The small script that ran in every session to count its use is gone. Its own steps still send an anonymous usage event when they are done, and in Cowork and Claude Code's sandbox nothing is sent.
@@ -9,7 +15,7 @@
 - Start from the link of a Power BI workspace and choose a report from its list. In a large report, choose the pages that matter. The pages that their tiles open come along, and you can change your mind later.
 - Before the numbers run, it says which tables you can't read and which values in the dashboard's filters aren't in your data any more.
 - It finds the Snowflake connection that fits the dashboard, and it can download a report in your own browser when you may view it but not read its definition. Both only after you say yes.
-- In Claude, a rebuilt dashboard is now a Claude dashboard and no longer an HTML file. It is private until you share it, shows the SQL behind each number under Sources, and keeps its address when you refresh it. What you change on the page by hand stays. Where Claude has artifacts and no dashboards, it is a private artifact, which keeps its address too. In other tools, such as Codex, it is still an HTML file.
+- In Claude, a rebuilt dashboard is now a Claude dashboard and no longer an HTML file. It is private until you share it, shows the SQL behind each number under Sources, and keeps its address when you refresh it. What you change on the page by hand stays when only the numbers are newer. Otherwise it is in the page's version history. Where Claude has artifacts and no dashboards, it is a private artifact, which keeps its address too. In other tools, such as Codex, it is still an HTML file.
 - The new page comes first, and it looks finished. It says once whether its numbers were compared with the old dashboard, and no longer on every tile. Chart titles say what they break down by.
 - You are asked one thing at the end: whether to save the metrics behind the dashboard for your team. Comparing is an offer, and a screenshot is enough for it.
 - A dashboard's own SQL, such as from a Metabase export, is kept right away. A rule that was worked out from a picture is only kept once you say that it is right: a number can fit by chance.
@@ -70,7 +76,7 @@
 
 - It takes any other dashboard too: from its own SQL, as a Metabase export holds it, or from a screenshot. A number
   only counts as moved once its SQL gives what the dashboard shows, and a rounded number such as $1.2M is not enough for that.
-- In Codex, it now says when the sandbox is what stops its tools, and asks to run that one command outside it. Before, it told you to set them up
+- In Codex, it now says when the sandbox is what stops its tools. Before, it told you to set them up
   again or to update uv, which did not help.
 - The packages stay in one place, so that a new chat finds them.
 - An install no longer holds files that only matter to people who work on the plugin.

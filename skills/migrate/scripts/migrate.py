@@ -311,7 +311,7 @@ def given_as_json(project, example):
     try:
         given = json.loads(from_the_person_or_agent(project).lstrip("\ufeff"), strict=False)
     except (ValueError, RecursionError) as error:
-        raise Problem(f"Standard input is not valid JSON ({error}). Send something like {example} When your shell refuses that, write it to .atlan-analytics/given.json with your file tool, and run the command without it.") from None
+        raise Problem(f"Standard input is not valid JSON ({error}). Send something like {example} When your shell reports a quoting error in that, write it to .atlan-analytics/given.json with your file tool, and run the command without it.") from None
     if not isinstance(given, dict) or not given:
         raise Problem(f"Send a JSON object, such as {example}")
     return given

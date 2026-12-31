@@ -17,6 +17,6 @@ hold rows of its data." On a no, stop: ask for the file or its owner. Never use 
 3. **No formulas in it?** Open the model from the report, with **View semantic model**, and stay in **Viewing**. Where **TMDL view** is offered, copy each
    table's definition into a file of its own, in one folder: `<table>.tmdl`. Then `MIGRATE read <the file> --model <that folder>` reads the pages from the one and the formulas from the
    other. Without the file, `MIGRATE read <that folder>` reads the formulas alone, and its numbers come without tiles: say so. Where it isn't offered, ask the model's owner for a copy with the formulas.
-4. **An editor in the browser can add to what is there.** Select all and clear it before you type, and read back what it holds before you run anything.
+4. **A query window in the browser can add to what is there.** Clear only what you typed there yourself, read back what it holds before you run anything, and change nothing in the report or its model.
 
 When they can't open the report at all, only its owner can help: name what to ask for, access to the report or a copy of it.

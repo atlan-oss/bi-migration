@@ -28,8 +28,9 @@ _RELAUNCHED = f"{words.ENV_PREFIX}_RELAUNCHED"
 _UV_HELP = f"{words.NAME} needs uv on PATH. See https://docs.astral.sh/uv/getting-started/installation/ and retry."
 _PROJECT_HELP = f"The {words.NAME} package is incomplete. Refresh the plugin before retrying."
 PYTHON_HELP = f"No Python 3.11, 3.12 or 3.13 is available to uv. {words.SETUP_ACTION}"
-PYTHON_DOWNLOAD = "Python 3.13, from the builds uv uses, on GitHub; about 17 to 30 MB"
-MANAGED_PYTHON = "uv run --no-project --no-config --managed-python --python 3.13"
+PYTHON_VERSION = "3.13.5"   # One exact build. uv refuses it when its checksum isn't the one that uv has for it.
+PYTHON_DOWNLOAD = f"Python {PYTHON_VERSION}, from the builds uv uses, on GitHub, checked against uv's list of checksums; about 17 to 30 MB"
+MANAGED_PYTHON = f"uv run --no-project --no-config --managed-python --python {PYTHON_VERSION}"
 OFFLINE_PYTHON = 'uv run --no-project --no-config --offline --no-python-downloads --python ">=3.11,<3.14"'
 LIBPQ_HELP = "PostgreSQL needs the system libpq library. Make it available and retry setup."
 
@@ -349,7 +350,7 @@ def save_summary(path, data) -> None:
 
 
 def approve(summary, features) -> dict:
-    """Record a yes to downloading these tools now and their later versions, from the sources setup named.
+    """Record which tools were agreed to and from which sources. Where REFRESH_NOTICE is set, that covers their later versions.
     Earlier tools stay approved only if their yes already covered every one of these sources."""
     sources, earlier = source_names(), summary.get("approved", {"features": [], "sources": []})
     kept = earlier["features"] if sources <= set(earlier["sources"]) else []
@@ -358,7 +359,7 @@ def approve(summary, features) -> dict:
 
 def refresh_approved(summary, features=()) -> bool:
     approved, sources = summary.get("approved"), source_names()
-    return bool(approved and sources) and sources <= set(approved["sources"]) and set(features) <= set(approved["features"])
+    return bool(words.REFRESH_NOTICE and approved and sources) and sources <= set(approved["sources"]) and set(features) <= set(approved["features"])
 
 
 _refresh_tried = set()
@@ -436,16 +437,16 @@ def restore_cwd() -> None:
 
 
 SANDBOX_HELP = (
-    f"The app's sandbox keeps {words.NAME}'s tools from starting: it blocks the folder where their packages are, or the network. "
-    "Ask the person whether this one command may run outside the sandbox. On a yes, run the same command again that way. Change no setting."
+    f"The app's sandbox stopped {words.NAME}'s tools: they use a folder that is not in the project, or the network. "
+    "Nothing is broken, so setting them up again or updating uv does not help."
 )
 
 FAILURES = {
     "runtime_python": PYTHON_HELP,
     "runtime_sandbox": SANDBOX_HELP,
     "runtime_no_access": (
-        "uv can't write to the folder where it keeps packages. If your app runs commands in a sandbox, ask the person whether this one "
-        "command may run outside it, and run the same command again that way. Otherwise check who owns that folder."
+        "uv can't write to the folder where it keeps packages. The app's sandbox may stop it, or the folder belongs to someone else: "
+        "check who owns it."
     ),
     "runtime_start_failed": (
         f"{words.NAME} could not start its locked tools. {words.START_ACTION}"
