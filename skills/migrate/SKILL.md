@@ -95,7 +95,7 @@ Each number runs once, read-only, and returns one row. For a chart that row also
 rows returns only how many there are. Say so, and ask which way to reach the warehouse when it isn't clear already.
 [Running the queries](references/warehouses.md) has the command for each warehouse.
 
-**First `MIGRATE look`,** with the same `--with` or `--database`, or with `--connector` for a connector. In seconds, it asks for one row of each table and for the values of the columns that a
+**First `MIGRATE look`,** with the same `--with` or `--database`, or with `--connector` for a connector. In seconds, it asks whether each table can be read and for the values of the columns that a
 filter on the dashboard names. It is part of running the numbers, so don't ask for it separately. When all is well, one line is enough: "Your tables can be read, and the dashboard's
 filters still fit your data."
 

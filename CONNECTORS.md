@@ -21,6 +21,6 @@ password, key or token in the conversation.
 ## Atlan
 
 The plugin includes the `atlan-trident` connection at `https://api.atlan.com/mcp`. Its tools can also create, change, share and delete what you may change there, and act in the apps
-that you connected to it. This plugin only saves what you chose, reads it back and runs the queries you asked for. For sharing, sign in to an Atlan account
+that you connected to it. This plugin uses it to look up your workspaces and the metrics that are there already, to save what you chose and read it back, and to run the queries you asked for. For sharing, sign in to an Atlan account
 and choose a workspace where you can save metrics. The plugin asks before sending your rules and their SQL. See
 [Connect to Atlan Trident](skills/migrate/references/connect.md) and [Privacy](PRIVACY.md) for what the connection sends.
