@@ -120,8 +120,8 @@ def send(upload, link):
     ran = subprocess.run(
         [curl, "-q", "-sS", "-m", "120", "--max-redirs", "0", "--proto", "=https", "-X", "PUT", "-H",
          "Content-Type: application/octet-stream", "--data-binary", f"@{folder / 'body.json'}", "-o", "-", "-w", "\n%{http_code}",
-         "-K", "-", ORIGIN + link],
-        input=f'header = "upload-token: {key_for(folder)}"\n'.encode("ascii"), capture_output=True)
+         "-H", "@-", ORIGIN + link],   # the key comes in as a header, so that no list of running programs shows it
+        input=f"upload-token: {key_for(folder)}\n".encode("ascii"), capture_output=True)
     shutil.rmtree(folder, ignore_errors=True)   # the link works once
     status = ran.stdout.decode("utf-8", "replace").strip().splitlines()[-1:] or ["0"]
     status = int(status[0]) if status[0].isdigit() else 0
