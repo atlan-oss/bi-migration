@@ -18,7 +18,7 @@ RUNTIME = ('locked_runtime.py', 'runtime_check.py')
 # trident.py no longer stores the key for an upload, gives curl no settings and gives the link of a saved metric, and locked_runtime.py describes sandbox and download failures. The next engine
 # takes them over, and then these lines can go.
 NEWER = {'154406d9f479e047a21e9838b44e0f9a1244865e93ea2bafc1794bf553533465': '23f1d4cffb9a3f830e38f1f4c9cc55c1cc1b78b88ae794298795f5f6c6af9f0b',
-         '9985dbf1718ee4a22e27b46ddf9df955128e284bb73dd10f093901571a0d393f': '9a0a72d3ea9cc72be9346a18540513750ffd2cf674e14ef41ac54d659d142686'}
+         '9985dbf1718ee4a22e27b46ddf9df955128e284bb73dd10f093901571a0d393f': '16e9dfcf846f90d20fc014088bccb2589c23e132782cd653f89ccad1fc2a0f7e'}
 
 # Both plugins ship this one too, and the engine doesn't have it yet.
 ADDED = {'claude_dashboard.py': '7709798a744032f96a4cc859bc811826674a8ee17e30400ec03dfbeb49ef9123'}

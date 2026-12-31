@@ -121,7 +121,7 @@ Only when they want the dashboard rebuilt or replaced. Do it as soon as the numb
 
 1. **A dashboard in their Claude account,** when you have a tool called `Artifact`, or one whose name ends in `create_from_type`: read
    [the page as a dashboard in Claude](references/claude-dashboard.md) and do what it says wherever `MIGRATE rebuild` stands below.
-2. **An artifact in their Claude account,** when there is a tool for artifacts and no type for dashboards, or making one was refused. That page says how, under "As an artifact".
+2. **An artifact in their Claude account,** when there is a tool for artifacts and no type for dashboards, or their Claude can't make one. That page says how, under "As an artifact".
 3. **An HTML file in the project,** everywhere else, such as in Codex, and when both fail. It works offline. In an app with a browser pane, open it there.
 
 1. `MIGRATE rebuild`, with the same `--database` or `--with` as in step 3. With a connector it returns one query for each chart: run them, save the rows as
@@ -216,7 +216,7 @@ Atlan Trident second. They can **use** the numbers then: write "use", because "g
 |---|---|
 | **They have now** | The page, and the numbers of this dashboard as rules in this project. Each says itself whether it was compared with the dashboard |
 | **Who else needs them** | The people who look at this dashboard today, and everyone who asks an AI tool for one of its numbers |
-| **Without it** | Each tool works the number out again and can get another one. When the dashboard is gone, nobody can look up its rule |
+| **Without it** | The rule stays in this project. Elsewhere each tool works the number out again and can get another one |
 | **What Trident does** | It keeps each number as a shared metric. A colleague who is signed in there asks their AI tool for the team's metric, and it finds the rule there and works the number out by it, on data that the colleague can read |
 | **Never promise** | That an AI tool looks there without being asked, that Trident holds the values themselves or keeps them up to date, that it draws the dashboard again, or that it gives anyone access to the data |
 

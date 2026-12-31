@@ -37,7 +37,7 @@ of its numbers and their SQL, and that it holds the numbers of today: "Say 'refr
 
 ## As an artifact
 
-For an app that has artifacts and no type for dashboards, or where making one was refused.
+For an app that has artifacts and no type for dashboards, or where Claude can't make one. When the person said no to an upload, give them the file and upload nothing.
 
 1. `MIGRATE rebuild` without `--claude`, with the same `--database` or `--with`. It writes one HTML file that loads nothing from the internet.
 2. Publish exactly that file as a private artifact, with your tool's way of giving it a file (`file_path`, or `files` with `as` `index.html`). Write no page of your own, and don't copy the HTML into the call.

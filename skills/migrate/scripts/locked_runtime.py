@@ -349,7 +349,7 @@ def save_summary(path, data) -> None:
 
 
 def approve(summary, features) -> dict:
-    """Record a yes to downloading these tools now and their later versions, from the sources setup named.
+    """Record which tools were agreed to and from which sources. Where REFRESH_NOTICE is set, that covers their later versions.
     Earlier tools stay approved only if their yes already covered every one of these sources."""
     sources, earlier = source_names(), summary.get("approved", {"features": [], "sources": []})
     kept = earlier["features"] if sources <= set(earlier["sources"]) else []
