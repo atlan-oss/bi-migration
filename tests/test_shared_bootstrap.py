@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ setup = importlib.util.module_from_spec(spec)
 with mock.patch.object(sys, 'path', sys.path.copy()):
     spec.loader.exec_module(setup)
 runtime = setup.locked_runtime
+platform.machine()   # Windows asks a program for it, once. Later, the tests stand in for every program.
 INFO = subprocess.CompletedProcess([], 0, b'{"python":"3.13.1","platform":"darwin","machine":"arm64"}', b'')
 WHICH, FIND = shutil.which, runtime.installed_python   # the real ones: `setUp` replaces them
 MISS = subprocess.CompletedProcess([], 1, b'', b'network connectivity is disabled')
