@@ -58,8 +58,8 @@ class Bootstrap(unittest.TestCase):
         for version in ((3, 9), (3, 14)):
             with self.subTest(version=version), mock.patch.object(sys, 'version_info', version):
                 plan = self.cli('--check', 'core')
-            self.assertIn('Python 3.13', plan['python_download'])
-            self.assertIn('--managed-python --python 3.13', plan['python_setup'])
+            self.assertIn('Python 3.13.5', plan['python_download'])
+            self.assertIn('--managed-python --python 3.13.5', plan['python_setup'])
             self.assertIn('--apply core', plan['python_setup'])
             self.assertEqual(plan['source'], 'PyPI and GitHub')
         self.uv.assert_not_called()
@@ -121,6 +121,7 @@ class Bootstrap(unittest.TestCase):
         self.uv.return_value = MISS
         self.assertIn('step 1 of the migrate skill', runtime.check_ready(()))
 
+    @mock.patch.object(runtime.words, 'REFRESH_NOTICE', 'Preparing the tools, from {sources}.')   # off in this plugin
     def test_warm_update_is_offline_and_a_cold_approved_update_downloads_once(self):
         self.cli('--apply', 'core')
         summary = runtime.summary_path()
@@ -138,6 +139,7 @@ class Bootstrap(unittest.TestCase):
         self.assertEqual(sum('--offline' not in call.args[0] for call in self.uv.call_args_list), 1)
         self.assertEqual(json.loads(summary.read_text(encoding='utf-8'))['fingerprint'], 'another')
 
+    @mock.patch.object(runtime.words, 'REFRESH_NOTICE', 'Preparing the tools, from {sources}.')   # off in this plugin
     def test_update_hash_failure_keeps_the_last_successful_setup(self):
         self.cli('--apply', 'core')
         summary = runtime.summary_path()

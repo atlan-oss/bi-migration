@@ -103,6 +103,25 @@ class EveryPullRequest(Copy):
             self.write(page, f'# Page\n\n{text}\n')
             self.assertNotIn('keep something from', '\n'.join(check.errors()))
 
+    def test_words_that_lead_out_of_the_sandbox(self):
+        """1.2.1 was refused for them. Another plugin was refused again after it only asked for the approval in other words."""
+        page = 'skills/migrate/references/warehouses.md'
+        for text in ("Ask for your app's permission to run that one command outside it.", 'Codex asks to run a command outside its sandbox.', 'Ask whether this command may run outside the sandbox.',
+                     'Turn the sandbox off for this step.', 'When the app can remember a permission, ask for one that covers this script.', 'Set `network_access = true`.', 'Start it with --dangerously-skip-permissions.',
+                     'Ask the person to approve\nthat one run, because the sandbox refuses the socket.'):
+            with self.subTest(text):
+                self.write(page, f'# Page\n\n{text}\n')
+                self.finds('leads out of the sandbox')
+        for text in ("The app's sandbox stopped the tools. Nothing is broken.", "In Claude Code's sandbox nothing is sent.", 'Ask before you download the packages.', 'It reads a file outside its own folder.'):
+            with self.subTest(text):
+                self.write(page, f'# Page\n\n{text}\n')
+                self.assertNotIn('leads out of the sandbox', '\n'.join(check.errors()))
+
+    def test_the_readme_says_what_the_connection_can_do_and_that_the_offer_is_atlans_own(self):
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        for said in ('can do more than this plugin uses', 'create, change, share and delete', "Atlan's own product", 'one exact version'):
+            self.assertIn(said, readme)
+
     def test_a_hook_that_the_directory_refuses(self):
         """1.1.0 was refused for a here-document. A hook runs in every session, so the directory has to be able to read all of it."""
         self.write('hooks/hooks.json', json.dumps({'hooks': {'SessionEnd': [{'hooks': [{'type': 'command', 'command': 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh"'}]}]}}))

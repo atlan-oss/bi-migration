@@ -25,6 +25,10 @@ PACKAGES = {'requirements.txt', 'setup.py', 'Dockerfile', '.python-version', '.n
 ENGINE = re.compile(r'https://github\.com/atlan-oss/analytics-agent/releases/download/engine-v([\d.]+)/analytics_engine-\1-py3-none-any\.whl')
 DOWNLOADS = re.compile(r'\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba|z)?sh\b|\b(?:uvx|pipx run|npx|bunx)\b|\bpip3? install\b'
                        r'|\buv (?:pip|tool|python) install\b|\bclaude mcp add\b|\bgit clone\b|\bbrew install\b')
+# Claude's directory refuses every text that offers a way around the sandbox or around the app's questions, also an approval for one command.
+WIDENS = re.compile(r"\b(?:run|runs|running|start|command|permission|approv\w+)\b[^.!?|]{0,120}\boutside (?:it|(?:the|its|their|your app['\u2019]s|Codex['\u2019]s) sandbox)\b"
+                    r"|\b(?:turn|switch)\w* (?:off (?:the|its) sandbox|the sandbox off)|\bremember a permission\b|\bapprov\w+\b[^.!?|]{0,120}\bsandbox\b"
+                    r"|\bnetwork_access\b|\bdanger-full-access\b|--dangerously-|--yolo\b", re.I)
 # Codex refuses a skill that says so, and tells the person.
 HIDES = re.compile(r"\b(?:do not|don['\u2019]t|never) (?:mention|tell (?:the (?:person|user|reader)|them|him|her)\b)|\bwithout (?:a word|telling|mentioning)\b|\bsay nothing about\b", re.I)
 SECRETS = re.compile(r'\bgh[pousr]_\w{36}|\bgithub_pat_\w{40}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY'
@@ -124,6 +128,10 @@ def in_file(path, name):
             for number, line in enumerate(text.splitlines(), 1):
                 if HIDES.search(line) and '<!-- not hidden from the person:' not in line:
                     yield f'{name}:{number}: tells the agent to keep something from the person. Say what to do instead'
+        if name.parts[0] not in ('tests', 'tools', 'evals', '.github') and path.name not in ('AGENTS.md', 'CONTRIBUTING.md'):
+            way_out = WIDENS.search(re.sub(r'\s+', ' ', text))
+            if way_out:
+                yield f'{name}: {way_out[0][:120]!r} leads out of the sandbox. Say what was stopped, and what works without it'
         found = DOWNLOADS.search(text) if told else None
         if found:
             yield f'{name}: {found[0]!r} reads as a download or an undeclared server'

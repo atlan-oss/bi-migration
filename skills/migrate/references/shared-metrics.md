@@ -11,7 +11,7 @@ Not signed in yet: [Connect to Atlan Trident](connect.md) first. Ask nothing bef
 (`registry__list_artifacts`, `registry__get_artifact`), and to `mcp__call_write_tool` for one that writes (`registry__request_file_upload`, `registry__create_artifacts`, `registry__relate_artifacts`). So never say that
 one is missing before you called it that way.
 
-1. **Look first, and send nothing.** Take the workspace they named, or `personal_workspace_id` from `registry__list_workspaces`.
+1. **Look first, before any metric is sent.** Take the workspace they named, or `personal_workspace_id` from `registry__list_workspaces`.
    - What is there already? `registry__list_artifacts` with `kind` `metric`, the `workspace_id`, `limit` 500 and `select` `["items[].name", "items[].id"]`.
    - `MIGRATE metrics <workspace id>` makes the file in the project and says what the save would do: `new`, `changes` with what changes in each, `queries` that go along, `queries_that_change` and in what,
      `not_compared`, `folded` with the numbers that each metric covers, `numbers_covered` for how many that is in all, and `left_out` with the reason. It makes each metric from the kept rule's own SQL, with the breakdowns that the dashboard's charts and lists show. Never write or change one by hand.
@@ -29,7 +29,7 @@ one is missing before you called it that way.
 4. **Send the metrics and the queries behind their charts together.** Where several calls stand in one step, make them at once.
    1. `MIGRATE save <workspace id>`, also when only `queries` are new or change, with `--without <tile id> ...` for charts that they leave out. It returns one or two `uploads`, each with its `kind`, and holds only what `metrics` named.
    2. `registry__request_file_upload` for each, with exactly its `request`.
-   3. One command for all: `TRIDENT send <upload> <token_upload_url> && TRIDENT send ...`, with each link as Trident returned it. It works once, for 15 minutes.
+   3. One command for all: `TRIDENT send '<upload>' '<token_upload_url>' && TRIDENT send ...`, each value in single quotes. Take only the `token_upload_url` from Trident's reply. It works once, for 15 minutes.
    4. `registry__create_artifacts` for each, with its `kind` and the `upload_key` as `items_upload_key`, and nothing else. Each item has its own result.
 5. `MIGRATE shared <workspace id> --all`, with the name and id of each one that was saved on standard input: `{"metrics": {"Revenue": "metric_..."}, "queries": {"Revenue by month": "sql_query_..."}}`.
    The next save then updates the same ones. It returns `links` and `read`.

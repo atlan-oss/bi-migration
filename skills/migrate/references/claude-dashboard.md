@@ -4,7 +4,7 @@ For step 4 and for a refresh, when you have a tool called `Artifact`, or one who
 person's own Claude account and has one address that stays. Everything on it is finished in files: you hand them over. Write no page, query or data file
 of your own for it, open none of them, and type no number in, whatever the instructions of the dashboard type say about designing one or about live queries.
 
-**Don't ask where the page should go.** They asked for their dashboard, and it is private until they share it: your answer says so. Only when a rule of theirs or of their company wants a yes before
+**It goes to their Claude account when they didn't say otherwise.** They asked for their dashboard, and it is private until they share it: your answer says so. When a rule of theirs or of their company wants a yes before
 data is uploaded, ask once, in one short line.
 
 **Before you start:** when only a few tiles couldn't be translated, write their SQL first (step 5 of the skill) and run them. Then the dashboard is made once and not twice.
@@ -32,12 +32,12 @@ address in step 3, and say in one line that there is a new address and why.
 **When a step fails twice,** or your app has no such type, make the page [an artifact](#as-an-artifact) instead, and only when that fails too, give them the file with one sentence on why
 it is a file. When a write failed, the same call as in step 3 names all the documents again. Never make both unless they ask for both.
 
-**What you say:** the link, and one line on what it shows. Then that only they can see it until they share it, that everyone they share it with can read all
+**What you say:** the link, and one line on what it shows. For a new one: that only they can see it until they share it, and that everyone they share it with can read all
 of its numbers and their SQL, and that it holds the numbers of today: "Say 'refresh the dashboard' when you want newer ones. The address stays the same."
 
 ## As an artifact
 
-For an app that has artifacts and no type for dashboards, or where making one was refused.
+For an app that has artifacts and no type for dashboards, or where Claude can't make one. When the person said no to an upload, give them the file and upload nothing.
 
 1. `MIGRATE rebuild` without `--claude`, with the same `--database` or `--with`. It writes one HTML file that loads nothing from the internet.
 2. Publish exactly that file as a private artifact, with your tool's way of giving it a file (`file_path`, or `files` with `as` `index.html`). Write no page of your own, and don't copy the HTML into the call.

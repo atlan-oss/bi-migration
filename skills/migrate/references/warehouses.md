@@ -2,8 +2,8 @@
 
 Every query is one SELECT that returns a short row for each number: its id, how many parts it has, their total, lowest and highest, and what the lowest
 and the highest part are called. A few only count a table's rows, with and
-without its joins, so that a metric can be broken down without counting anything twice. No other data comes back, except for `compare --tile` with an exported chart: its values are read and compared by the script,
-and stay out of the conversation. Use a read-only role when there is one. Never ask for, print or store a password, key or token.
+without its joins, so that a metric can be broken down without counting anything twice. Checks can also read the values of a filter's column, and `compare --tile` the values of an exported chart. A script compares
+those and says only what differs. With a connector, what it returns passes through the conversation. Use a read-only role when there is one. Never ask for, print or store a password, key or token.
 
 ## With a command line tool
 
@@ -49,8 +49,7 @@ with what the tool said in place of the rows where one failed.
 
 **A DuckDB file** needs one more package. Before the first use, run `PREPARE --check duckdb`, together with the check in step 1 of the skill when both are needed: `PREPARE --check core duckdb`.
 `plan`: ask as in that step, with the size it gives, and run `PREPARE --apply` with the same words on a yes. On a no, say that the numbers can't run on that file here. Never install
-`duckdb` in another way. In an app with a sandbox, such as Codex, each command with `--database` needs your app's permission then, because it starts that package. Say so once,
-and when the app can remember a permission, ask for one that covers `migrate.py` with this file.
+`duckdb` in another way.
 
 ## The tables have another name now
 
