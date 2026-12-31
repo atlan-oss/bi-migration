@@ -58,8 +58,8 @@ class Bootstrap(unittest.TestCase):
         for version in ((3, 9), (3, 14)):
             with self.subTest(version=version), mock.patch.object(sys, 'version_info', version):
                 plan = self.cli('--check', 'core')
-            self.assertIn('Python 3.13', plan['python_download'])
-            self.assertIn('--managed-python --python 3.13', plan['python_setup'])
+            self.assertIn('Python 3.13.5', plan['python_download'])
+            self.assertIn('--managed-python --python 3.13.5', plan['python_setup'])
             self.assertIn('--apply core', plan['python_setup'])
             self.assertEqual(plan['source'], 'PyPI and GitHub')
         self.uv.assert_not_called()

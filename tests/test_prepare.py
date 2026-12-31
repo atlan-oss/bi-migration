@@ -260,7 +260,7 @@ class Setup(unittest.TestCase):
             self.assertEqual(result, self.cli("--plan", "core"))
             self.assertNotEqual(self.cli("--status", code=2)["status"], "ready")
         self.assertEqual(result["status"], "plan")
-        self.assertEqual(result["python_download"], "Python 3.13, from the builds uv uses, on GitHub; about 17 to 30 MB")
+        self.assertEqual(result["python_download"], "Python 3.13.5, from the builds uv uses, on GitHub, checked against uv's list of checksums; about 17 to 30 MB")
         self.assertFalse(self.path.exists())
         self.assertEqual(len(self.commands()), 3)
         for cmd in self.commands():

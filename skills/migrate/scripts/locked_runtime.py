@@ -28,8 +28,9 @@ _RELAUNCHED = f"{words.ENV_PREFIX}_RELAUNCHED"
 _UV_HELP = f"{words.NAME} needs uv on PATH. See https://docs.astral.sh/uv/getting-started/installation/ and retry."
 _PROJECT_HELP = f"The {words.NAME} package is incomplete. Refresh the plugin before retrying."
 PYTHON_HELP = f"No Python 3.11, 3.12 or 3.13 is available to uv. {words.SETUP_ACTION}"
-PYTHON_DOWNLOAD = "Python 3.13, from the builds uv uses, on GitHub; about 17 to 30 MB"
-MANAGED_PYTHON = "uv run --no-project --no-config --managed-python --python 3.13"
+PYTHON_VERSION = "3.13.5"   # One exact build. uv refuses it when its checksum isn't the one that uv has for it.
+PYTHON_DOWNLOAD = f"Python {PYTHON_VERSION}, from the builds uv uses, on GitHub, checked against uv's list of checksums; about 17 to 30 MB"
+MANAGED_PYTHON = f"uv run --no-project --no-config --managed-python --python {PYTHON_VERSION}"
 OFFLINE_PYTHON = 'uv run --no-project --no-config --offline --no-python-downloads --python ">=3.11,<3.14"'
 LIBPQ_HELP = "PostgreSQL needs the system libpq library. Make it available and retry setup."
 

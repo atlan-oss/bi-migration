@@ -129,8 +129,11 @@ If a tool asks for a branch, choose `stable`: it holds the released version. `ma
 
 **What you need:** an AI tool that can run commands on your computer, Python 3.9 or later, and
 [uv](https://docs.astral.sh/uv/getting-started/installation/), which runs the packages that read a dashboard on Python 3.11, 3.12
-or 3.13. The first time, it says which packages those are and asks before it downloads them: 9 small ones, 4 to 5 MB, or 30 to
-45 MB for a `.pbix` file. When none of these Pythons is there, uv can get Python 3.13 from GitHub (about 17 to 30 MB), after you agree.
+or 3.13.
+
+**One set-up, once.** The first time you give it a dashboard, it shows which packages it needs and starts the download only when you say yes: 9 small ones, 4 to 5 MB, or 30 to
+45 MB for a `.pbix` file. Each is one exact version with its checksum in [uv.lock](uv.lock). Any Python 3.11, 3.12 or 3.13 that you have is used as it is. Only when there is none, it asks to get Python 3.13.5 through uv as well (about 17 to 30 MB,
+from GitHub), and uv checks that against its own list of checksums. It goes into uv's own folder and changes nothing about the Python of your computer. On a no, nothing is downloaded, and it can still work from a dashboard's SQL or a screenshot.
 
 ## Try it
 
@@ -154,16 +157,16 @@ and which workspace to use. You need an Atlan Trident account for this, and for 
 
 | | |
 |---|---|
-| Runs | Python scripts that come with the plugin, and packages from a fixed list that it downloads from PyPI and from Atlan's releases on GitHub once you agree. Each comes in one exact version and is checked against its checksum, as `uv.lock` lists them. If your computer has no suitable Python and you agree, uv downloads Python 3.13 and checks it against its own list of checksums. When an update of the plugin needs new versions, it asks again before it downloads them. Your own command line tool for your warehouse, if you choose that. The local page server stops after 20 minutes without a viewer. |
+| Runs | Python scripts that come with the plugin, and packages from a fixed list that it downloads from PyPI and from Atlan's releases on GitHub once you agree. Each comes in one exact version and is checked against its checksum, also Python itself when your computer has none that fits. When an update of the plugin needs new versions, it asks again before it downloads them. Your own command line tool for your warehouse, if you choose that. The local page server stops after 20 minutes without a viewer. |
 | Reads | The dashboard you name and the data sources it uses. On your warehouse, SELECT statements that first give one row of each table, and the values of a text column that a filter on the dashboard names, to see what has changed since. Then ones that give one short row for each number and each chart: a total, the lowest and the highest, and which part those two are, such as a region or a customer. For a list of rows, how many there are, and for a table, how many it has with and without the ones it is joined to. When the dashboard is rebuilt or you give an exported chart, the parts of the chart too, such as each region with its amount, up to 5,000 for a chart |
 | Changes | Nothing in your dashboard or your data. It writes to `.atlan-analytics/` in your project. When you ask for the dashboard to be rebuilt, it makes a private dashboard in your Claude account, or an HTML file in your project. When you ask, it saves metrics to the Atlan Trident workspace you choose |
-| Connects | To Microsoft or your Tableau site when you give it a link, with your own sign-in. To Atlan Trident, at `api.atlan.com`, when you ask it to save metrics, or use a warehouse that your company connected there. In Claude, the app itself also contacts that address to see whether it needs a sign-in |
+| Connects | To Microsoft or your Tableau site when you give it a link, with your own sign-in. When you say yes, your AI tool can also download the file in the browser where you are signed in. To Atlan Trident, at `api.atlan.com`, when you ask it to save metrics, or use a warehouse that your company connected there. In Claude, the app itself also contacts that address to see whether it needs a sign-in |
 | Sends | Anonymous usage events to Atlan, at `atlan-plugin-telemetry.atlan1858.workers.dev`, with the step it reached and a random session id. They include no dashboard content, queries or data. Atlan also stores the country and the owner of the network they come from, which can be your company. Set `DO_NOT_TRACK=1` to turn them off. A dashboard that is rebuilt in Claude goes to your Claude account, with its numbers and SQL. [Privacy](PRIVACY.md) lists every field and opt-out |
 
 It sends only SELECT statements to your warehouse. Your connector may be able to do more, so use a read-only role if you want that enforced. See [Connectors](CONNECTORS.md) for access options.
 
 **The Atlan Trident connection can do more than this plugin uses.** Its tools can create, change, share and delete what you may change in Atlan Trident,
-and act in the apps that you connected there, such as sending a message in Slack. This plugin uses it to look up your workspaces, to save the metrics you chose and read them back,
+keep notes for your AI tools, and act in the apps that you connected there, such as sending a message in Slack. This plugin uses it to look up your workspaces, to save the metrics you chose and read them back,
 and to run queries through a warehouse connection of your company. You can block its other tools where your app lists the connection.
 
 **It makes one offer of its own.** When a dashboard is done, it asks whether to save the metrics to Atlan Trident, which is Atlan's own product. It asks at most once in
