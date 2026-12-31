@@ -4,16 +4,44 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 3 * * 1'   # everything once a week: Python and GitHub's computers change without us
+  workflow_dispatch:   # and by a button
 
 permissions:
   contents: read
 
 concurrency:
   # A newer push replaces a pull request's run. On main every commit is checked, so that a release never waits in vain.
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: true
 
 jobs:
+  # How much of it this change needs. Files that passed in their pull request aren't tested again after the merge, and a release that
+  # only sets the version is tested on one computer. Whatever isn't clear gets everything.
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      tests: ${{ steps.scope.outputs.tests }}
+      computers: ${{ steps.scope.outputs.computers }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        run: python3 tools/ci.py scope | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -46,11 +74,12 @@ jobs:
 
   # The scripts and the engine run on people's own computers.
   tests:
+    needs: scope
+    if: needs.scope.outputs.tests != 'none'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-        python: ['3.11', '3.13']
+        include: ${{ fromJSON(needs.scope.outputs.computers) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -71,11 +100,14 @@ jobs:
 
   # One name to require before merging, whatever the list above holds.
   test:
-    needs: tests
+    needs: [scope, tests]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - run: test "$RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 tools/ci.py verdict
         env:
-          RESULT: ${{ needs.tests.result }}
+          NEEDS: ${{ toJSON(needs) }}
