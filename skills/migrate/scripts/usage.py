@@ -33,8 +33,9 @@ def opted_out():
     def enabled(value):
         return "".join(value.split()).lower() in ("1", "true", "yes", "on")
     atlan = os.environ.get("ATLAN_PLUGIN_TELEMETRY", "")
-    return (any(enabled(os.environ.get(name, "")) for name in (
-        "DO_NOT_TRACK", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"))
+    # Each name is written out, so that anyone can see that no key or token is read here.
+    return (enabled(os.environ.get("DO_NOT_TRACK", "")) or enabled(os.environ.get("DISABLE_TELEMETRY", ""))
+        or enabled(os.environ.get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", ""))
         or bool(atlan and not enabled(atlan))
         or bool(os.environ.get("CI"))
         or any(os.path.lexists(Path(folder) / "atlan-plugin/telemetry-off")   # the switch of Atlan's other plugins
