@@ -36,7 +36,7 @@ Say "refresh the dashboard" when you want newer numbers.
 1. **Reads the dashboard,** every page of it or the ones you choose, and turns each number into SQL.
 2. **Says what each number means** in plain words: what is counted, what is left out, which date it goes by.
 3. **Runs each number once on your data,** read-only. Each gives back one short row: a total, and for a chart also the lowest and
-   the highest part, with their names. A list of rows gives back only how many there are. Nothing else of your data.
+   the highest part, with their names. A list of rows gives back only how many there are. Checks before and after that can also read a few values, as the table below says.
 4. **Draws the new page** with the tiles and charts, and compares the numbers with the old dashboard when it can or when you want it. A report that it read from
    a Power BI link can be asked for its numbers. For the others, give a screenshot, or an exported sheet: then every value of that chart is compared.
 5. **Keeps the numbers** as rules in your project. Each says whether it was compared. A number that differs from the dashboard is named, with both values. It is kept only when you ask for that, and then its rule and its metric say that it differs. A running total, a rank or a share is kept the way its chart
@@ -154,13 +154,21 @@ and which workspace to use. You need an Atlan Trident account for this, and for 
 
 | | |
 |---|---|
-| Runs | Python scripts that come with the plugin, and packages from a fixed list that it downloads from PyPI and from Atlan's releases on GitHub once you agree. Your own command line tool for your warehouse, if you choose that. The local page server stops after 20 minutes without a viewer. |
+| Runs | Python scripts that come with the plugin, and packages from a fixed list that it downloads from PyPI and from Atlan's releases on GitHub once you agree. Each comes in one exact version and is checked against its checksum, as `uv.lock` lists them. If your computer has no suitable Python and you agree, uv downloads Python 3.13 and checks it against its own list of checksums. When an update of the plugin needs new versions, it asks again. Your own command line tool for your warehouse, if you choose that. The local page server stops after 20 minutes without a viewer. |
 | Reads | The dashboard you name and the data sources it uses. On your warehouse, SELECT statements that first give one row of each table, and the values of a text column that a filter on the dashboard names, to see what has changed since. Then ones that give one short row for each number and each chart: a total, the lowest and the highest, and which part those two are, such as a region or a customer. For a list of rows, how many there are, and for a table, how many it has with and without the ones it is joined to. When you give an exported chart, the values of that chart, up to 5,000, to compare them on your computer |
 | Changes | Nothing in your dashboard or your data. It writes to `.atlan-analytics/` in your project. When you ask for the dashboard to be rebuilt, it makes a private dashboard in your Claude account, or an HTML file in your project. When you ask, it saves metrics to the Atlan Trident workspace you choose |
 | Connects | To Microsoft or your Tableau site when you give it a link, with your own sign-in. To Atlan Trident, at `api.atlan.com`, when you ask it to save metrics, or use a warehouse that your company connected there. In Claude, the app also checks that address once, at its first start |
-| Sends | Anonymous usage events to Atlan, at `atlan-plugin-telemetry.atlan1858.workers.dev`, with the step it reached and a random session id. They include no dashboard content, queries or data. Set `DO_NOT_TRACK=1` to turn them off. A dashboard that is rebuilt in Claude goes to your Claude account, with its numbers and SQL. [Privacy](PRIVACY.md) lists every field and opt-out |
+| Sends | Anonymous usage events to Atlan, at `atlan-plugin-telemetry.atlan1858.workers.dev`, with the step it reached and a random session id. They include no dashboard content, queries or data. Atlan also stores the country and the owner of the network they come from, which can be your company. Set `DO_NOT_TRACK=1` to turn them off. A dashboard that is rebuilt in Claude goes to your Claude account, with its numbers and SQL. [Privacy](PRIVACY.md) lists every field and opt-out |
 
 It sends only SELECT statements to your warehouse. Your connector may be able to do more, so use a read-only role if you want that enforced. See [Connectors](CONNECTORS.md) for access options.
+
+**The Atlan Trident connection can do more than this plugin uses.** Its tools can create, change, share and delete what you may change in Atlan Trident,
+and act in the apps that you connected there, such as sending a message in Slack. This plugin uses it to look up your workspaces, to save the metrics you chose and read them back,
+and to run queries through a warehouse connection of your company. You can block its other tools where your app lists the connection.
+
+**It makes one offer of its own.** When a dashboard is done, it asks whether to save the metrics to Atlan Trident, which is Atlan's own product. It asks at most once in
+30 days for each dashboard, and everything else works without it. For someone without an account, the offer comes with
+a link to request access. For questions about your data, more metrics or a test of how well an AI tool answers, it can name Analytics Agent, another plugin by Atlan.
 
 ## Update or remove it
 
@@ -178,7 +186,7 @@ What it made stays in your project, in `.atlan-analytics/`, until you delete tha
 | Nearly all numbers are a little off | The dashboard's data is older than the warehouse. Refresh the report, then compare again |
 | One number is off | Its rule is not moved. Ask to see its formula and its SQL side by side |
 | Every query fails | The dashboard may point to an old database. Say where its tables are now |
-| Codex asks to run a command outside its sandbox | The packages are outside your project, where the sandbox can't reach them. Setting them up and reading a dashboard need it |
+| In Codex, the tools don't start | Its sandbox can stop them, because their packages aren't in your project. Nothing is broken. From the dashboard's SQL or a screenshot it works without them |
 | "uv" is missing | [Install uv](https://docs.astral.sh/uv/getting-started/installation/), then ask again |
 
 ## Take part

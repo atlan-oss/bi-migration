@@ -208,7 +208,7 @@ class Setup(unittest.TestCase):
         with mock.patch.object(runtime, "fingerprint", return_value="updated"):
             stale = self.cli("--status", code=2)
             self.assertEqual(stale["status"], "stale")
-            self.assertIn("tool you approved", stale["reason"])
+            self.assertIn("Packages changed", stale["reason"])
             self.run_uv.assert_not_called()
             self.cli("--apply", "core")
             self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["features"], [])
@@ -307,6 +307,8 @@ class Update(unittest.TestCase):
         self.enterContext(mock.patch.object(runtime, "_refresh_tried", set()))
         self.path, self.cached, self.calls, self.online = runtime.summary_path(), set(), [], OK
         self.keeps = True
+        # The switch for it is off in this plugin. The code is shared, so it is tried with the switch on.
+        self.enterContext(mock.patch.object(runtime.words, "REFRESH_NOTICE", "Preparing the tools, from {sources}."))
 
     def uv(self, argv, **_):
         """Stand in for uv and its package cache: a wheel is there only once it was fetched for these pins."""
@@ -334,6 +336,20 @@ class Update(unittest.TestCase):
 
     def downloads(self):
         return [call for call in self.calls if call != "offline"]
+
+    def test_this_plugin_fetches_no_new_version_without_a_new_yes(self):
+        with mock.patch.object(runtime.words, "REFRESH_NOTICE", ""):
+            self.setup("--apply", "pbix")
+            self.update()
+            self.assertIn("Prepare them", self.launch("pbix")[0])
+            plan = self.setup("--check", "pbix")
+            self.assertEqual((plan["status"], plan.get("update_approved")), ("plan", None))
+            self.assertIn("Packages changed", self.setup("--status")["reason"])
+            self.assertEqual(self.downloads(), [])
+            self.setup("--apply", "pbix")
+            self.assertEqual(self.launch("pbix"), (None, ""))
+            self.assertEqual(self.downloads(), [["core", "pbix"]])
+        self.assertIn('REFRESH_NOTICE = STALE_APPROVED = ""', (SCRIPTS / "package_words.py").read_text(encoding="utf-8"))
 
     def test_the_first_use_of_an_approved_tool_fetches_its_new_version_once(self):
         self.setup("--apply", "pbix")

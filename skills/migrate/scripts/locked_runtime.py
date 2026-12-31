@@ -358,7 +358,7 @@ def approve(summary, features) -> dict:
 
 def refresh_approved(summary, features=()) -> bool:
     approved, sources = summary.get("approved"), source_names()
-    return bool(approved and sources) and sources <= set(approved["sources"]) and set(features) <= set(approved["features"])
+    return bool(words.REFRESH_NOTICE and approved and sources) and sources <= set(approved["sources"]) and set(features) <= set(approved["features"])
 
 
 _refresh_tried = set()
@@ -436,16 +436,16 @@ def restore_cwd() -> None:
 
 
 SANDBOX_HELP = (
-    f"The app's sandbox keeps {words.NAME}'s tools from starting: it blocks the folder where their packages are, or the network. "
-    "Ask the person whether this one command may run outside the sandbox. On a yes, run the same command again that way. Change no setting."
+    f"The app's sandbox stopped {words.NAME}'s tools: they use a folder that is not in the project, or the network. "
+    "Nothing is broken, so setting them up again or updating uv does not help."
 )
 
 FAILURES = {
     "runtime_python": PYTHON_HELP,
     "runtime_sandbox": SANDBOX_HELP,
     "runtime_no_access": (
-        "uv can't write to the folder where it keeps packages. If your app runs commands in a sandbox, ask the person whether this one "
-        "command may run outside it, and run the same command again that way. Otherwise check who owns that folder."
+        "uv can't write to the folder where it keeps packages. The app's sandbox may stop it, or the folder belongs to someone else: "
+        "check who owns it."
     ),
     "runtime_start_failed": (
         f"{words.NAME} could not start its locked tools. {words.START_ACTION}"

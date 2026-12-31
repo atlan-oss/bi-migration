@@ -177,7 +177,7 @@ class Launcher(unittest.TestCase):
                 locked_runtime.prepare([])
             return str(refused.exception)
 
-    def test_a_sandbox_is_named_and_only_this_command_goes_outside_it(self, _):
+    def test_a_sandbox_is_named_and_nobody_is_sent_around_it(self, _):
         """What uv says in Codex's own sandbox on a Mac, without its folder and without the network."""
         inside = {'CODEX_SANDBOX_NETWORK_DISABLED': '1'}
         for stderr, env in ((self.NO_WRITE.format('Operation not permitted'), None), (self.NO_NETWORK, None), (self.NO_WRITE.format('Permission denied'), inside),
@@ -186,9 +186,9 @@ class Launcher(unittest.TestCase):
                 with self.subTest(stderr=stderr[-60:], setup=setup):
                     said = self.said(stderr, env, setup=setup)
                     self.assertEqual(said, locked_runtime.SANDBOX_HELP)
-        for word in ('sandbox', 'this one command', 'Ask'):
+        for word in ('sandbox', 'not in the project', 'Nothing is broken'):
             self.assertIn(word, locked_runtime.SANDBOX_HELP)
-        for word in ('Update uv', 'Prepare', 'turn off', 'private-detail'):
+        for word in ('Update uv', 'Prepare', 'turn off', 'outside', 'Ask', 'private-detail'):
             self.assertNotIn(word, locked_runtime.SANDBOX_HELP)
 
     def test_a_download_that_a_sandbox_blocks_is_no_missing_network(self, _):

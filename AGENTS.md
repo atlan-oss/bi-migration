@@ -26,8 +26,8 @@ run it on their own dashboards and data, so correct and careful comes before cle
 - **Read only.** It never changes a dashboard, and sends a warehouse single SELECT statements. Each number comes back as one
   short row. No rows of data go through the conversation.
 - **Nothing is downloaded without a yes.** `prepare.py --apply` is the only command that contacts a package source, and it runs
-  after the person agreed to its plan. After an update of the plugin, the new version of what they agreed to may be fetched from
-  the same source.
+  after the person agreed to its plan. After an update of the plugin, a new version of a package
+  needs a new yes.
 - **The engine is shared with Atlan's other analytics plugins.** Its code and its tests are in
   [Analytics Agent](https://github.com/atlan-oss/analytics-agent/tree/main/engine). Change it there. The release button brings in the
   newest published engine with the same major version. A move to a different major version needs a plugin change first.
