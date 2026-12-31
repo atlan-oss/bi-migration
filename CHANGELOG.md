@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Nothing of the plugin runs in your other conversations any more. The small script that ran in every session to count its use is gone. Its own steps still send an anonymous usage event when they are done, and in Cowork and Claude Code's sandbox nothing is sent.
+
 ## 1.2.0
 
 - Start from the link of a Power BI workspace and choose a report from its list. In a large report, choose the pages that matter. The pages that their tiles open come along, and you can change your mind later.
