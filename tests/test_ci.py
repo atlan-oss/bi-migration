@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import ci  # noqa: E402
+import release  # noqa: E402
 
 MANIFEST = '{"name": "a",\n "version": "1.0.0"}\n'
 NEXT = MANIFEST.replace('1.0.0', '1.1.0')
@@ -64,9 +65,9 @@ class APullRequest(Repository):
         self.commit(files)
         return self.needed('pull_request', self.first)
 
-    def test_a_release_that_only_sets_the_version_is_tested_once(self):
-        """Not at all would be too little: a test once had the version written into it, and only the release showed that."""
-        self.assertEqual('once', self.after(RELEASE))
+    def test_a_release_that_only_sets_the_version_is_not_tested_again(self):
+        """A test once had the version written into it, and only the release showed that. Now each pull request is tested with the next one."""
+        self.assertEqual('version', self.after(RELEASE))
 
     def test_anything_beside_the_version_needs_every_computer(self):
         for more in ({'skills/migrate/SKILL.md': 'b\n'}, {'uv.lock': 'another engine\n'}, {'README.md': 'b\n'}, {'new-file': 'a\n'}, {'changelog.d/new.py': 'a\n'},
@@ -82,7 +83,7 @@ class APullRequest(Repository):
                 self.runs = {self.first: result}
                 self.assertEqual('full', self.after(RELEASE))
         self.runs = {self.first: ['failure', 'success']}
-        self.assertEqual('once', self.after(RELEASE), 'run again, and passed')
+        self.assertEqual('version', self.after(RELEASE), 'run again, and passed')
 
     def test_without_an_answer_everything_runs(self):
         self.runs = None
@@ -123,20 +124,29 @@ class Main(Repository):
                 self.assertEqual('full', self.needed(event, self.first))
 
 
+class TheNextVersion(Repository):
+    def test_it_is_what_a_release_would_be(self):
+        self.commit({'CHANGELOG.md': '# Changelog\n\n## 1.0.0\n\n- First.\n', 'changelog.d/a.md': None, 'changelog.d/more.md': 'release: minor\n\n- It does more.\n', **{path: '{\n  "name": "bi-migration",\n  "version": "1.0.0"\n}\n' for path in release.MANIFESTS}})
+        self.assertEqual('1.1.0', ci.as_released(self.root))
+        for path in release.MANIFESTS:
+            self.assertIn('"version": "1.1.0"', (self.root / path).read_text(encoding='utf-8'))
+        self.assertEqual('# Changelog\n\n## 1.1.0\n\n- It does more.\n\n## 1.0.0\n\n- First.\n', (self.root / 'CHANGELOG.md').read_text(encoding='utf-8'))
+        self.assertFalse((self.root / 'changelog.d/more.md').exists())
+
+
 class TheVerdict(unittest.TestCase):
     def needs(self, said='full', scope='success', tests='success'):
         return {'scope': {'result': scope, 'outputs': {'tests': said}}, 'tests': {'result': tests, 'outputs': {}}}
 
     def test_what_was_needed_has_passed(self):
         self.assertEqual('', ci.missing(self.needs('full')))
-        self.assertEqual('', ci.missing(self.needs('once')))
+        self.assertEqual('', ci.missing(self.needs('version', tests='skipped')))
         self.assertEqual('', ci.missing(self.needs('none', tests='skipped')))
 
     def test_everything_else_is_red(self):
-        for said in ('full', 'once'):
-            for tests in ('skipped', 'failure', 'cancelled', '', None):
-                with self.subTest(said, tests=tests):
-                    self.assertTrue(ci.missing(self.needs(said, tests=tests)))
+        for tests in ('skipped', 'failure', 'cancelled', '', None):
+            with self.subTest(tests=tests):
+                self.assertTrue(ci.missing(self.needs('full', tests=tests)))
         self.assertTrue(ci.missing(self.needs('none', tests='failure')), 'not needed, and failed all the same')
         for said in ('', None, 'something new'):
             self.assertTrue(ci.missing(self.needs(said, tests='skipped')))
@@ -152,10 +162,11 @@ class TheWorkflow(unittest.TestCase):
     def test_every_computer_and_python_is_in_the_full_round(self):
         self.assertEqual({(system, python) for system in ('ubuntu-24.04', 'windows-latest', 'macos-latest') for python in ('3.11', '3.13')},
                          {(each['os'], each['python']) for each in ci.COMPUTERS['full']})
-        self.assertEqual([{'os': 'ubuntu-24.04', 'python': '3.13'}], ci.COMPUTERS['once'])
+        self.assertEqual(1, sum(each['release'] for each in ci.COMPUTERS['full']), 'one of them tests the next version')
+        self.assertRegex(self.text, r'if: matrix\.release\n        run: python tools/ci\.py release\n      - run: uv run [^\n]+ python tools/test\.py\n')
 
     def test_the_jobs_ask_the_script_and_the_required_one_always_runs(self):
-        self.assertRegex(self.text, r'(?s)\n  tests:\n    needs: scope\n    if: needs\.scope\.outputs\.tests != .none.\n')
+        self.assertRegex(self.text, r'(?s)\n  tests:\n    needs: scope\n    if: needs\.scope\.outputs\.computers != .\[\].\n')
         self.assertRegex(self.text, r'(?s)\n  test:\n    needs: \[scope, tests\]\n    if: always\(\)\n')
         self.assertIn('python3 tools/ci.py scope', self.text)
         self.assertIn('python3 tools/ci.py verdict', self.text)

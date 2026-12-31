@@ -4,7 +4,7 @@ check:
 
 # Needs uv, which fetches the pinned packages the first time.
 test:
-	uv run --frozen --isolated --no-config --extra pbix python -m unittest discover -s tests
+	uv run --frozen --isolated --no-config --extra pbix python tools/test.py
 
 validate: check
 	claude plugin validate . --strict --profile directory

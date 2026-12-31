@@ -67,7 +67,7 @@ Plain words, short sentences, sentence case. Say what happens for the person.
 4. After the first release, if the plugin changed, add a note: [changelog.d](changelog.d/README.md). Never edit the version or `CHANGELOG.md`.
 
 **What GitHub tests:** `tools/ci.py` decides. A pull request is tested on Linux, macOS and Windows. After the merge the same files aren't tested again. A release pull
-request, which only sets the version and the changelog, is tested on one computer, when the commit under it passed. Everything else, and once a week, gets the full round.
+request, which only sets the version and the changelog, gets only the quick checks when the commit under it passed: one of the computers tests every pull request with the next version already. Everything else, and once a week, gets the full round.
 Need it at another time: `gh workflow run ci.yml`.
 
 The actions in `.github/workflows/`, and the uv and Claude Code versions that CI installs, are pinned to exact versions. Raise

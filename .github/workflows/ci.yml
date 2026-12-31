@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # How much of it this change needs. Files that passed in their pull request aren't tested again after the merge, and a release that
-  # only sets the version is tested on one computer. Whatever isn't clear gets everything.
+  # How much of it this change needs. Files that passed in their pull request aren't tested again after the merge, and neither is a release
+  # that only sets the version: each pull request is tested with the next version already. Whatever isn't clear gets everything.
   scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -75,7 +75,7 @@ jobs:
   # The scripts and the engine run on people's own computers.
   tests:
     needs: scope
-    if: needs.scope.outputs.tests != 'none'
+    if: needs.scope.outputs.computers != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -96,7 +96,10 @@ jobs:
       - run: python -m pip install uv==0.9.7
       - name: Fetch the pinned packages, as a person does once they agree
         run: python skills/migrate/scripts/prepare.py --apply pbix
-      - run: uv run --frozen --isolated --no-config --extra pbix python -m unittest discover -s tests
+      - name: Set the next version, as the release will
+        if: matrix.release
+        run: python tools/ci.py release
+      - run: uv run --frozen --isolated --no-config --extra pbix python tools/test.py
 
   # One name to require before merging, whatever the list above holds.
   test:
