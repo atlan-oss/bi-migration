@@ -2,6 +2,8 @@
 
     power_bi_numbers.py REQUEST.json        {"link": "https://app.powerbi.com/groups/.../reports/...", "queries": ["EVALUATE ..."]}
 
+    or                                  {"workspace": "..."}, for the names of its reports and their pages
+
 It only reads: https://learn.microsoft.com/rest/api/power-bi/datasets/execute-queries-in-group. The person needs Build permission on the model.
 """
 import argparse
@@ -15,7 +17,7 @@ from pathlib import Path
 from metrics_agent_powerbi import pbi_definition_extract as power_bi
 from metrics_agent_powerbi import plug
 
-WHY = {401: "Power BI refused the sign-in.", 403: "You may not query this report's model: it needs Build permission.", 404: "Power BI doesn't find this report."}
+WHY = {401: "Power BI refused the sign-in.", 403: "You may not query this report's model: it needs Build permission. The numbers can be compared without it: read them on the dashboard, or give a screenshot.", 404: "Power BI doesn't find this report."}
 
 
 def connect():
@@ -44,14 +46,33 @@ def ask(client, link, queries):
     return answers
 
 
+def reports(client, workspace):
+    """Every report in a workspace, with its pages where this sign-in may see them. No report is opened or downloaded."""
+    found = []
+    for item in client.get_paged(f"/workspaces/{workspace}/items?type=Report"):
+        about = {"report": item.get("displayName") or item["id"], "link": f"https://app.powerbi.com/groups/{workspace}/reports/{item['id']}"}
+        if len(found) < 25:
+            try:
+                _, _, pages = client._request("GET", f"{power_bi.PBI_API}/groups/{workspace}/reports/{item['id']}/pages")
+                about["pages"] = [each.get("displayName") or each.get("name") for each in pages.get("value", [])]
+            except power_bi.ApiError:
+                pass   # the name is enough to choose by
+        found.append(about)
+    return sorted(found, key=lambda each: each["report"].casefold())
+
+
 def main():
     request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
-        reply = {"ok": True, "answers": ask(connect(), request["link"], request["queries"])}
+        reply = {"ok": True, **({"reports": reports(connect(), request["workspace"])} if "workspace" in request else
+                                {"answers": ask(connect(), request["link"], request["queries"])})}
     except (power_bi.AuthError, plug.SignInRefused) as error:
         reply = {"ok": False, "error": f"The sign-in to Power BI didn't work: {error}"}
     except power_bi.ApiError as error:
-        reply = {"ok": False, "error": f"{WHY.get(error.status, 'Power BI could not answer.')} ({str(error)[:200]})"}
+        if "workspace" in request and error.status in (403, 404):
+            reply = {"ok": False, "error": "You may not see this workspace in Power BI, or it isn't there any more. Give me the link of one report, or its file."}
+        else:
+            reply = {"ok": False, "error": f"{WHY.get(error.status, 'Power BI could not answer.')} ({str(error)[:200]})"}
     print(json.dumps(reply, ensure_ascii=False))
     return 0 if reply["ok"] else 1
 

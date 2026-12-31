@@ -1,4 +1,6 @@
 bi-migration
+by-hand
+claude-dashboard
 compared
 compared-some-differ
 connect
@@ -13,6 +15,7 @@ not-read-powerbi
 not-read-tableau
 packages-ready
 page-opened
+power-bi-browser
 ran
 ran-some-failed
 read-powerbi

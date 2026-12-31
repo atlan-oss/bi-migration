@@ -4,6 +4,7 @@ Both sides answer with the same short row: the number's id, how many parts it ha
 lowest and the highest are. A number that is right in total and wrong by region shows there, and no row of the person's data goes through
 the conversation."""
 import csv
+import hashlib
 import io
 import json
 import os
@@ -253,6 +254,10 @@ def forget_comparison(number, place):
         number["every_part"].remove(place)
         if not number["every_part"]:
             number.pop("every_part")
+    for field in ("unsure", "other_day"):
+        if place in number.get(field, []):
+            number[field].remove(place)
+    number.get("compared_rows", {}).pop(place, None)
     if place == "total":
         number.pop("seen", None)
 
@@ -325,7 +330,9 @@ def printed(words, text):
 def words_of(command):
     if os.name != "nt":
         return shlex.split(command)
-    return [word.strip('"') for word in shlex.split(command, posix=False)]   # a backslash is part of a path there
+    words = shlex.shlex(command, posix=True, punctuation_chars=False)
+    words.whitespace_split, words.escape, words.commenters = True, "", ""   # a backslash is part of a path there
+    return list(words)
 
 
 def with_a_tool(board, command):
@@ -371,8 +378,28 @@ def run_with_tool(board, words, folder):
     return what_is_left(board)
 
 
+def is_duckdb(path):
+    if not path.is_file():
+        return False
+    with path.open("rb") as stream:
+        return stream.read(12)[8:] == b"DUCK"
+
+
+def on_duckdb(board, path, queries, most=MOST_PARTS):
+    """What each query gave, in one go: starting the reader takes longer than asking it."""
+    import runtime
+    tables = sorted({name for each in [*board.numbers.values(), *board.tiles.values(), *board.lists.values()] for name in each.get("tables", [])})
+    return runtime.ask_duckdb(path, queries, tables, board.path / "duckdb", most)
+
+
 def on_a_file(board, path):
-    """Run what is left on a local SQLite file, which is opened to read only."""
+    """Run what is left on a local SQLite or DuckDB file, which is opened to read only."""
+    if is_duckdb(path):
+        while queries := to_run(board):
+            for (name, _), answer in zip(queries.items(), on_duckdb(board, path, list(queries.values()), 1)):
+                record(board, {**answer["rows"][0], "id": name} if answer.get("rows") else {"id": name, "error": answer.get("error", "It gave no row.")})
+            board.save()
+        return what_is_left(board)
     with file_queries(board, path) as con:
         while queries := to_run(board):
             for count, (name, query) in enumerate(queries.items(), 1):
@@ -387,7 +414,7 @@ def on_a_file(board, path):
 
 @contextmanager
 def file_queries(board, path):
-    not_sqlite = f"{path.name} is not a SQLite database. For a warehouse, leave --database out."
+    not_sqlite = f"{path.name} is not a SQLite or DuckDB database. For a warehouse, leave --database out."
     if not path.is_file():
         raise Problem(not_sqlite)
     with path.open("rb") as stream:
@@ -403,10 +430,18 @@ def file_queries(board, path):
         yield con
 
 
+def fingerprint(rows, value_key):
+    """Of a chart's rows for one number, so that it is known later whether they are still the ones that were compared."""
+    return hashlib.sha256(json.dumps(sorted([[str(value) for key, value in sorted(row.items()) if key.startswith("part_") and key != "part_count"], str(shown.as_number(row.get(value_key)))]
+                                            for row in rows)).encode("utf-8")).hexdigest()
+
+
 def chart_rows(board, queries, database=None, command=None):
     found = {}
     if not queries:
         return found
+    if database and is_duckdb(database):
+        return dict(zip(queries, (answer.get("rows") for answer in on_duckdb(board, database, list(queries.values())))))
     if database:
         with file_queries(board, database) as con:
             for sql, query in queries.items():

@@ -5,6 +5,7 @@
     trident.py prepare FILE WORKSPACE_ID               check a file of {"items": [...]} and print what to ask Trident for
     trident.py send UPLOAD LINK                        send it to the link that Trident gave, once
     trident.py link COMPANY OUTPUT_ID WORKSPACE_ID TITLE   print the link that opens a saved answer in the Atlan app
+    trident.py links FILE [COMPANY]                    the same for up to 100 saved metrics and queries, each {"id", "name", "workspace_id"}
 
 Trident gives a place for one file, and only to someone who knows a key made here. The key is worked out from that file and
 its folder's random name, so it is stored nowhere. Trident is told its fingerprint, and takes only this very file with it.
@@ -131,22 +132,50 @@ def send(upload, link):
     return {"ok": True, "status": status}
 
 
+def name_in_address(company):
+    """The company's name in Atlan's web address, from that address or by itself."""
+    found = re.fullmatch(re.escape(APP) + r"([\w-]+)(?:[/?#].*)?|([\w-]+)", company, re.ASCII)
+    return found and (found[1] or found[2])
+
+
+def links(name, company=None):
+    try:
+        items = json.loads(sys.stdin.read() if name == "-" else Path(name).read_text(encoding="utf-8-sig"))
+        remembered = Path(".atlan/share.json")
+        known = json.loads(remembered.read_text(encoding="utf-8")).get("org") if company is None and remembered.is_file() else None
+    except (OSError, ValueError, AttributeError) as error:
+        raise Refused(f"I can't read this file as JSON ({error}).") from None
+    pages = [(item, re.fullmatch(r"(metric|sql_query)_\w+", str(item.get("id")), re.ASCII)) if isinstance(item, dict) else (item, None) for item in items] if isinstance(items, list) else []
+    if not 1 <= len(pages) <= MOST_ITEMS or not all(found and re.fullmatch(r"workspace_\w+", str(item.get("workspace_id")), re.ASCII) for item, found in pages):
+        raise Refused(f'Give a list of 1 to {MOST_ITEMS} metrics and saved queries, each as {{"id": "metric_...", "name": "...", "workspace_id": "workspace_..."}}.')
+    company_name = name_in_address(company) if company else name_in_address(known) if isinstance(known, str) else None
+    if company and not company_name:
+        raise Refused("Give the address of the person's Atlan page, such as https://app.atlan.com/acme.")
+    if not company_name:
+        return {"ok": True, "links": [], "why": "The company's name in Atlan's web address isn't known here. Name each title and the workspace: they find it in Atlan by its title."}
+    made = []
+    for item, found in pages:
+        path = ("/m/" if found[1] == "metric" else "/queries/") + item["id"] + "?" + urlencode({"workspace": item["workspace_id"]})
+        made.append({"name": item.get("name"), "link": f"{APP}{company_name}/apps/metric?" + urlencode({"path": path, "ws": item["workspace_id"]})})
+    return {"ok": True, "links": made}
+
+
 def link(company, output, workspace, title):
-    company = re.fullmatch(re.escape(APP) + r"([\w-]+)(?:[/?#].*)?|([\w-]+)", company, re.ASCII)
+    company = name_in_address(company)
     if not company or not re.fullmatch(r"output_\w+", output, re.ASCII):
         raise Refused("Give the address of the person's Atlan page, such as https://app.atlan.com/acme, and the output's id.")
     # The app shows the workspace and the title to someone who has to join the workspace first.
-    path = f"/{company[1] or company[2]}/library/{output}?" + urlencode({"sharedFrom": workspace, "sharedName": title[:200]})
+    path = f"/{company}/library/{output}?" + urlencode({"sharedFrom": workspace, "sharedName": title[:200]})
     return {"ok": True, "link": f"{APP}?open={quote(path, safe='')}"}
 
 
 def main():
-    commands = {"sql": (sql, (1, 3)), "prepare": (prepare, (2,)), "send": (send, (2,)), "link": (link, (4,))}
+    commands = {"sql": (sql, (1, 3)), "prepare": (prepare, (2,)), "send": (send, (2,)), "link": (link, (4,)), "links": (links, (1, 2))}
     try:
         command, count = commands.get(sys.argv[1] if len(sys.argv) > 1 else "", (None, ()))
         if not command or len(sys.argv) - 2 not in count:
             raise Refused("Usage: trident.py sql FILE [FROM TO] | prepare FILE WORKSPACE_ID | send UPLOAD LINK | "
-                          "link COMPANY OUTPUT_ID WORKSPACE_ID TITLE")
+                          "link COMPANY OUTPUT_ID WORKSPACE_ID TITLE | links FILE [COMPANY]")
         reply = command(*sys.argv[2:])
     except Refused as error:
         reply = {"ok": False, "error": str(error)}

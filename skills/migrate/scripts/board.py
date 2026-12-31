@@ -18,10 +18,12 @@ else:
     import fcntl
 
 STATE = ".atlan-analytics"
+REFRESH_PAGE = ('Made by the BI Migration plugin. To refresh or change it, use its skill "migrate" (bi-migration:migrate) in this project. '
+                'An edit by hand is lost at the next refresh.')
 CURRENT_STEP = ContextVar("migration_step", default=None)
 NAMES = {"powerbi": "Power BI", "tableau": "Tableau"}
-RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved")
-DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
+RESULTS = ("value", "text", "error", "seen", "agrees", "compared", "apart", "open_charts", "open_total", "seen_in_charts", "accepted_difference", "every_part", "proved", "unsure", "too_rounded", "refreshed", "other_day", "compared_rows")
+DECIDED = ("called", "other_names", "unit", "date", "declared_text", "note", "rows", "kept", "trident", "in_trident")   # what people and earlier steps settled about it
 TESTS = {"in": "is", "eq": "is", "filter": "is", "not_in": "is not", "ne": "is not", "gt": "is more than", "lt": "is less than", "gte": "is at least",
          "lte": "is at most", "contains": "contains", "not_contains": "doesn't contain", "starts_with": "starts with", "not_starts_with": "doesn't start with"}
 OPPOSITE = {"in": "not_in", "eq": "ne", "filter": "ne", "not_in": "in", "ne": "in", "contains": "not_contains", "not_contains": "contains",
@@ -122,6 +124,11 @@ def save(path, value):
     put_text(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 
+def save_dashboard(path, known):
+    save(path / "dashboard.json", {"about": REFRESH_PAGE.replace("change it", "change this dashboard"),
+                                  **{field: value for field, value in known.items() if field != "about"}})
+
+
 def as_word(value):
     if value is None or value == "":
         return "empty"
@@ -162,6 +169,14 @@ def label(number):
     return number["name"] + (f" ({'; '.join(words)})" if words else "") + (f" no. {number['nth']}" if number.get("nth") else "")
 
 
+def titled(title, by):
+    """A chart's title, with what it is broken down by unless it says that already: "Orders by channel" where the dashboard has only "Orders"."""
+    by, words = [column.replace("_", " ") for column in by], title.replace("_", " ")
+    if re.search(r"\b(?:by|per|over)\b", words, re.I) or any(re.search(rf"(?<!\w){re.escape(column)}(?!\w)", words, re.I) for column in by):
+        return title
+    return f"{title} by {', '.join(by)}"
+
+
 def tell_apart(known):
     """Two numbers with one name would become one rule."""
     seen = {}
@@ -188,17 +203,47 @@ def state(number):
         return "not compared"
     if number.get("open_charts"):
         return "right in total" if number.get("compared", {}).get("total") else "right where compared"
-    if number.get("open_total"):
+    if number.get("open_total") or number.get("in_part"):
         return "right where compared"
     return "right"
 
 
+def not_confirmed(number):
+    """It is equal to the dashboard, and nobody said whether a filter was on there."""
+    return bool(number.get("agrees")) and any(number.get("compared", {}).get(place) for place in number.get("unsure", []))
+
+
+def rule_not_confirmed(number):
+    return number.get("queries") == "written" and not number.get("confirmed")
+
+
+def from_other_days(number):
+    """It is equal to what the dashboard showed for another day than the data that it was compared with."""
+    return bool(number.get("agrees")) and any(number.get("compared", {}).get(place) for place in number.get("other_day", []))
+
+
 MOVED = ("right", "right in total", "right where compared")
+NOT_CONFIRMED, OTHER_DAYS = "equal, filters not confirmed", "equal, from different days"
+
+
+def moved(number):
+    """It gives what the dashboard shows. One that is only equal, while nobody said whether a filter was on there, or that
+    comes from another day, waits."""
+    return state(number) in MOVED and not not_confirmed(number) and not from_other_days(number)
 
 
 class Dashboard:
     def __init__(self, path):
         self.path, self.known = path, load(path / "dashboard.json")
+        self.filters_known = True   # False while numbers are compared of which nobody said whether a filter was on
+        self.refreshed = None   # the day of the dashboard's own data, when someone said it
+        if "asks_about_filters" not in self.known:   # an earlier version compared these, and never asked
+            for each in self.known["numbers"]:
+                places = [place for place, same in each.get("compared", {}).items() if same]
+                if places or each.pop("proved", None):
+                    each.pop("proved", None)
+                    each["unsure"] = list(dict.fromkeys([*each.get("unsure", []), *places]))
+            self.known["asks_about_filters"] = True
         self.numbers = {each["id"]: each for each in self.known["numbers"]}
         self.tiles = {each["id"]: each for each in self.known["tiles"]}
         self.lists = {each["id"]: each for each in self.known.get("lists", [])}
@@ -210,7 +255,7 @@ class Dashboard:
     def save(self):
         if CURRENT_STEP.get():
             self.known["step"] = CURRENT_STEP.get()
-        save(self.path / "dashboard.json", self.known)
+        save_dashboard(self.path, self.known)
 
     def one(self, name):
         if name in self.numbers:
@@ -235,8 +280,8 @@ class Dashboard:
         return ["total"] * alone + [tile["id"] for tile in tiles if tile["by"]]
 
     def update_verdict(self, number):
-        compared = number.get("compared", {})
-        for field in ("agrees", "open_charts", "open_total"):
+        compared = {place: same for place, same in number.get("compared", {}).items() if place == "total" or place in self.tiles}   # what was found on a page that is left out stays, and doesn't count
+        for field in ("agrees", "open_charts", "open_total", "in_part", "in_part_at"):
             number.pop(field, None)
         found = [same for place, same in compared.items() if same is not None and not (number.get("by") and place == "total")]
         if found:
@@ -245,10 +290,13 @@ class Dashboard:
             number["open_charts"] = [place for place in still_open if place != "total"]
             if "total" in still_open:
                 number["open_total"] = True
+            part = [place for place, same in compared.items() if same and place in self.tiles and place not in number.get("every_part", [])]
+            if part:
+                number.update(in_part=True, in_part_at=part)   # only the total, the lowest and the highest of a chart: two others can have changed places
         if number.get("agrees") is not False:
             number.pop("accepted_difference", None)
         for place, same in compared.items():   # the day on which the rule gave the dashboard's number, which newer data doesn't undo
-            if same:
+            if same and place not in (*number.get("unsure", []), *number.get("other_day", [])):
                 number.setdefault("proved", {}).setdefault(place, date.today().isoformat())
             elif same is False:
                 number.get("proved", {}).pop(place, None)
@@ -264,7 +312,10 @@ class Dashboard:
     def counts(self):
         found = {}
         for number in self.numbers.values():
-            found[state(number)] = found.get(state(number), 0) + 1
+            kind = state(number)
+            if kind in MOVED and not moved(number):
+                kind = NOT_CONFIRMED if not_confirmed(number) else OTHER_DAYS
+            found[kind] = found.get(kind, 0) + 1
         return found
 
 
@@ -376,7 +427,7 @@ def carry_over(known, before):
     def key(number):
         return number["name"], json.dumps(number["filters"], sort_keys=True)
 
-    known.update({field: before[field] for field in ("ran_on", "ran_day", "one_row_each", "rebuilt", "on_the_page") if field in before})
+    known.update({field: before[field] for field in ("ran_on", "ran_day", "one_row_each", "rebuilt", "on_the_page", "claude", "artifact", "asks_about_filters", "read_back", "offered", "trident_mentioned") if field in before})
     old, pairs = {key(each): each for each in before["numbers"]}, {}
     since = {"new": [], "changed": [], "translated_anew": [], "charts": [], "gone": []}
     for number in known["numbers"]:
@@ -392,18 +443,26 @@ def carry_over(known, before):
             since["changed"].append({"number": label(number), "before": was.get("formula"), "now": number.get("formula")})
         elif was.get("meaning"):
             number["meaning"] = was["meaning"]
+            if was.get("inherited_meaning"):
+                number["inherited_meaning"] = was["inherited_meaning"]
+    same_origin = known.get("queries") == before.get("queries")
     same = {name for name, (was, number) in pairs.items()
-            if (was.get("formula"), was["instead_of"] if was.get("written") else was.get("sql")) == (number.get("formula"), number.get("sql"))}
-    tiles, still = {}, {}
+            if (was.get("formula"), was["instead_of"] if was.get("written") else was.get("sql")) == (number.get("formula"), number.get("sql"))
+            and (same_origin or was.get("sql") == number.get("sql"))}
+    tiles, still, changed_charts = {}, {}, set()
     for tile in before["tiles"]:
         there = tile["page"], tile["title"], tuple(tile["by"]), frozenset(pairs[each][1]["id"] if each in pairs else None for each in tile["numbers"])
         tiles.setdefault(there, []).append(tile)
     for tile in known["tiles"]:
         found = tiles.get((tile["page"], tile["title"], tuple(tile["by"]), frozenset(tile["numbers"])), [])
         was = found.pop(0) if found else {}
-        if not was or was.get("sql") != tile.get("sql"):
+        other_sql = any(was.get("written", {}).get(name) != tile["written"][pairs[name][1]["id"]]
+                        for name in was.get("numbers", []) if name in pairs and pairs[name][1]["id"] in tile.get("written", {}))
+        if not was or was.get("sql") != tile.get("sql") or other_sql:
             if tile["by"] and set(tile["numbers"]) <= {number["id"] for _, number in pairs.values()}:
                 since["charts"].append(f"{tile['page']}: {tile['title']} by {', '.join(tile['by'])}")
+            if tile["by"]:
+                changed_charts.update(tile["numbers"])
             continue
         still[was["id"]] = tile["id"]
         for field in ("checked", "written"):
@@ -416,17 +475,24 @@ def carry_over(known, before):
         for field in ("why", "by", "tile", "column", "in_another_way") if was.get("written") else ():
             number.pop(field, None)
         number.update({field: was[field] for field in ("sql", "by", "written", "instead_of", *RESULTS) if field in was and (was.get("written") or field in RESULTS)})
+        if same_origin and "queries" in was:
+            number["queries"] = was["queries"]
+            if was.get("confirmed") and number["id"] not in changed_charts:
+                number["confirmed"] = True
         if was.get("written") and was.get("tile"):
             number["tile"] = still[was["tile"]]
-        for field in ("compared", "apart", "seen_in_charts", "proved"):
+        for field in ("compared", "apart", "seen_in_charts", "proved", "refreshed", "compared_rows"):
             if field in was:
                 number[field] = {still.get(place, place): found for place, found in was[field].items() if place == "total" or place in still}
-        if "every_part" in was:
-            places = [still[place] for place in was["every_part"] if place in still]
+        places = [still[place] for place in was.get("every_part", []) if place in still]
+        number.pop("every_part", None)
+        if places:
+            number["every_part"] = places
+        for field in ("unsure", "other_day"):
+            places = [still.get(place, place) for place in was.get(field, []) if place == "total" or place in still]
+            number.pop(field, None)
             if places:
-                number["every_part"] = places
-            else:
-                number.pop("every_part", None)
+                number[field] = places
         if any(place != "total" and place not in still and verdict is False for place, verdict in was.get("compared", {}).items()):
             number.pop("accepted_difference", None)
     ran = {(each["title"], each.get("sql")): each for each in before.get("lists", [])}

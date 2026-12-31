@@ -20,18 +20,21 @@ def empty(folder):
 
 
 def groups_for(request):
+    if "database" in request:
+        return ["duckdb"]
     return ["pbix"] if request.get("path", "").lower().endswith(".pbix") else []
 
 
 def can_sign_in(request):
     """A person signs in to Power BI in their browser, or an app with a secret or a token. The two ways that need more packages are left out.
-    A Tableau link needs a token."""
+    A Tableau link needs a sign-in of its own."""
     if request.get("tool") == "tableau" and "link" in request:
         if not os.environ.get("TABLEAU_SERVER_URL", "").strip() or not any(os.environ.get(f"TABLEAU_{name}", "").strip() for name in (
                 "PAT_SECRET", "UAT", "JWT", "CONNECTED_APP_SECRET_VALUE", "PASSWORD")):
-            raise Problem("Reading a Tableau link needs a personal access token, and there is none here. Without one: open the workbook in Tableau, "
+            raise Problem("Reading a Tableau link needs a sign-in that is set where this app starts, and there is none here: the server's address and a personal access token, "
+                          "a name and password, a connected app, or a token from another system. Easiest without any: open the workbook in Tableau, "
                           "choose Download, Tableau Workbook, and give me the file. A published data source that it uses has a Download of its own.")
-    if request.get("tool", "powerbi") != "powerbi" or "link" not in request:
+    if request.get("tool", "powerbi") != "powerbi" or not {"link", "workspace"} & request.keys():
         return
     chosen, given = os.environ.get("PBI_SIGN_IN", ""), lambda *names: all(os.environ.get(name, "").strip() for name in names)
     if chosen in ("certificate", "managed-identity") or not chosen and given("PBI_CLIENT_CERTIFICATE_PATH") and not (
@@ -64,7 +67,8 @@ def start(request, folder, *, script=None, aloud=False):
     if missing == locked_runtime.SANDBOX_HELP:
         raise Problem(missing)
     if missing:
-        raise Problem(f"The packages that read dashboards aren't ready on this computer. {missing}", next=setup_check(groups))
+        what = "The package that reads a DuckDB file isn't" if groups == ["duckdb"] else "The packages that read dashboards aren't"
+        raise Problem(f"{what} ready on this computer. {missing}", next=setup_check(groups))
     given = folder.with_name(f"{folder.name}-request.json")   # beside it: the engine reads into an empty folder
     given.write_text(json.dumps({**request, "folder": str(folder)}), encoding="utf-8")
     command = (locked_runtime.command(HERE / script, [given], groups) if script else
@@ -88,6 +92,15 @@ def start(request, folder, *, script=None, aloud=False):
 
 def translate(request, folder):
     return start(request, folder, aloud="link" in request)["read"]
+
+
+def ask_duckdb(database, queries, tables, folder, most=5_000):
+    """The rows that a DuckDB file gives to each query, or why it refused."""
+    return start({"database": str(database), "queries": queries, "tables": tables, "most": most}, folder, script="duckdb_queries.py")["answers"]
+
+
+def reports_of(workspace, folder):
+    return start({"workspace": workspace}, folder, script="power_bi_numbers.py", aloud=True)["reports"]
 
 
 def ask_power_bi(link, queries, folder):

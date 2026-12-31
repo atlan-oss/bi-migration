@@ -5,13 +5,17 @@ from calendar import month_name
 from datetime import date
 import re
 
-from board import Problem, label, state
-from checks import axis, chart_rows
+from board import Problem, label, rule_not_confirmed, state, titled
+from checks import axis, chart_rows, fingerprint
+from migration_report import without_a_day
 from comparisons import ordered_places, place_text, say_place, tile_queries
 from page import formatted, name_of
 import shown
 
 TOOLS = {"powerbi": "Power BI", "tableau": "Tableau"}
+# What this page draws in another way, and says so.
+OTHERS = {"pie": "a pie", "donut": "a ring", "treemap": "a treemap", "funnel": "a funnel", "map": "a map", "scatter": "a scatter chart", "bubble": "a bubble chart", "waterfall": "a waterfall chart",
+          "gauge": "a gauge", "ribbon": "a ribbon chart", "combo": "bars with a line"}
 PIES = {"pie": "a pie", "donut": "a ring", "treemap": "a treemap", "funnel": "a funnel"}
 
 
@@ -65,6 +69,8 @@ def tool_of(board):
 def says(board, number, place):
     tool = tool_of(board)
     kind, same = state(number), number.get("compared", {}).get(place)
+    equal = f"Equal to {tool}, but filters are not confirmed"
+    apart = f"Equal to {tool}, but from different days"
     proved = number.get("proved", {}).get(place) if same is None and kind not in ("not translated", "fails") else None
     if proved:   # newer data came in since, and the dashboard may be gone by now
         return f"The same rule as in {tool}, compared on {day(proved)}"
@@ -73,12 +79,18 @@ def says(board, number, place):
             return "This number couldn't be worked out on the data"
         if same is False:
             return f"{tool} shows {number['seen'] if isinstance(number['seen'], str) else formatted(number['seen'], number.get('format'))}"
-        return f"The same as in {tool}" if same else f"Not compared with {tool} yet"
+        if same and place in number.get("other_day", []) and place not in number.get("unsure", []):
+            return apart
+        return (equal if place in number.get("unsure", []) else f"The same as in {tool}") if same else ""
     if same is False:
         return number.get("apart", {}).get(place) or f"Not the same as in {tool}"
+    if same and place in number.get("unsure", []):
+        return equal
+    if same and place in number.get("other_day", []):
+        return apart
     if same:
         return f"The same as in {tool}" + ("" if place in number.get("every_part", []) else " in total, lowest and highest")
-    return f"Not compared with {tool} yet"
+    return ""
 
 
 def exact(value, pattern):
@@ -100,8 +112,12 @@ def exact(value, pattern):
 
 def drawn_tile(board, tile, number):
     value = number.get("value")
-    text = formatted(value, number.get("format")) if "value" in number else ""
-    return {"title": tile["title"] if len(tile["numbers"]) == 1 else label(number), "text": text or "–", "exact": exact(value, number.get("format")) if text else "",
+    if number.get("text"):   # its answer is a name, such as the best customer
+        text = " ".join(str(value).split())[:200]
+    else:
+        text = formatted(value, number.get("format")) if "value" in number else ""
+    return {"id": f"{tile['id']}.{number['id']}", "value": shown.as_number(value), "counts": number.get("meaning") or "", "sql": number.get("sql") or "",
+            "title": tile["title"] if len(tile["numbers"]) == 1 else label(number), "text": text or "–", "exact": exact(value, number.get("format")) if text and not number.get("text") else "",
             "note": number.get("note") or tile.get("subtitle") or "", "status": says(board, number, "total")}
 
 
@@ -110,11 +126,11 @@ def drawn_chart(board, tile, number, found):
     rows, keys = found.get(sql, (None, {}))
     axis_kind, places = axis(board, tile)
     title = tile["title"] if len(tile["numbers"]) == 1 else f"{tile['title']}: {label(number)}"
-    chart = {"title": title, "kind": kind_of(tile.get("visual"), tile["by"], axis_kind), "by": list(tile["by"]), "note": tile.get("subtitle") or "",
+    chart = {"id": f"{tile['id']}.{number['id']}", "counts": number.get("meaning") or "", "sql": sql or "", "title": titled(title, tile["by"]), "kind": kind_of(tile.get("visual"), tile["by"], axis_kind), "by": list(tile["by"]), "note": tile.get("subtitle") or "",
              "status": says(board, number, tile["id"]), "parts": []}
-    pie = next((name for word, name in PIES.items() if word in (tile.get("visual") or "").casefold()), None)
-    if pie:
-        chart["note"] = " ".join(filter(None, (chart["note"], f"The dashboard shows this as {pie}.")))
+    other = next((name for word, name in OTHERS.items() if word in (tile.get("visual") or "").casefold()), None)
+    if other:
+        chart["note"] = " ".join(filter(None, (chart["note"], f"The dashboard shows this as {other}.")))
     value_key = keys.get(number["id"])
     if not rows or value_key not in rows[0]:
         chart["status"] = "This chart has no rows on the data" if rows == [] else "This chart couldn't be worked out on the data"
@@ -135,6 +151,10 @@ def drawn_chart(board, tile, number, found):
     else:
         ordered.sort(key=lambda each: -each[1]["value"])
     chart["parts"] = [part for _, part in ordered]
+    was, day_of = number.get("compared", {}).get(tile["id"]), number.get("proved", {}).get(tile["id"])
+    seen = number.get("compared_rows", {}).get(tile["id"])
+    if was is not None and (fingerprint(rows, value_key) != seen if seen else changed_since(tile.get("checked", {}).get(number["id"], {}), chart["parts"])):
+        chart["status"] = f"The same rule as in {tool_of(board)}, compared on {day(day_of)}" if was and day_of else "The data has changed since this was compared"
     if (shown.as_number(rows[0].get("part_count")) or 0) > len(rows):
         chart["note"] = " ".join(filter(None, (chart["note"], f"Only the first {len(rows):,} parts.")))
     return chart
@@ -142,34 +162,77 @@ def drawn_chart(board, tile, number, found):
 
 def spec(board, parts):
     """The whole page, what of the dashboard isn't on it, and which of its parts still have to be compared."""
-    pages, missing = {}, []
+    pages, missing, drawn = {}, [], []
     for tile in board.tiles.values():
         page = pages.setdefault(tile["page"], {"title": tile["page"], "tiles": [], "charts": []})
         for number in (board.numbers[name] for name in tile["numbers"]):
-            if number.get("text"):
+            if number.get("text") and (tile["by"] or number.get("declared_text") or not str(number.get("value") or "").strip()):
                 missing.append({"title": tile["title"], "why": "a text, not a number"})
             elif tile["by"]:
-                page["charts"].append(drawn_chart(board, tile, number, parts.get(tile["id"], {})))
+                item = drawn_chart(board, tile, number, parts.get(tile["id"], {}))
+                page["charts"].append(item)
+                drawn.append((item, number, tile["id"]))
             else:
-                page["tiles"].append(drawn_tile(board, tile, number))
+                item = drawn_tile(board, tile, number)
+                page["tiles"].append(item)
+                drawn.append((item, number, "total"))
     missing += [{"title": each["title"], "why": "a list of rows"} for each in board.lists.values()]
-    if not any(page["tiles"] or page["charts"] for page in pages.values()):
+    missing += [{"title": page, "why": "a page that you left out"} for page in dict.fromkeys(each["page"] for each in board.known.get("set_aside", {}).get("tiles", []))]
+    if not drawn:
         raise Problem("There is no number on this dashboard to put on a page.")
-    everything = [each for page in pages.values() for each in (*page["tiles"], *page["charts"])]
-    tool, states = tool_of(board), {each["status"] for each in everything}
-    waiting = {kind: [each["title"] for page in pages.values() for each in page[kind] if each["status"].startswith("Not compared")] for kind in ("tiles", "charts")}
+    tool = tool_of(board)
+    waiting = {kind: [each["title"] for page in pages.values() for each in page[kind] if not each["status"]] for kind in ("tiles", "charts")}
     waiting = {kind: names for kind, names in waiting.items() if names}
-    once = {f"Not compared with {tool} yet": f"None of these numbers is compared with {tool} yet.", f"The same as in {tool}": f"Every number here is the same as in {tool}."}
+    same, partial, compared, unconfirmed = 0, 0, False, False
+    for item, number, place in drawn:
+        status = item["status"]
+        compared |= number.get("compared", {}).get(place) is not None and not status.startswith(
+            ("The same rule", "The data has changed", "This chart", "This number"))
+        if status.startswith(f"The same as in {tool}"):
+            if not rule_not_confirmed(number):
+                same += 1
+                partial += status.endswith(" in total, lowest and highest")
+            status = ""
+        if rule_not_confirmed(number):
+            unconfirmed = True
+            if status.startswith("The same rule"):
+                status = ""
+            status = f"{status}. Rule not confirmed" if status else "Rule not confirmed"
+        item["status"] = status
+    states = {item["status"] for item, _, _ in drawn}
     only = min(states)
-    if only.startswith("The same rule"):
-        once[only] = f"Every number here follows the same rule as in {tool}, c" + only.split(", c", 1)[1] + "."
-    shared = {"subtitle": once[only]} if len(states) == 1 and only in once else {}
-    for each in everything if shared else ():
-        each["status"] = ""   # what every part shares stands once, under the title
-    return {"title": name_of(board), **shared, "pages": list(pages.values()), "missing": missing, **from_day(board)}, missing, waiting
+    subtitle, footer, part_of_it = "", [], f"For {partial} {'chart' if partial == 1 else 'charts'}, only the total, lowest and highest were compared."
+    if same == len(drawn):
+        subtitle = f"The numbers here are the same as in {tool}. {part_of_it}" if partial else f"Every number here is the same as in {tool}."
+    elif len(states) == 1 and only.startswith("The same rule"):
+        subtitle = f"Every number here follows the same rule as in {tool}, compared on " + only.split(", compared on ", 1)[1] + "."
+        for item, _, _ in drawn:
+            item["status"] = ""
+    elif compared:
+        subtitle = f"{same} of these {len(drawn)} numbers and charts were compared with {tool} and are the same."
+    elif not any(place in number.get("proved", {}) for _, number, place in drawn):
+        if board.known["tool"] != "other" or all(number.get("queries") == "its own" for _, number, _ in drawn):
+            footer.append(f"The formulas are the ones from {tool}.")
+        footer.append(f"The numbers haven't been compared with what {tool} shows.")
+    if partial and same != len(drawn):
+        footer.append(part_of_it)
+    if unconfirmed:
+        footer.append("Some rules were worked out from a picture. They can give another number when new data comes in.")
+    footer.append(from_day(board))
+    return {"title": name_of(board), **({"subtitle": subtitle} if subtitle else {}), "pages": list(pages.values()), "missing": missing,
+            "footer": " ".join(filter(None, footer))}, missing, waiting
+
+
+def changed_since(facts, parts):
+    """Whether the rows that are drawn now add up to something else than the ones that were compared."""
+    values = [part["value"] for part in parts]
+    now = dict(zip(("total", "low", "high"), (sum(values), min(values), max(values)))) if values else {}
+    before = {fact: shown.as_number(facts.get(fact)) for fact in now}
+    return any(before[fact] is not None and abs(before[fact] - value) > 1e-6 * max(1, abs(value)) for fact, value in now.items())
 
 
 def from_day(board):
     if "ran_day" not in board.known:
-        return {}
-    return {"footer": f"The numbers are from {day(board.known['ran_day'])}. This page doesn't update by itself. For newer ones, ask your AI tool in this project to refresh the dashboard."}
+        return ""
+    asked = f" Nobody said when {tool_of(board)} was refreshed last, so the numbers it was compared with can be from another day." if any(map(without_a_day, board.numbers.values())) else ""
+    return f"The numbers are from {day(board.known['ran_day'])}. This page doesn't update by itself. For newer ones, ask your AI tool in this project to refresh the dashboard." + asked
