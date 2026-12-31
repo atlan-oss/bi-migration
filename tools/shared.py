@@ -15,9 +15,9 @@ MISSING_ENGINE = 3
 RULES = ('metric.py', 'trident.py')
 RUNTIME = ('locked_runtime.py', 'runtime_check.py')
 # A file that is newer in both plugins than in the engine, which only hands it out: the engine's file, and the one that belongs in its place.
-# trident.py no longer stores the key for an upload and gives the link of a saved metric, and locked_runtime.py describes sandbox and download failures. The next engine
+# trident.py no longer stores the key for an upload, gives curl no settings and gives the link of a saved metric, and locked_runtime.py describes sandbox and download failures. The next engine
 # takes them over, and then these lines can go.
-NEWER = {'154406d9f479e047a21e9838b44e0f9a1244865e93ea2bafc1794bf553533465': 'e434bbfba6b759f7e9b5ec50f75baf1635c2952431695171e91df2766881c081',
+NEWER = {'154406d9f479e047a21e9838b44e0f9a1244865e93ea2bafc1794bf553533465': '23f1d4cffb9a3f830e38f1f4c9cc55c1cc1b78b88ae794298795f5f6c6af9f0b',
          '9985dbf1718ee4a22e27b46ddf9df955128e284bb73dd10f093901571a0d393f': '080af25843e77afab81115c1cf86a52361092ffcde7bc7dd143d04476c48ad44'}
 
 # Both plugins ship this one too, and the engine doesn't have it yet.

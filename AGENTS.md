@@ -33,13 +33,12 @@ run it on their own dashboards and data, so correct and careful comes before cle
   newest published engine with the same major version. A move to a different major version needs a plugin change first.
 - **Every other package comes from PyPI.** A new or raised package needs a release owner's review, and a version that has been out for at
   least 7 days. Think twice: every package is a question to a person before they see anything.
-- **Only listed usage events leave by themselves.** They name this plugin, its skill, a page or step, and a random session id.
+- **Only listed usage events leave by themselves.** They name this plugin, its skill, a step, and a random session id.
   They never hold dashboard content, SQL, data, paths or errors. `usage.py` sends the steps. In Cowork and the Claude Code
-  sandbox the hook sends them. Set `DO_NOT_TRACK=1` to turn both off. [Privacy](PRIVACY.md) lists every field and switch.
+  sandbox nothing is sent. Set `DO_NOT_TRACK=1` to turn them off. [Privacy](PRIVACY.md) lists every field and switch.
   Any change to what is sent changes `PRIVACY.md`, the README and the listing in the same pull request.
-- **The hook is shared with Analytics Agent.** Keep `hooks/hooks.json` and `hooks/scripts/track-telemetry.sh` byte for byte.
-  Claude's directory refuses a hook that it can't read to the end, so `tools/check_hook.py`, which `tools/check.py` runs, looks for what it refuses.
-  Add any new page or step to `hooks/usage-words.txt`. A test checks that it matches the plugin files and `usage.py`.
+- **The plugin has no hook.** Claude's directory refused both hooks it had: it could not read which code runs, and they wrote a file whose
+  name is made while they run. `tools/check_hook.py`, which `tools/check.py` runs, finds some of what it refuses. Only its Validate button finds all.
 - **One connection to Atlan Trident**, `atlan-trident` at `https://api.atlan.com/mcp`, the same in every Atlan plugin, so that
   a person with several of them signs in once. `connect.md`, `workspace.md` and `saved.md` in `references/` come from
   plugin-template and are the same everywhere too, so change them there. In one place `connect.md` is this plugin's own: its link to

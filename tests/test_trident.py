@@ -28,8 +28,8 @@ class TridentTest(unittest.TestCase):
 
     def answer(self, status):
         curl = self.folder / "bin/curl"
-        curl.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" > "{self.folder}/args"\ncat > "{self.folder}/config"\n'
-                        f'for a in "$@"; do case "$a" in @*) cp "${{a#@}}" "{self.folder}/body";; esac; done\nprintf {status}\n', encoding="utf-8")
+        curl.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" > "{self.folder}/args"\ncat > "{self.folder}/header"\n'
+                        f'for a in "$@"; do case "$a" in @-) ;; @*) cp "${{a#@}}" "{self.folder}/body";; esac; done\nprintf {status}\n', encoding="utf-8")
         curl.chmod(0o755)
 
     def run_it(self, *arguments, **settings):
@@ -64,7 +64,8 @@ class TridentTest(unittest.TestCase):
         self.assertEqual(["body.json"], [file.name for file in waiting])
         body = waiting[0].read_bytes()
         sent, also = self.run_it("send", ready["upload"], LINK)
-        key = (self.folder / "config").read_text(encoding="utf-8").split("upload-token: ")[1].split('"')[0]
+        name, key = (self.folder / "header").read_text(encoding="utf-8").splitlines()[0].split(": ")
+        self.assertEqual("upload-token", name)
         self.assertRegex(key, "^[0-9a-f]{64}$")
         self.assertEqual(ready["request"]["upload_token_sha256"], hashlib.sha256(key.encode()).hexdigest())
         self.assertNotIn(key.encode(), body)
