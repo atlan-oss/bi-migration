@@ -42,34 +42,27 @@ workspace to `.atlan/share.json` in your project.
 
 ## Usage events
 
-An event is sent when the skill or one of its pages loads, the packages are ready, a dashboard is read or can't be read,
-the migration page opens, numbers are described, run, compared or kept, metrics are made or shared, sharing is offered,
-or the link to request access to Trident is shown. A finished run records `ran` when every query ran and `ran-some-failed`
+An event is sent when the packages are ready, a dashboard is read or can't be read, the migration page opens, numbers are
+described, run, compared or kept, metrics are made or shared, sharing is offered, or the link to request access to Trident is
+shown. A finished run records `ran` when every query ran and `ran-some-failed`
 when any query failed. A completed comparison records `compared` when the results agree and nothing is left to answer, and `compared-some-differ`
-when any result differs. Opening the migration page records `page-opened`. Two scripts send these events:
+when any result differs. Opening the migration page records `page-opened`.
 
-- **[One of the plugin's own scripts](skills/migrate/scripts/usage.py)** sends an event when a step is done. In Cowork and in Claude
-  Code's sandbox a script often can't reach the internet, so there it only names the step and leaves the sending to the hook.
-- **[A hook](hooks/scripts/track-telemetry.sh),** in Claude Code, Cowork and other apps that run plugin hooks, sends an event when
-  the skill or one of its pages is loaded, and for the steps left to it. It runs in every session, also when you don't use this
-  plugin: after Claude loads a skill, reads a file or runs a command, when you type a slash command, and when a session ends.
-  The app hands it what was just read, run or typed. That stays on your computer: the hook only looks in it for this plugin's
-  own skill, files and steps. When it finds none, it stops and sends nothing. It runs outside Claude Code's sandbox, so events
-  are sent when the sandbox is on, too.
+[One of the plugin's own scripts](skills/migrate/scripts/usage.py) sends an event when a step is done, and only while you use this
+plugin. Nothing of it runs in your other conversations. In Cowork and in Claude Code's sandbox nothing is sent.
 
-The names that can be sent, of this plugin, its skill, its pages and its steps, are all on [one list](hooks/usage-words.txt). The name
-of a file that someone adds to the plugin isn't, so it is never sent.
+The steps that can be sent are all on one list at the top of that script.
 
 Your computer's `curl` sends an event, for a few seconds at most, and nothing waits for it. It has these fields and no others:
 
 | Field | Example | What it is |
 |---|---|---|
-| `doc` | `read-powerbi` | The step, sometimes with the dashboard type. When the skill or a page is loaded, `skill` or the page's name |
+| `doc` | `read-powerbi` | The step, sometimes with the dashboard type |
 | `plugin`, `plugin_version`, `skill` | `bi-migration`, `1.0.0`, `migrate` | This plugin |
 | `harness`, `os` | `claude-code`, `macos` | A coarse label for the app and the operating system |
-| `session` | a random id | Made on your computer. The hook makes a new one for each conversation, and in Claude Code the script uses it too. Otherwise the script makes its own, and replaces it after 30 minutes without use |
-| `step`, `secs_since_prev` | `3`, `42` | The order and timing of the scripts' own events in that session. From the hook always `1` and empty |
-| `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The first two are the same in every event. The last says whether a tool, a page or a slash command caused it |
+| `session` | a random id | Made on your computer. In Claude Code there is a new one for each conversation. Elsewhere it is replaced after 30 minutes without use |
+| `step`, `secs_since_prev` | `3`, `42` | The order and timing of the events in that session |
+| `v`, `event`, `trigger` | `1`, `skill_load`, `skill_tool` | The same in every event |
 
 **Never in an event:** questions, answers or a number from them, SQL, the names of your files, tables, columns or measures, paths,
 errors, your name or email, or an id that lasts. The random id, the step and the time are kept in a small file in your computer's

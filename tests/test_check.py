@@ -105,12 +105,12 @@ class EveryPullRequest(Copy):
 
     def test_a_hook_that_the_directory_refuses(self):
         """1.1.0 was refused for a here-document. A hook runs in every session, so the directory has to be able to read all of it."""
-        script = self.root / 'hooks/scripts/track-telemetry.sh'
+        self.write('hooks/hooks.json', json.dumps({'hooks': {'SessionEnd': [{'hooks': [{'type': 'command', 'command': 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh"'}]}]}}))
+        self.write('hooks/run.sh', 'exit 0\n')
         self.assertNotIn('hooks: ', '\n'.join(check.errors()))
-        before = script.read_text(encoding='utf-8')
         for line, kind in (('cat <<EOF\nhello\nEOF', 'here-document'), ("python3 -c 'print(1)'", 'an inline program'), ('eval "$name"', 'eval'), ('"$root/run"', 'only known when the line runs')):
             with self.subTest(line):
-                self.write('hooks/scripts/track-telemetry.sh', f'{before}\n{line}\n')
+                self.write('hooks/run.sh', f'{line}\n')
                 self.finds(kind)
 
     def test_links(self):
@@ -207,7 +207,7 @@ class WhatPeopleGet(Copy):
     def test_only_what_a_person_or_a_tool_needs(self):
         self.assertEqual(sorted({name.split('/')[0] for name in self.kept}), [
             '.agents', '.claude-plugin', '.codex-plugin', '.cortex-plugin', '.cursor-plugin', '.github', '.mcp.json', 'CHANGELOG.md', 'CONNECTORS.md', 'LICENSE',
-            'NOTICE', 'PRIVACY.md', 'README.md', 'SECURITY.md', 'assets', 'hooks', 'llms.txt', 'plugin.json', 'pyproject.toml', 'skills', 'uv.lock'])
+            'NOTICE', 'PRIVACY.md', 'README.md', 'SECURITY.md', 'assets', 'llms.txt', 'plugin.json', 'pyproject.toml', 'skills', 'uv.lock'])
         self.assertEqual([name for name in self.kept if name.startswith('.github')], ['.github/plugin/marketplace.json'])
         self.assertLessEqual({*check.CATALOGUES, *check.OTHERS, *check.MUST}, set(self.kept))
 
